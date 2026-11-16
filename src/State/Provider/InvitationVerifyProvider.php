@@ -25,9 +25,8 @@ class InvitationVerifyProvider implements ProviderInterface
             throw new NotFoundHttpException('Token is required');
         }
 
-        $this->logger->info('Verifying invitation token', [
-            'token' => substr($token, 0, 10) . '...' // Only log first 10 chars for security
-        ]);
+        // No part of the token is logged.
+        $this->logger->info('Verifying invitation token');
 
         // Find invitation by token
         $invitation = $this->userInvitationRepository->findByToken($token);

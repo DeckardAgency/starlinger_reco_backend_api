@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Service\AuditLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Security\Http\Cookie\JWTCookieProvider;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -21,6 +22,7 @@ class LogoutController extends AbstractController
     public function __construct(
         private readonly Security $security,
         private readonly EntityManagerInterface $entityManager,
+        private readonly AuditLogger $audit,
         // The very objects/settings the cookies are ISSUED with, so the clearing
         // cookies always carry the same name, path, domain, Secure, SameSite and
         // Partitioned attributes (a browser ignores a clear that does not match —
@@ -39,6 +41,8 @@ class LogoutController extends AbstractController
             $this->entityManager->createQuery(
                 'DELETE FROM App\Entity\RefreshToken r WHERE r.username = :username'
             )->setParameter('username', $user->getUserIdentifier())->execute();
+
+            $this->audit->log('logout', [], $user->getId());
         }
 
         $response = new JsonResponse(['success' => true]);

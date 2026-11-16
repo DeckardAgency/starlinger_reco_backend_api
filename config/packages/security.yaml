@@ -52,6 +52,12 @@ security:
             stateless: true
             security: false
 
+        # Liveness/readiness probe for monitoring — public, outside /api, no secrets
+        # in the response (see App\Controller\HealthController).
+        health:
+            pattern: ^/health$
+            security: false
+
         # Dedicated firewall: the refresh call arrives with an EXPIRED BEARER
         # cookie by definition. On a shared firewall the jwt authenticator
         # rejects that cookie (401) before refresh_jwt ever runs — YAML order

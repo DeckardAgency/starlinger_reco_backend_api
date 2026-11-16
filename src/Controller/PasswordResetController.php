@@ -8,6 +8,7 @@ use App\Repository\UserRepository;
 use App\Service\PasswordResetService;
 use App\Validator\PasswordPolicy;
 use Doctrine\ORM\EntityManagerInterface;
+use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -21,6 +22,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 #[AsController]
+#[WithMonologChannel('audit')]
 class PasswordResetController extends AbstractController
 {
     public function __construct(

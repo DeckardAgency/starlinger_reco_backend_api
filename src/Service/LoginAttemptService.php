@@ -5,8 +5,11 @@ namespace App\Service;
 use App\Entity\User;
 use App\Repository\UserRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 
+#[WithMonologChannel('audit')]
 class LoginAttemptService
 {
     // Lock account after this many failed attempts
@@ -21,7 +24,8 @@ class LoginAttemptService
     public function __construct(
         private EntityManagerInterface $entityManager,
         private UserRepository $userRepository,
-        private LoggerInterface $logger
+        private LoggerInterface $logger,
+        private AuditLogger $audit
     ) {
     }
 
@@ -53,12 +57,11 @@ class LoginAttemptService
         if ($attempts >= self::MAX_FAILED_ATTEMPTS) {
             $user->lockAccount(self::LOCK_DURATION_MINUTES);
 
-            $this->logger->warning('Account locked due to too many failed login attempts', [
-                'user_id' => $user->getId(),
-                'user_email' => $user->getEmail(),
+            $this->audit->log('account.locked', [
+                'target_email' => $user->getEmail(),
                 'failed_attempts' => $attempts,
-                'locked_until' => $user->getLockedUntil()->format('Y-m-d H:i:s'),
-            ]);
+                'locked_until' => $user->getLockedUntil()->format(\DateTimeInterface::ATOM),
+            ], $user->getId(), null, LogLevel::WARNING);
 
             $this->entityManager->flush();
 

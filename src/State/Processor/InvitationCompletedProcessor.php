@@ -9,11 +9,13 @@ use App\Dto\InvitationCompletedOutput;
 use App\Entity\User;
 use App\Repository\UserInvitationRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
+#[WithMonologChannel('audit')]
 class InvitationCompletedProcessor implements ProcessorInterface
 {
     public function __construct(
@@ -35,9 +37,8 @@ class InvitationCompletedProcessor implements ProcessorInterface
             throw new BadRequestHttpException('Token is required');
         }
 
-        $this->logger->info('Processing invitation completion', [
-            'token' => substr($token, 0, 10) . '...' // Only log first 10 chars for security
-        ]);
+        // No part of the token is logged.
+        $this->logger->info('Processing invitation completion');
 
         // Find invitation by token
         $invitation = $this->userInvitationRepository->findByToken($token);

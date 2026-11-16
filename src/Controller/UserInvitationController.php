@@ -5,9 +5,11 @@ namespace App\Controller;
 use App\Entity\User;
 use App\Repository\UserInvitationRepository;
 use App\Repository\UserRepository;
+use App\Service\AuditLogger;
 use App\Validator\PasswordPolicy;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -24,6 +26,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * password the invitee chose. Both paths are PUBLIC_ACCESS in security.yaml
  * (deliberately outside /api/v1, matching the access_control rules).
  */
+#[WithMonologChannel('audit')]
 class UserInvitationController extends AbstractController
 {
     public function __construct(
@@ -33,6 +36,7 @@ class UserInvitationController extends AbstractController
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly ValidatorInterface $validator,
         private readonly LoggerInterface $logger,
+        private readonly AuditLogger $audit,
     ) {
     }
 
@@ -124,11 +128,10 @@ class UserInvitationController extends AbstractController
             ], Response::HTTP_CONFLICT);
         }
 
-        $this->logger->info('User invitation completed', [
+        $this->audit->log('invitation.accepted', [
             'invitation_id' => $invitation->getId(),
-            'user_id' => $user->getId(),
-            'email' => $user->getEmail(),
-        ]);
+            'target_email' => $user->getEmail(),
+        ], $user->getId());
 
         return $this->json(['success' => true], Response::HTTP_CREATED);
     }

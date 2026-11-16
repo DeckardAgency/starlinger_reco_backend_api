@@ -7,7 +7,9 @@ use App\Entity\User;
 use App\Repository\PasswordResetTokenRepository;
 use App\Validator\PasswordPolicy;
 use Doctrine\ORM\EntityManagerInterface;
+use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
@@ -15,6 +17,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Validator\Constraints\NotBlank;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
+#[WithMonologChannel('audit')]
 class PasswordResetService
 {
     // Rate limiting: max requests per user per hour
@@ -27,6 +30,7 @@ class PasswordResetService
         private UserPasswordHasherInterface $passwordHasher,
         private LoggerInterface $logger,
         private ValidatorInterface $validator,
+        private AuditLogger $audit,
         private string $clientAppUrl,
         private string $mailFromAddress,
         private string $mailFromName
@@ -64,14 +68,12 @@ class PasswordResetService
         // Send email
         $this->sendPasswordResetEmail($token);
 
-        $this->logger->info('Password reset requested', [
-            'user_id' => $user->getId(),
-            'user_email' => $user->getEmail(),
-            'admin_id' => $admin->getId(),
-            'admin_email' => $admin->getEmail(),
+        $this->audit->log('password.reset.requested', [
+            'target_email' => $user->getEmail(),
+            'initiated_by' => 'admin',
             'token_id' => $token->getId(),
-            'expires_at' => $token->getExpiresAt()->format('Y-m-d H:i:s'),
-        ]);
+            'expires_at' => $token->getExpiresAt()->format(\DateTimeInterface::ATOM),
+        ], $user->getId(), $admin);
 
         return $token;
     }
@@ -92,19 +94,21 @@ class PasswordResetService
 
         if (!$user) {
             // Log the attempt but don't reveal that the identifier doesn't exist
-            $this->logger->info('Password reset requested for non-existent identifier', [
+            $this->audit->log('password.reset.requested', [
                 'identifier' => $identifier,
-                'ip_address' => $ipAddress,
+                'initiated_by' => 'self',
+                'outcome' => 'unknown_account',
             ]);
             return null;
         }
 
         // Check if user is active
         if (!$user->getIsActive()) {
-            $this->logger->warning('Password reset requested for inactive user', [
-                'email' => $email,
-                'ip_address' => $ipAddress,
-            ]);
+            $this->audit->log('password.reset.requested', [
+                'identifier' => $identifier,
+                'initiated_by' => 'self',
+                'outcome' => 'account_inactive',
+            ], $user->getId(), null, LogLevel::WARNING);
             return null;
         }
 
@@ -124,10 +128,12 @@ class PasswordResetService
         $existing = $this->tokenRepository->findActiveByUser($user)[0] ?? null;
         if ($existing !== null) {
             $this->sendPasswordResetEmail($existing);
-            $this->logger->info('Password reset re-requested; re-sent existing valid link', [
-                'user_email' => $user->getEmail(),
-                'ip_address' => $ipAddress,
-            ]);
+            $this->audit->log('password.reset.requested', [
+                'identifier' => $identifier,
+                'initiated_by' => 'self',
+                'outcome' => 'existing_link_resent',
+                'token_id' => $existing->getId(),
+            ], $user->getId());
             return $existing;
         }
 
@@ -146,13 +152,13 @@ class PasswordResetService
         // Send email
         $this->sendPasswordResetEmail($token);
 
-        $this->logger->info('Self-service password reset requested', [
-            'user_id' => $user->getId(),
-            'user_email' => $user->getEmail(),
+        $this->audit->log('password.reset.requested', [
+            'identifier' => $identifier,
+            'initiated_by' => 'self',
+            'outcome' => 'link_sent',
             'token_id' => $token->getId(),
-            'expires_at' => $token->getExpiresAt()->format('Y-m-d H:i:s'),
-            'ip_address' => $ipAddress,
-        ]);
+            'expires_at' => $token->getExpiresAt()->format(\DateTimeInterface::ATOM),
+        ], $user->getId());
 
         return $token;
     }
@@ -165,9 +171,8 @@ class PasswordResetService
         $token = $this->tokenRepository->findValidToken($tokenString);
 
         if (!$token) {
-            $this->logger->warning('Invalid or expired password reset token attempted', [
-                'token_prefix' => substr($tokenString, 0, 10) . '...',
-            ]);
+            // No part of the submitted token is logged.
+            $this->logger->warning('Invalid or expired password reset token attempted');
             return null;
         }
 
@@ -230,11 +235,10 @@ class PasswordResetService
             'DELETE FROM App\Entity\RefreshToken r WHERE r.username = :username'
         )->setParameter('username', $user->getUserIdentifier())->execute();
 
-        $this->logger->info('Password reset completed', [
-            'user_id' => $user->getId(),
-            'user_email' => $user->getEmail(),
+        $this->audit->log('password.reset.completed', [
+            'target_email' => $user->getEmail(),
             'token_id' => $token->getId(),
-        ]);
+        ], $user->getId());
 
         // Send notification to admin who initiated the reset
         if ($admin) {

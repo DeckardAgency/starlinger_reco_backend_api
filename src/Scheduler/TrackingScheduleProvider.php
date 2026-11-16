@@ -2,6 +2,7 @@
 
 namespace App\Scheduler;
 
+use App\Message\CleanupSecurityTokensMessage;
 use App\Message\RefreshPendingTrackingMessage;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Scheduler\Attribute\AsSchedule;
@@ -11,7 +12,8 @@ use Symfony\Component\Scheduler\ScheduleProviderInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 
 /**
- * Polls the carrier APIs for tracking updates on all pending orders.
+ * Polls the carrier APIs for tracking updates on all pending orders, and runs the
+ * daily security-token cleanup.
  *
  * Runs inside the messenger worker: `messenger:consume scheduler_tracking`
  * (add the transport to the existing async worker command). The schedule is
@@ -33,6 +35,10 @@ class TrackingScheduleProvider implements ScheduleProviderInterface
     {
         return (new Schedule())
             ->add(RecurringMessage::every($this->interval ?: '2 hours', new RefreshPendingTrackingMessage()))
+            // Daily housekeeping of expired security tokens (app:security:cleanup-tokens).
+            // Lives on this schedule so the existing worker picks it up without a
+            // new transport to consume.
+            ->add(RecurringMessage::every('1 day', new CleanupSecurityTokensMessage()))
             ->stateful($this->cache);
     }
 }

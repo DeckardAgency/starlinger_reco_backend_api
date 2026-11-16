@@ -7,6 +7,7 @@ use ApiPlatform\State\ProcessorInterface;
 use ApiPlatform\Validator\Exception\ValidationException;
 use App\Entity\User;
 use App\Message\UserAccountCreatedMessage;
+use App\Service\AuditLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -25,7 +26,8 @@ final  class UserPasswordHasher implements ProcessorInterface
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly Security $security,
         private readonly EntityManagerInterface $entityManager,
-        private readonly MessageBusInterface $messageBus
+        private readonly MessageBusInterface $messageBus,
+        private readonly AuditLogger $audit
     )
     {
     }
@@ -72,6 +74,7 @@ final  class UserPasswordHasher implements ProcessorInterface
         $data->eraseCredentials();
 
         $isNewUser = $data->getId() === null;
+        $isOwnPassword = $previous !== null && $this->isSelf($data);
 
         $result = $this->processor->process($data, $operation, $uriVariables, $context);
 
@@ -85,6 +88,11 @@ final  class UserPasswordHasher implements ProcessorInterface
                 $result->getUserIdentifier(),
                 $previous?->getUserIdentifier(),
             ]))))->execute();
+
+            $this->audit->log('password.changed', [
+                'target_email' => $result->getEmail(),
+                'mode' => $isOwnPassword ? 'self' : 'admin_set',
+            ], $result->getId());
         }
 
         // Direct creation by an admin (password set, no invitation flow): let the

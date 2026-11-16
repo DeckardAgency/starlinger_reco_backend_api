@@ -2,6 +2,8 @@
 
 namespace App\EventSubscriber;
 
+use App\Service\AuditLogger;
+use Psr\Log\LogLevel;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
@@ -36,7 +38,8 @@ class LoginRateLimitSubscriber implements EventSubscriberInterface
         private RateLimiterFactory $loginUsernameLimiter,
         private RateLimiterFactory $sensitiveOperationsLimiter,
         private RateLimiterFactory $apiLimiter,
-        private Security $security
+        private Security $security,
+        private AuditLogger $audit
     ) {
     }
 
@@ -63,23 +66,23 @@ class LoginRateLimitSubscriber implements EventSubscriberInterface
         $ip = $request->getClientIp() ?? 'unknown';
 
         if ($path === '/api/login_check') {
-            $this->enforce($this->loginLimiter->create($ip));
+            $this->enforce($this->loginLimiter->create($ip), 'login_ip');
 
             $content = json_decode($request->getContent(), true);
             $username = is_array($content) ? ($content['username'] ?? null) : null;
             if (is_string($username) && $username !== '') {
-                $this->enforce($this->loginUsernameLimiter->create('login_' . strtolower($username)));
+                $this->enforce($this->loginUsernameLimiter->create('login_' . strtolower($username)), 'login_identifier', $username);
             }
             return;
         }
 
         if ($path === '/api/auth/forgot-password') {
-            $this->enforce($this->sensitiveOperationsLimiter->create('forgot_' . $ip));
+            $this->enforce($this->sensitiveOperationsLimiter->create('forgot_' . $ip), 'forgot_password_ip');
             return;
         }
 
         if ($path === '/api/auth/reset-password') {
-            $this->enforce($this->sensitiveOperationsLimiter->create('reset_' . $ip));
+            $this->enforce($this->sensitiveOperationsLimiter->create('reset_' . $ip), 'reset_password_ip');
         }
     }
 
@@ -103,10 +106,22 @@ class LoginRateLimitSubscriber implements EventSubscriberInterface
         $this->enforce($this->apiLimiter->create('api_' . $key));
     }
 
-    private function enforce(LimiterInterface $limiter): void
+    /**
+     * @param string|null $auditLimiter set for the auth-sensitive limiters: a hit there is
+     *                                  a security event (brute force / enumeration) and is
+     *                                  audited; the general API limiter is not
+     */
+    private function enforce(LimiterInterface $limiter, ?string $auditLimiter = null, ?string $identifier = null): void
     {
         $limit = $limiter->consume(1);
         if (!$limit->isAccepted()) {
+            if ($auditLimiter !== null) {
+                $this->audit->log('rate_limit.exceeded', array_filter([
+                    'limiter' => $auditLimiter,
+                    'identifier' => $identifier,
+                ]), null, null, LogLevel::WARNING);
+            }
+
             throw new TooManyRequestsHttpException(
                 $limit->getRetryAfter()->getTimestamp() - time(),
                 'Too many attempts. Please try again later.'

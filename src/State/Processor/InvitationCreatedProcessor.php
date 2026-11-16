@@ -10,11 +10,14 @@ use App\Message\UserInvitedMessage;
 use App\Repository\UserRepository;
 use App\Repository\UserInvitationRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Service\AuditLogger;
+use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Messenger\MessageBusInterface;
 
+#[WithMonologChannel('audit')]
 class InvitationCreatedProcessor implements ProcessorInterface
 {
     public function __construct(
@@ -24,6 +27,7 @@ class InvitationCreatedProcessor implements ProcessorInterface
         private readonly UserRepository $userRepository,
         private readonly UserInvitationRepository $userInvitationRepository,
         private readonly LoggerInterface $logger,
+        private readonly AuditLogger $audit,
         private readonly int $invitationExpirationDays = 7
     ) {
     }
@@ -112,10 +116,12 @@ class InvitationCreatedProcessor implements ProcessorInterface
         $this->entityManager->persist($data);
         $this->entityManager->flush();
 
-        $this->logger->info('Invitation created successfully', [
+        // The invitation token is a bearer secret (it creates the account): never logged.
+        $this->audit->log('invitation.created', [
             'invitation_id' => $data->getId(),
-            'email' => $data->getEmail(),
-            'token' => $data->getToken()
+            'invited_email' => $data->getEmail(),
+            'roles' => $data->getRoles(),
+            'client_id' => $data->getClient()?->getId(),
         ]);
 
         // Dispatch message to send invitation email asynchronously
