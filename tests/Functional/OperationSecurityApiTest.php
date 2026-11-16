@@ -14,9 +14,9 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
  * Write operations carry their own `security` expression instead of relying only on
- * the URL-regex rules in security.yaml. Those rules anchor on `(/|$)`, so the format
- * suffix API Platform also routes (`/api/v1/product_groups.jsonld`) slipped past them
- * and left collection POSTs guarded by nothing but ROLE_USER.
+ * the URL-regex rules in security.yaml. Those rules anchor on `(/|$)`, so they do not
+ * match the format suffix API Platform also routes (`/api/v1/product_groups.jsonld`);
+ * without the expression such a collection POST would need nothing but ROLE_USER.
  */
 final class OperationSecurityApiTest extends WebTestCase
 {
@@ -73,7 +73,7 @@ final class OperationSecurityApiTest extends WebTestCase
     /** @return iterable<string, array{string, string, array<string,mixed>}> */
     public static function forbiddenWrites(): iterable
     {
-        // [acting user tag, url, payload] — with and without the format suffix.
+        // [acting user tag, url, payload], with and without the format suffix.
         foreach (['', '.jsonld'] as $format) {
             yield 'customer creates product group' . $format => ['customer', '/api/v1/product_groups' . $format, ['name' => 'OpSec group %s']];
             yield 'customer creates warehouse' . $format => ['customer', '/api/v1/warehouses' . $format, ['name' => 'OpSec warehouse %s']];

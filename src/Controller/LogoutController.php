@@ -23,10 +23,10 @@ class LogoutController extends AbstractController
         private readonly Security $security,
         private readonly EntityManagerInterface $entityManager,
         private readonly AuditLogger $audit,
-        // The very objects/settings the cookies are ISSUED with, so the clearing
+        // The same providers and settings the cookies are issued with, so the clearing
         // cookies always carry the same name, path, domain, Secure, SameSite and
-        // Partitioned attributes (a browser ignores a clear that does not match —
-        // e.g. prod issues SameSite=None; Partitioned).
+        // Partitioned attributes. A browser ignores a clear that does not match
+        // (prod issues SameSite=None; Partitioned).
         #[Autowire(service: 'lexik_jwt_authentication.cookie_provider.BEARER')] private readonly JWTCookieProvider $bearerCookieProvider,
         #[Autowire('%gesdinet_jwt_refresh_token.token_parameter_name%')] private readonly string $refreshCookieName,
         #[Autowire('%gesdinet_jwt_refresh_token.cookie%')] private readonly array $refreshCookie

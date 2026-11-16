@@ -41,7 +41,6 @@ class AuthenticationSubscriber implements EventSubscriberInterface
             return;
         }
 
-        // Reset failed login attempts on successful login
         $this->loginAttemptService->recordSuccessfulLogin($user);
 
         // Lexik fires this event for the refresh endpoint as well.
@@ -51,8 +50,8 @@ class AuthenticationSubscriber implements EventSubscriberInterface
 
     public function onAuthenticationFailure(AuthenticationFailureEvent $event): void
     {
-        // Maintain the lockout counter server-side, but NEVER reveal account existence,
-        // remaining-attempt counts, or lock state in the response — those differences let
+        // Maintain the lockout counter server-side, but never reveal account existence,
+        // remaining-attempt counts, or lock state in the response: those differences let
         // an attacker enumerate valid accounts and read per-account lock state. Every
         // failure returns the same generic 401 that Lexik returns for unknown users.
         $request = $this->requestStack->getCurrentRequest();

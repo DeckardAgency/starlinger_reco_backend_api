@@ -10,13 +10,13 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
- * Picks the price adjustments for a product + client: at most ONE markup and at
- * most ONE discount, which apply together (Nov 2026). Only active discounts that
- * list the client are considered (guests and unlisted clients get nothing).
+ * Picks the price adjustments for a product + client: at most one markup and at
+ * most one discount, which apply together. Only active discounts that list the
+ * client are considered (guests and unlisted clients get nothing).
  * Precedence, separately for the markup and for the discount: a discount linked
  * to the product (ProductDiscount) beats a client-wide one (no product links);
  * within a tier the lowest id wins. A value is a fixed price override (always a
- * discount) or a signed percentage (negative = discount, positive = markup) —
+ * discount) or a signed percentage (negative = discount, positive = markup).
  * PriceAdjuster turns the pair into a price.
  */
 class DiscountResolver implements ResetInterface
@@ -37,11 +37,10 @@ class DiscountResolver implements ResetInterface
     }
 
     /**
-     * Request-scoped caches. resolveDiscount() is invoked once per product while
-     * serializing a product collection (see ProductDiscountNormalizer), so the
+     * Request-scoped caches. The resolver is invoked once per product while
+     * serializing a product collection (see ProductDiscountNormalizer), and the
      * active-discount list and the set of discount ids that have product links
-     * are identical for every product in a single response. Resolving them once
-     * turns the shop listing from O(products × discounts) queries into O(1).
+     * are identical for every product in a single response, so they are loaded once.
      */
     private ?array $activeDiscounts = null;
     private ?array $linkedDiscountIds = null;
@@ -116,7 +115,7 @@ class DiscountResolver implements ResetInterface
             /** @var ProductDiscount $pd */
             $pd = $productDiscounts[$discountId];
 
-            // Value precedence: fixed price override → per-link rebate → the discount's percent.
+            // Value precedence: fixed price override, then per-link rebate, then the discount's percent.
             if ($pd->getDiscountPriceBase() !== null) {
                 yield new ResolvedDiscount(0.0, (float) $pd->getDiscountPriceBase(), 'campaign');
                 continue;
@@ -134,9 +133,8 @@ class DiscountResolver implements ResetInterface
     }
 
     /**
-     * All product links of active discounts, loaded in ONE query and indexed by
-     * product id, cached for the request. Previously this ran a query per product
-     * while serializing a product/order collection (the N+1). Returns:
+     * All product links of active discounts, loaded in one query and indexed by
+     * product id, cached for the request. Returns:
      *   'pdsByProduct'  => [productId => [discountId => ProductDiscount]]
      *   'discountsById' => [discountId => Discount]
      *   'order'         => [discountId, ...] by id ASC, de-duplicated
@@ -236,8 +234,7 @@ class DiscountResolver implements ResetInterface
 
     /**
      * Set of discount ids that have at least one ProductDiscount link, fetched in
-     * a single query. Replaces a per-discount COUNT query inside the resolve loop.
-     * Returned as a map (id => true) for O(1) membership checks.
+     * a single query. Returned as a map (id => true) for O(1) membership checks.
      *
      * @return array<int, true>
      */

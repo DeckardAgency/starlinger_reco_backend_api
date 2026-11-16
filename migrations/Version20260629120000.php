@@ -8,7 +8,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Client agent — per-item delegation: add order_item.on_behalf_of_client_id so an
+ * Client agent, per-item delegation: adds order_item.on_behalf_of_client_id so an
  * agent can place a single order with lines on behalf of different managed clients.
  */
 final class Version20260629120000 extends AbstractMigration

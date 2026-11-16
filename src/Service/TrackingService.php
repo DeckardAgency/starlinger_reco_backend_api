@@ -120,7 +120,7 @@ class TrackingService
      * Carrier movement (picked up / in transit / out for delivery) walks the order
      * to "shipped"; a delivered parcel walks it on to "delivered". Each step goes
      * through the state machine, so guards and status-change notifications apply.
-     * "waiting_for_payment" has no automatic path out — payment stays a human call.
+     * "waiting_for_payment" has no automatic path out: payment stays a human call.
      * Returns and exceptions are only logged: both need a human decision.
      */
     private function syncOrderStatusFromTracking(Order $order, ?string $latestStatus): void
@@ -216,7 +216,7 @@ class TrackingService
 
         $orders = $qb->getQuery()->getResult();
 
-        // Latest event status for all candidates in one query (was one query per order)
+        // Latest event status for all candidates in one query
         $latestStatuses = $this->trackingEventRepository->findLatestStatusByOrderIds(
             array_map(static fn (Order $o) => (int) $o->getId(), $orders)
         );

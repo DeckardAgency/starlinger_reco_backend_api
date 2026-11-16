@@ -14,8 +14,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
  * The dashboard figures are tenant-scoped: admins see all clients, everyone else
- * only their own client's orders, and a non-admin without a client is refused
- * (the API resource used to return all-tenant figures to any authenticated user).
+ * only their own client's orders, and a non-admin without a client is refused.
  */
 final class DashboardTenantIsolationApiTest extends WebTestCase
 {

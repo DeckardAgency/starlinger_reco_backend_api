@@ -10,7 +10,7 @@ use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 /**
- * POST /api/v1/orders/checkout — one order per (managed) client, all-or-nothing.
+ * POST /api/v1/orders/checkout: one order per (managed) client, all-or-nothing.
  *
  * Registered as an API Platform operation on Order (see Order::class) with
  * `deserialize: false`: the payload is a cart grouped per client, not an Order,

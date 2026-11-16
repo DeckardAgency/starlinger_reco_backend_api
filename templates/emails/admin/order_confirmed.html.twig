@@ -23,7 +23,7 @@
             <li><strong>Customer:</strong> {{ order.user.fullName }}</li>
             <li><strong>Total Amount:</strong> €{{ order.totalAmount|number_format(2, '.', ',') }}</li>
             <li><strong>Number of Items:</strong> {{ order.items|length }}</li>
-            {# Always printed (was already: default 'Not provided'); "—" matches the PDF and the submitted email. #}
+            {# Always printed; an empty value shows as a dash, matching the PDF and the submitted email. #}
             <li><strong>Shipping Address:</strong> {{ order.shippingAddress ?: '—' }}</li>
         </ul>
     </div>

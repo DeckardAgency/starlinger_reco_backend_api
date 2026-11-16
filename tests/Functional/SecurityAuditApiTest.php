@@ -150,7 +150,7 @@ final class SecurityAuditApiTest extends WebTestCase
         self::assertSame($this->customer->getId(), $locked[0]->context['target_user_id']);
         self::assertSame(5, $locked[0]->context['failed_attempts']);
 
-        // The next attempt — even with the right password — is refused and audited as such.
+        // The next attempt, even with the right password, is refused and audited as such.
         $this->json('POST', '/api/login_check', null, [
             'username' => $this->customer->getEmail(),
             'password' => self::PASSWORD,

@@ -11,13 +11,13 @@ use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
  * Writes security audit events to the dedicated `audit` Monolog channel
- * (var/log/audit-YYYY-MM-DD.log, JSON, kept 90 days — see monolog.yaml). That
+ * (var/log/audit-YYYY-MM-DD.log, JSON, kept 90 days, see monolog.yaml). That
  * channel's handler is not behind fingers_crossed, so info-level events are kept.
  *
  * Every record carries: event, actor (id + email, or "anonymous"), target_user_id
  * (when the event is about a user), ip and timestamp.
  *
- * NEVER pass passwords, tokens or hashes in the context.
+ * Never pass passwords, tokens or hashes in the context.
  */
 #[WithMonologChannel('audit')]
 class AuditLogger

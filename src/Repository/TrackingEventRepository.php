@@ -30,9 +30,7 @@ class TrackingEventRepository extends ServiceEntityRepository
             ->getResult();
     }
 
-    /**
-     * @return TrackingEvent[] orders that are shipped but not yet delivered (or other final states)
-     */
+    /** The most recent event of the order, or null when none is recorded. */
     public function findLatestForOrder(Order $order): ?TrackingEvent
     {
         return $this->createQueryBuilder('te')

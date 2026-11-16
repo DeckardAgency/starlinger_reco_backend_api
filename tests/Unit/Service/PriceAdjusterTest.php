@@ -94,13 +94,13 @@ final class PriceAdjusterTest extends TestCase
         self::assertSame(0.0, $this->adjuster->apply(100.0, $this->percent(12.5))->discountPercentForDisplay);
     }
 
-    // --- markup AND discount for the same client (Nov 2026) --------------------
+    // --- markup AND discount for the same client ------------------------------
 
     public function testMarkupThenDiscountComposeAgainstTheMarkedUpPrice(): void
     {
         $r = $this->adjuster->applyAdjustments(100.0, new ResolvedAdjustments($this->percent(10), $this->percent(-20)));
 
-        // 100 → 110 (markup = the client's regular price) → 88 (-20 % of 110).
+        // 100 becomes 110 (markup = the client's regular price), then 88 (-20 % of 110).
         $this->assertPrice($r, final: 88.0, isDiscount: true, isMarkup: true, display: 20.0, original: 110.0);
     }
 

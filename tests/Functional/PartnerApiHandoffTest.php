@@ -14,7 +14,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * What the partner handoff relies on (consistent with the inquiry tool):
+ * What the partner handoff relies on:
  *  - the API documentation is public (Swagger UI, ReDoc, OpenAPI JSON) while the
  *    endpoints themselves still require authentication
  *  - orders and parts carry a `deepLink` into the webshop, documented in the schema
@@ -136,8 +136,8 @@ final class PartnerApiHandoffTest extends WebTestCase
     public function testPartsInStockFilterAndRandomSelection(): void
     {
         $inStock = $this->get('/api/v1/products?inStock=true&search=' . urlencode('-' . $this->suffix));
-        // Since Nov 2026 inactive parts are hidden from customers (ActiveProductExtension);
-        // inStock filters stock only — the out-of-stock part stays listed without the filter.
+        // Inactive parts are hidden from customers (ActiveProductExtension); inStock
+        // filters stock only, so the out-of-stock part stays listed without the filter.
         self::assertSame([$this->partInStock->getId()], $this->ids($inStock), 'inactive parts hidden; inStock filters stock');
         $all = $this->get('/api/v1/products?search=' . urlencode('-' . $this->suffix));
         self::assertSame([$this->partInStock->getId(), $this->partOutOfStock->getId()], $this->ids($all), 'out-of-stock parts stay visible');

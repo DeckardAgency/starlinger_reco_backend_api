@@ -12,9 +12,9 @@ use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\PropertyInfo\Type;
 
 /**
- * `?hasRole=false` lists users whose stored roles contain none of Roles::FUNCTIONAL —
- * accounts that can sign in but cannot use the webshop — so an admin can find them
- * without scrolling the whole list. `?hasRole=true` is the complement.
+ * `?hasRole=false` lists users whose stored roles contain none of Roles::FUNCTIONAL:
+ * accounts that can sign in but cannot use the webshop. `?hasRole=true` is the
+ * complement.
  */
 final class NoRoleFilter extends AbstractFilter
 {

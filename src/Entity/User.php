@@ -229,9 +229,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
 
     /**
      * A user needs at least one functional role (see Roles::FUNCTIONAL): with ROLE_USER
-     * alone they can log in but see no cart, no orders and no error — a silent dead
-     * account. Rejecting it at write time keeps every entry point (admin API, client
-     * admins, invitations) honest.
+     * alone they can log in but see no cart, no orders and no error. Rejecting such an
+     * account at write time covers every entry point (admin API, client admins,
+     * invitations).
      */
     #[Assert\Callback]
     public function validateFunctionalRole(ExecutionContextInterface $context): void

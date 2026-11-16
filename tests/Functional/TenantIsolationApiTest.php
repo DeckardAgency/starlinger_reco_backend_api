@@ -13,7 +13,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * Regression coverage for the multi-tenant read-isolation fixes:
+ * Coverage of multi-tenant read isolation:
  *  - UserInvitation: the secret `token` is never serialized, and only
  *    client-admins/admins can list invitations, scoped to their own client.
  *  - Client: a non-admin cannot read another client's record (item) and the
@@ -69,7 +69,7 @@ final class TenantIsolationApiTest extends WebTestCase
         // Delete in FK-safe order (invitations -> users -> clients), filtered to
         // this run's fixtures so nothing else in the shared DB is touched.
         // Wrapped so a cleanup failure can never skip parent::tearDown() (which
-        // shuts the kernel down) — otherwise the next test's createClient() throws.
+        // shuts the kernel down); otherwise the next test's createClient() throws.
         try {
             if (isset($this->em) && $this->em->isOpen()) {
                 $like = '%-' . $this->suffix;

@@ -26,12 +26,11 @@ class ClientProductPriceRepository extends ServiceEntityRepository
 
     /**
      * One page of a client's product prices with product, featured image and
-     * gallery fetch-joined; filtering and pagination happen in SQL so only the
-     * requested page is hydrated (the shop listing previously loaded the
-     * client's entire price list and filtered in PHP).
+     * gallery fetch-joined. Filtering and pagination happen in SQL so only the
+     * requested page is hydrated.
      *
      * When $search is set it matches name OR partNo and the individual
-     * name/partNo filters are ignored, mirroring the previous PHP filter.
+     * name/partNo filters are ignored.
      *
      * @return array{0: ClientProductPrice[], 1: int} [page items, total matching rows]
      */

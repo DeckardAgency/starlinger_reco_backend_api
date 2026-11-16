@@ -241,7 +241,7 @@
 <div class="section">
     <div class="section-title">Addresses</div>
     <div class="info-grid">
-        {# Both rows always print — an empty value shows as "—" rather than silently disappearing. #}
+        {# Both rows always print: an empty value shows as a dash rather than silently disappearing. #}
         <div class="info-row">
             <div class="info-label">Shipping Address:</div>
             <div class="info-value">{{ order.shippingAddress ?: '—' }}</div>

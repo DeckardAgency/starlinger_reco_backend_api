@@ -56,13 +56,11 @@ class OrderStatusChangedMessageHandler
                 return;
             }
 
-            // Create description with user information
             $description = sprintf(
                 'Status changed by %s via API',
                 $message->getModifiedByFullName() ?? 'Unknown User'
             );
 
-            // Log the status change with user information
             $log = $this->orderLogService->logStatusChange(
                 $order,
                 $previousStatus,
@@ -76,7 +74,6 @@ class OrderStatusChangedMessageHandler
                 ]
             );
 
-            // Persist the log if created
             if ($log !== null) {
                 $this->entityManager->flush();
 
@@ -96,16 +93,14 @@ class OrderStatusChangedMessageHandler
                 return;
             }
 
-            // Calculate client-specific prices once and reuse for both
-            // notification paths — item details and total are identical
+            // Calculate client-specific prices once and reuse them for both
+            // notification paths: item details and total are identical
             // for all recipients of this message.
             $items = $this->priceCalculator->getOrderItemsDetails($order);
             $totalAmount = $this->priceCalculator->calculateOrderTotal($order);
 
-            // Send admin notification with user info
             $this->sendAdminNotification($order, $newStatus, $previousStatus, $modifiedBy, $items, $totalAmount);
 
-            // Send customer notification
             $this->sendCustomerNotification($order, $newStatus, $previousStatus, $items, $totalAmount);
 
         } catch (\Exception $e) {
@@ -123,7 +118,6 @@ class OrderStatusChangedMessageHandler
     private function sendAdminNotification(Order $order, string $newStatus, string $previousStatus, ?array $modifiedBy, array $items, float $totalAmount): void
     {
         try {
-            // Determine which template to use based on the new status
             $templateName = match ($newStatus) {
                 Order::STATUS_NEW => 'emails/admin/order_submitted.html.twig',
                 Order::STATUS_SHIPPED => 'emails/admin/order_dispatched.html.twig',
@@ -132,7 +126,6 @@ class OrderStatusChangedMessageHandler
                 default => 'emails/admin/order_status_changed.html.twig',
             };
 
-            // Get the appropriate subject based on status
             $subject = match ($newStatus) {
                 Order::STATUS_NEW => 'New Order Submitted: #' . $order->getOrderNumber(),
                 Order::STATUS_SHIPPED => 'Order #' . $order->getOrderNumber() . ' has been shipped',
@@ -149,7 +142,6 @@ class OrderStatusChangedMessageHandler
                 'modified_by' => $modifiedBy
             ]);
 
-            // Check if template exists
             if (!$this->twig->getLoader()->exists($templateName)) {
                 $this->logger->warning('Template not found, falling back to generic template', [
                     'missing_template' => $templateName
@@ -162,10 +154,8 @@ class OrderStatusChangedMessageHandler
                 }
             }
 
-            // Get order history for context
             $orderHistory = $this->orderLogService->getOrderHistory($order);
 
-            // Prepare template parameters
             $templateParams = [
                 'order' => $order,
                 'status' => $newStatus,
@@ -179,10 +169,8 @@ class OrderStatusChangedMessageHandler
                 'modifiedByName' => $this->getModifiedByName($modifiedBy),
             ];
 
-            // Render email content using Twig
             $htmlContent = $this->twig->render($templateName, $templateParams);
 
-            // Create and send the email
             $email = (new Email())
                 ->from(new Address($this->senderEmail, 'Order System'))
                 ->to(new Address($this->adminEmail, 'Admin'))
@@ -224,7 +212,6 @@ class OrderStatusChangedMessageHandler
             $customerEmail = $user->getEmail();
             $customerName = $user->getFullName();
 
-            // Get the appropriate subject based on status
             $subject = match ($newStatus) {
                 Order::STATUS_NEW => 'Order Received: #' . $order->getOrderNumber(),
                 Order::STATUS_SHIPPED => 'Your Starlinger Order #' . $order->getOrderNumber() . ' has Been Shipped',
@@ -233,7 +220,6 @@ class OrderStatusChangedMessageHandler
                 default => 'Update on Your Order #' . $order->getOrderNumber(),
             };
 
-            // Determine which template to use based on the new status
             $templateName = match ($newStatus) {
                 Order::STATUS_NEW => 'emails/customer/order_confirmation.html.twig',
                 Order::STATUS_SHIPPED => 'emails/customer/order_dispatched.html.twig',
@@ -247,7 +233,6 @@ class OrderStatusChangedMessageHandler
                 $templateName = 'emails/customer/order_status_changed.html.twig';
             }
 
-            // Prepare template parameters
             $templateParams = [
                 'order' => $order,
                 'user' => $user,
@@ -261,10 +246,8 @@ class OrderStatusChangedMessageHandler
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? '+43 1 234 5678',
             ];
 
-            // Render email content using Twig
             $htmlContent = $this->twig->render($templateName, $templateParams);
 
-            // Create and send the email
             $email = (new Email())
                 ->from(new Address($this->senderEmail, 'Starlinger Orders'))
                 ->to(new Address($customerEmail, $customerName))

@@ -81,7 +81,6 @@ class InvestigateProductionDataCommand extends Command
     {
         $io->section('1. MULTI-TENANT STORE DISCOVERY');
 
-        // Stores
         $io->writeln('<info>s_store_entity:</info>');
         try {
             $stores = $conn->fetchAllAssociative('SELECT * FROM s_store_entity');
@@ -94,7 +93,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('s_store_entity not found: ' . $e->getMessage());
         }
 
-        // Websites
         $io->writeln('<info>s_website_entity:</info>');
         try {
             $websites = $conn->fetchAllAssociative('SELECT * FROM s_website_entity');
@@ -107,7 +105,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('s_website_entity not found: ' . $e->getMessage());
         }
 
-        // show_on_store sample from product_entity
         $io->writeln('<info>show_on_store samples from product_entity:</info>');
         try {
             $samples = $conn->fetchAllAssociative(
@@ -120,7 +117,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not sample show_on_store: ' . $e->getMessage());
         }
 
-        // show_on_store distribution
         $io->writeln('<info>show_on_store distribution (product_entity):</info>');
         try {
             $dist = $conn->fetchAllAssociative(
@@ -133,7 +129,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not get distribution: ' . $e->getMessage());
         }
 
-        // show_on_store distribution on account_entity
         $io->writeln('<info>show_on_store distribution (account_entity):</info>');
         try {
             $dist = $conn->fetchAllAssociative(
@@ -229,7 +224,6 @@ class InvestigateProductionDataCommand extends Command
     {
         $io->section('4. EAV / LINK TABLE ANALYSIS');
 
-        // Entity types
         $io->writeln('<info>entity_type table:</info>');
         try {
             $types = $conn->fetchAllAssociative('SELECT * FROM entity_type ORDER BY id');
@@ -240,7 +234,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('entity_type not found: ' . $e->getMessage());
         }
 
-        // Link tables
         $io->writeln('<info>Link tables (many-to-many):</info>');
         $linkTables = [
             'account_type_link_entity',
@@ -265,7 +258,6 @@ class InvestigateProductionDataCommand extends Command
 
         $io->table(['Link Table', 'Row Count', 'Columns'], $linkResults);
 
-        // entity_state_id distribution across key tables
         $io->writeln('<info>entity_state_id distribution:</info>');
         $esTables = ['product_entity', 'account_entity', 'contact_entity', 'order_entity', 'user_entity'];
         foreach ($esTables as $table) {
@@ -287,7 +279,6 @@ class InvestigateProductionDataCommand extends Command
     {
         $io->section('5. KEY LOOKUP DATA SAMPLES');
 
-        // Currency
         $io->writeln('<info>currency_entity:</info>');
         try {
             $currencies = $conn->fetchAllAssociative('SELECT * FROM currency_entity');
@@ -298,7 +289,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('currency_entity not found: ' . $e->getMessage());
         }
 
-        // Order states
         $io->writeln('<info>order_state_entity:</info>');
         try {
             $states = $conn->fetchAllAssociative('SELECT * FROM order_state_entity');
@@ -309,7 +299,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('order_state_entity not found: ' . $e->getMessage());
         }
 
-        // City sample
         $io->writeln('<info>city_entity (sample):</info>');
         try {
             $cities = $conn->fetchAllAssociative('SELECT * FROM city_entity LIMIT 10');
@@ -320,7 +309,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('city_entity not found: ' . $e->getMessage());
         }
 
-        // Product entity column structure
         $io->writeln('<info>product_entity columns:</info>');
         try {
             $cols = $conn->fetchAllAssociative('SHOW COLUMNS FROM product_entity');
@@ -329,7 +317,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not show product_entity columns: ' . $e->getMessage());
         }
 
-        // Account entity column structure
         $io->writeln('<info>account_entity columns:</info>');
         try {
             $cols = $conn->fetchAllAssociative('SHOW COLUMNS FROM account_entity');
@@ -338,7 +325,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not show account_entity columns: ' . $e->getMessage());
         }
 
-        // Order entity column structure
         $io->writeln('<info>order_entity columns:</info>');
         try {
             $cols = $conn->fetchAllAssociative('SHOW COLUMNS FROM order_entity');
@@ -347,7 +333,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not show order_entity columns: ' . $e->getMessage());
         }
 
-        // User entity column structure
         $io->writeln('<info>user_entity columns:</info>');
         try {
             $cols = $conn->fetchAllAssociative('SHOW COLUMNS FROM user_entity');
@@ -356,7 +341,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not show user_entity columns: ' . $e->getMessage());
         }
 
-        // Sample product rows with key fields
         $io->writeln('<info>product_entity sample (5 rows):</info>');
         try {
             $rows = $conn->fetchAllAssociative(
@@ -370,7 +354,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not sample product_entity: ' . $e->getMessage());
         }
 
-        // Sample account rows
         $io->writeln('<info>account_entity sample (5 rows):</info>');
         try {
             $rows = $conn->fetchAllAssociative(
@@ -384,7 +367,6 @@ class InvestigateProductionDataCommand extends Command
             $io->warning('Could not sample account_entity: ' . $e->getMessage());
         }
 
-        // Sample order rows
         $io->writeln('<info>order_entity sample (5 rows):</info>');
         try {
             $rows = $conn->fetchAllAssociative(
@@ -403,7 +385,6 @@ class InvestigateProductionDataCommand extends Command
     {
         $io->section(sprintf('Sampling table: %s', $table));
 
-        // Columns
         try {
             $cols = $conn->fetchAllAssociative("SHOW COLUMNS FROM `{$table}`");
             $io->writeln('<info>Columns:</info>');
@@ -413,11 +394,9 @@ class InvestigateProductionDataCommand extends Command
             return;
         }
 
-        // Row count
         $count = $conn->fetchOne("SELECT COUNT(*) FROM `{$table}`");
         $io->writeln(sprintf('<info>Total rows: %s</info>', $count));
 
-        // Sample rows
         $rows = $conn->fetchAllAssociative("SELECT * FROM `{$table}` LIMIT 10");
         if (!empty($rows)) {
             $io->writeln('<info>Sample rows (10):</info>');

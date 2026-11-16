@@ -3,10 +3,10 @@
 namespace App\Service;
 
 /**
- * What DiscountResolver found for one product + client: at most ONE markup and
- * at most ONE discount (a negative percentage or a fixed price). Both can apply
- * to the same customer at the same time (Nov 2026); PriceAdjuster composes them —
- * markup first, the discount on the marked-up price.
+ * What DiscountResolver found for one product + client: at most one markup and
+ * at most one discount (a negative percentage or a fixed price). Both can apply
+ * to the same customer at the same time; PriceAdjuster composes them, markup
+ * first, then the discount on the marked-up price.
  */
 final class ResolvedAdjustments
 {

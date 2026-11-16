@@ -8,13 +8,12 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Product links get a kind (Oct 2026): product_product_link.relation_type
- * ("alternative" | "replacement", App\Enum\ProductLinkRelationType) replaces the
- * never-used relation_type_id (NULL on every row; the legacy ids meant
- * Related/Upsell/Crossell/Bundle/Configurable, which RECO does not model).
- * Existing rows become "alternative". A product pair is linked at most once:
- * duplicate (parent, child) rows are dropped (lowest id survives) before the
- * unique index is added.
+ * Adds product_product_link.relation_type ("alternative" | "replacement",
+ * App\Enum\ProductLinkRelationType) and drops relation_type_id, which is NULL on
+ * every row (the legacy ids meant Related/Upsell/Crossell/Bundle/Configurable,
+ * which RECO does not model). Existing rows become "alternative". A product pair
+ * is linked at most once: duplicate (parent, child) rows are dropped (lowest id
+ * survives) before the unique index is added.
  */
 final class Version20261018130000 extends AbstractMigration
 {

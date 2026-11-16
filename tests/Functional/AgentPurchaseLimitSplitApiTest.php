@@ -111,7 +111,7 @@ final class AgentPurchaseLimitSplitApiTest extends WebTestCase
         self::assertGreaterThan(0, $spentB, 'Managed client B must be debited.');
         self::assertGreaterThan(0, $spentC, 'Managed client C must be debited.');
         self::assertSame(0.0, $spentAgent, 'The AGENT client must NOT be debited.');
-        // C ordered more (qty 3 vs 2), so its debit is larger — proves per-item split.
+        // C ordered more (qty 3 vs 2), so its debit is larger: this proves the per-item split.
         self::assertGreaterThan($spentB, $spentC, 'Per-client split should reflect each client\'s items.');
     }
 

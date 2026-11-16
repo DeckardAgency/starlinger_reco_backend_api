@@ -15,21 +15,19 @@ use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 /**
  * Throttles the API surface in two passes:
  *
- *  1. onAuthSensitiveRequest (priority 10, BEFORE the security firewall) — tight limits
- *     on unauthenticated auth endpoints, keyed on data an attacker can't fake cheaply:
- *       - /api/login_check          : per-IP AND per-username (credential stuffing)
- *       - /api/auth/forgot-password : per-IP (email bombing / enumeration)
- *       - /api/auth/reset-password  : per-IP (token probing)
- *     Running before authentication means brute force is blocked before credentials are
- *     ever checked.
+ *  1. onAuthSensitiveRequest (priority 10, before the security firewall): tight limits
+ *     on unauthenticated auth endpoints, so brute force is blocked before credentials
+ *     are checked:
+ *       - /api/login_check          : per IP and per username (credential stuffing)
+ *       - /api/auth/forgot-password : per IP (email bombing / enumeration)
+ *       - /api/auth/reset-password  : per IP (token probing)
  *
- *  2. onApiRequest (priority 7, AFTER the firewall) — a generous baseline abuse limit on
- *     every /api request, keyed on the *authenticated* user identity (falling back to IP
- *     for anonymous traffic). Keying on the validated identity — rather than the raw
- *     token — is deliberate: a forged/garbage token is rejected by the firewall and never
- *     reaches this listener, so an attacker cannot mint fresh buckets by rotating fake
- *     tokens, and genuine users behind a shared egress (e.g. server-side rendering) are
- *     still counted individually rather than collectively.
+ *  2. onApiRequest (priority 7, after the firewall): a generous baseline limit on
+ *     every /api request, keyed on the authenticated user identity (falling back to IP
+ *     for anonymous traffic). Keying on the validated identity rather than the raw
+ *     token means an attacker cannot mint fresh buckets by rotating fake tokens (the
+ *     firewall rejects them first), and users behind a shared egress (e.g. server-side
+ *     rendering) are counted individually.
  */
 class LoginRateLimitSubscriber implements EventSubscriberInterface
 {

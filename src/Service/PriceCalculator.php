@@ -83,10 +83,9 @@ class PriceCalculator implements ResetInterface
     /**
      * Get client-specific price for a product.
      *
-     * Consults the prefetch map first (see prefetchClientPrices()); falls back
-     * to a targeted single-row lookup instead of scanning the client's whole
-     * price collection (which hydrated every ClientProductPrice row per call).
-     * (client, product) is unique (uniq_cpp_client_product), so at most one row exists.
+     * Consults the prefetch map first (see prefetchClientPrices()), then falls back
+     * to a single-row lookup. (client, product) is unique (uniq_cpp_client_product),
+     * so at most one row exists.
      */
     public function getClientProductPrice(Client $client, Product $product): ?ClientProductPrice
     {

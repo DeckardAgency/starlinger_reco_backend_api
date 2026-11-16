@@ -9,7 +9,7 @@ use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\PropertyInfo\Type;
 
 /**
- * OR search filter for clients — matches name, code, or email.
+ * OR search filter for clients: matches name, code, or email.
  * Usage: ?search=query
  */
 final class ClientSearchFilter extends AbstractFilter

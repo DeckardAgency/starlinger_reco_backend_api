@@ -8,19 +8,20 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Discounts become price adjustments (Oct 2026): ONE signed percentage per
- * discount (`adjustment_percent`, negative = discount, positive = markup) that
- * applies to the listed clients only. Removed: validity dates, priority, the whole
- * AccountGroup feature (`account_group`, `discount_account_group`,
- * `client.account_group_id`) and the "no clients = applies to everyone" rule.
+ * Discounts become price adjustments: one signed percentage per discount
+ * (`adjustment_percent`, negative = discount, positive = markup) that applies to
+ * the listed clients only. Removed: validity dates, priority, the AccountGroup
+ * feature (`account_group`, `discount_account_group`, `client.account_group_id`)
+ * and the "no clients = applies to everyone" rule.
  *
  * Data handling, in order:
  *  a. account-group targeting is expanded into direct discount_client rows;
  *  b. active discounts whose meaning would otherwise change are deactivated
- *     (no client at all, expired, not yet valid, no percent) — counts printed;
+ *     (no client at all, expired, not yet valid, no percent); counts are printed;
  *  c. discount_percent (positive = discount) becomes adjustment_percent NOT NULL
- *     with the sign flipped; d. product_discount.rebate is flipped the same way;
- *  e.–h. columns, index and tables dropped.
+ *     with the sign flipped;
+ *  d. product_discount.rebate is flipped the same way;
+ *  e. to h. columns, index and tables are dropped.
  */
 final class Version20261018140000 extends AbstractMigration
 {
@@ -31,7 +32,7 @@ final class Version20261018140000 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        // a. Group targeting → direct client links (skip pairs that already exist; PK is (discount_id, client_id)).
+        // a. Group targeting becomes direct client links (skip pairs that already exist; PK is (discount_id, client_id)).
         $expandSelect = 'SELECT DISTINCT dag.discount_id, c.id FROM discount_account_group dag'
             . ' JOIN client c ON c.account_group_id = dag.account_group_id'
             . ' WHERE NOT EXISTS (SELECT 1 FROM discount_client dc WHERE dc.discount_id = dag.discount_id AND dc.client_id = c.id)';
@@ -63,7 +64,7 @@ final class Version20261018140000 extends AbstractMigration
             (int) $this->connection->fetchOne('SELECT COUNT(*) FROM discount d WHERE d.is_active = 1 AND (' . implode(' OR ', $all) . ')')
         ));
 
-        // c. discount_percent (positive = discount) → adjustment_percent (signed, NOT NULL; negative = discount).
+        // c. discount_percent (positive = discount) becomes adjustment_percent (signed, NOT NULL; negative = discount).
         $this->addSql('UPDATE discount SET discount_percent = 0 WHERE discount_percent IS NULL');
         $this->addSql('ALTER TABLE discount CHANGE discount_percent adjustment_percent NUMERIC(12, 4) NOT NULL');
         $this->addSql('UPDATE discount SET adjustment_percent = -adjustment_percent');
@@ -88,7 +89,7 @@ final class Version20261018140000 extends AbstractMigration
         // f. ProductDiscount: validity dates.
         $this->addSql('ALTER TABLE product_discount DROP date_valid_from, DROP date_valid_to');
 
-        // g. client.account_group_id: FK and index names differ per environment → look them up.
+        // g. client.account_group_id: FK and index names differ per environment, so look them up.
         foreach ($this->foreignKeysOn('client', 'account_group_id') as $fk) {
             $this->addSql("ALTER TABLE client DROP FOREIGN KEY `{$fk}`");
         }

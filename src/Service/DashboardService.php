@@ -20,7 +20,6 @@ class DashboardService
         $normalizedEndDate = clone $endDate;
         $normalizedEndDate->setTime(23, 59, 59);
 
-        // Get current period data
         $currentData = $this->getPerformanceData($normalizedStartDate, $normalizedEndDate, $clientId);
 
         // Calculate the number of days in the current period

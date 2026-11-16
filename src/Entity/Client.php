@@ -521,7 +521,6 @@ class Client
      */
     public function canAddActiveUser(): bool
     {
-        // If maxActiveUsers is null, there's no limit
         if ($this->maxActiveUsers === null) {
             return true;
         }
@@ -539,8 +538,8 @@ class Client
 
     /**
      * True when at least one active delivery address exists. Checkout needs a shipping
-     * address, so users of a client without one cannot place orders — both frontends
-     * flag this (admin client list/detail, webshop banner) instead of re-deriving it.
+     * address, so users of a client without one cannot place orders. Both frontends
+     * show this flag (admin client list and detail, webshop banner).
      */
     #[Groups(['client:read', 'client:read:details'])]
     #[SerializedName('hasActiveDeliveryAddress')]

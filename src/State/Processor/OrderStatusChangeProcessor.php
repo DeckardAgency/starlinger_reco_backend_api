@@ -56,11 +56,9 @@ class OrderStatusChangeProcessor implements ProcessorInterface
                 // If status has changed, validate and apply workflow transition
                 if ($oldStatus && $newStatus && $oldStatus !== $newStatus) {
                     try {
-                        // Determine which transition to apply based on status change
                         $transition = $this->determineTransition($oldStatus, $newStatus);
 
                         if ($transition && $this->orderStateMachine->can($data, $transition)) {
-                            // Apply the workflow transition
                             $this->orderStateMachine->apply($data, $transition);
 
                             $this->logger->info('Workflow transition applied', [
@@ -70,7 +68,7 @@ class OrderStatusChangeProcessor implements ProcessorInterface
                                 'new_status' => $newStatus
                             ]);
                         } else {
-                            // No direct workflow transition — admin can set any valid status directly
+                            // No direct workflow transition: an admin can set any valid status directly
                             $data->setStatus($newStatus);
 
                             $this->logger->info('Status set directly by admin (no workflow transition)', [
@@ -93,7 +91,6 @@ class OrderStatusChangeProcessor implements ProcessorInterface
             }
         }
 
-        // Call the persist processor to handle the actual persistence
         return $this->persistProcessor->process($data, $operation, $uriVariables, $context);
     }
 
@@ -102,7 +99,6 @@ class OrderStatusChangeProcessor implements ProcessorInterface
      */
     private function determineTransition(string $oldStatus, string $newStatus): ?string
     {
-        // Map status changes to workflow transitions
         $transitionMap = [
             Order::STATUS_DRAFT => [
                 Order::STATUS_NEW => 'submit',

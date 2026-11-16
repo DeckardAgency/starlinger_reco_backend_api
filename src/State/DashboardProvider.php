@@ -25,7 +25,6 @@ class DashboardProvider implements ProviderInterface
 
         $request = $this->requestStack->getCurrentRequest();
 
-        // Get date range from query parameters
         $startDate = $request->query->get('startDate');
         $endDate = $request->query->get('endDate');
 

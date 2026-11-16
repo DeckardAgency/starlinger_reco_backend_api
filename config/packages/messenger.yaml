@@ -15,7 +15,7 @@ framework:
             sync: 'sync://'
 
         routing:
-            # Domain events (email notifications) — handled by a worker, off the HTTP request path.
+            # Domain events (email notifications): handled by a worker, off the HTTP request path.
             # Run: php bin/console messenger:consume async
             App\Message\OrderCreatedMessage: async
             App\Message\OrderStatusChangedMessage: async

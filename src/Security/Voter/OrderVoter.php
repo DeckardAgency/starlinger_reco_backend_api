@@ -23,7 +23,6 @@ class OrderVoter extends Voter
     {
         $user = $token->getUser();
 
-        // If the user is not logged in, deny access
         if (!$user instanceof User) {
             return false;
         }

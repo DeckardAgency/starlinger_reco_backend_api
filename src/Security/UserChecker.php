@@ -9,9 +9,9 @@ use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
  * Rejects deactivated accounts on the firewalls that carry an existing session
- * (JWT api, refresh) — wired via `user_checker` in security.yaml.
+ * (JWT api, refresh). Wired via `user_checker` in security.yaml.
  *
- * The lockout is deliberately NOT checked here: it is a brute-force brake on the
+ * The lockout is deliberately not checked here: it is a brute-force brake on the
  * login form (see LoginUserChecker). Enforcing it on live sessions would let anyone
  * who knows an e-mail address end that user's session with five wrong passwords.
  *

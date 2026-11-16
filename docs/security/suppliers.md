@@ -1,12 +1,11 @@
-# Suppliers and third parties — RECO webshop
+# Suppliers and third parties: RECO webshop
 
-> **Status: Draft — not yet approved by <owner>.** Written for the development agency and
+> **Status: Draft, not yet approved by <owner>.** Written for the development agency and
 > the customer's IT contact. Every `TODO(owner)` cell must be filled in before this
 > document is adopted.
 
 This is the list of outside parties the RECO applications depend on or send data to. It
-was made by searching the three repositories (backend, admin app, webshop) for external
-hosts and credentials. Review it once a year and whenever an integration is added.
+covers the three repositories (backend, admin app, webshop). Review it once a year and whenever an integration is added.
 
 - TODO(owner): who owns this list and reviews it (proposal: yearly, and with every new integration).
 - TODO(owner): for each supplier that processes personal data, whether a data processing agreement (DPA) is needed and signed.
@@ -16,8 +15,8 @@ hosts and credentials. Review it once a year and whenever an integration is adde
 | Supplier | Used for | Data it receives | Where it is configured | Contract / DPA status | Contact |
 |----------|----------|------------------|------------------------|-----------------------|---------|
 | **Hosting provider** (the Ubuntu server running nginx, PHP-FPM, MySQL, `reco-ssr`, `reco-messenger`) | Runs all three applications | Everything: database, uploaded files, logs, JWT keys, secrets in `.env.local`, backups stored on the server | Not in the repositories. Hostnames appear in `src/environments/environment.prod.ts` and `environment.staging.ts` of both frontends | TODO(owner): provider name, contract, DPA, data centre location | TODO(owner) |
-| **DHL — Shipment Tracking API** (`https://api-eu.dhl.com`) | Reading tracking status of shipped orders (scheduler in `reco-messenger`, and manual refresh) | The tracking number of the shipment and our API key. No customer names or addresses | `DHL_API_KEY`, `DHL_API_BASE_URL` in `.env` / `.env.local`; `config/services.yaml`; `src/Service/Carrier/DhlClient.php` | TODO(owner) | TODO(owner) |
-| **DHL Express — MyDHL API** (`https://express.api.dhl.com/mydhlapi/`) | Booking shipments and creating labels. **Not part of this branch** — it is in the DHL Express work (`feature/dhl-express`) and applies once that is deployed | Shipper and receiver company, contact name, e-mail, phone and postal address; shipment contents and declared value (customs data); our account number | `DHL_EXPRESS_API_URL`, `DHL_EXPRESS_USERNAME`, `DHL_EXPRESS_PASSWORD`, `DHL_EXPRESS_ACCOUNT_NUMBER` in `.env.local`; `src/Service/Carrier/MyDhl/`; labels stored in `var/storage/dhl-labels/` | TODO(owner): DHL Express account contract; DPA / DHL as independent controller | TODO(owner) |
+| **DHL Shipment Tracking API** (`https://api-eu.dhl.com`) | Reading tracking status of shipped orders (scheduler in `reco-messenger`, and manual refresh) | The tracking number of the shipment and our API key. No customer names or addresses | `DHL_API_KEY`, `DHL_API_BASE_URL` in `.env` / `.env.local`; `config/services.yaml`; `src/Service/Carrier/DhlClient.php` | TODO(owner) | TODO(owner) |
+| **DHL Express MyDHL API** (`https://express.api.dhl.com/mydhlapi/`) | Booking shipments and creating labels. **Not part of this repository yet**: it applies once the DHL Express integration is deployed | Shipper and receiver company, contact name, e-mail, phone and postal address; shipment contents and declared value (customs data); our account number | `DHL_EXPRESS_API_URL`, `DHL_EXPRESS_USERNAME`, `DHL_EXPRESS_PASSWORD`, `DHL_EXPRESS_ACCOUNT_NUMBER` in `.env.local`; `src/Service/Carrier/MyDhl/`; labels stored in `var/storage/dhl-labels/` | TODO(owner): DHL Express account contract; DPA / DHL as independent controller | TODO(owner) |
 | **SMTP relay** (outgoing e-mail) | Order confirmations and status changes, order information requests, tracking updates, user invitations, password-reset links, support tickets | Recipient e-mail addresses and the full content of every e-mail: names, order details, reset and invitation links | `MAILER_DSN` in `.env.local` (`config/packages/mailer.yaml`). Sender and admin addresses: `ORDER_SENDER_EMAIL`, `ORDER_ADMIN_EMAIL` | TODO(owner): which provider the relay is; contract; DPA | TODO(owner) |
 | **Google Fonts** (`fonts.googleapis.com`, `fonts.gstatic.com`) | Fonts loaded by the browser in both frontends | The visitor's IP address and browser details go to Google on page load. No application data | `src/index.html` in the admin app and in the webshop; allowed in the admin app's CSP (`src/index.html`) and the webshop's CSP (`server.ts`) | TODO(owner): decide whether to self-host the fonts instead (removes this supplier and the data transfer) | TODO(owner) |
 | **GitHub** (github.com) | Source code hosting, pull requests, CI (GitHub Actions), Dependabot | Source code of the three applications and CI logs. No customer data and no secrets, as long as the rules in `SECURITY.md` are followed | Git remote `origin`; `.github/workflows/ci.yml`, `.github/dependabot.yml` in each repository | TODO(owner): which organisation owns the repositories; plan; who are the admins; is two-factor login enforced | TODO(owner) |
@@ -51,6 +50,6 @@ a path to the old production data.
 
 ## 4. For each supplier in section 1, record
 
-- TODO(owner): what happens to the shop if this supplier is down for a day, and the workaround (for example: DHL down — tracking is stale, orders still work; SMTP down — e-mails queue up and show as `failedMessages` on `/health`).
+- TODO(owner): what happens to the shop if this supplier is down for a day, and the workaround (for example: DHL down means tracking is stale but orders still work; SMTP down means e-mails queue up and show as `failedMessages` on `/health`).
 - TODO(owner): how the supplier tells us about its own security incidents, and who receives that message (feeds into `incident-response.md`).
 - TODO(owner): where the credentials for the supplier's control panel are kept, and who has access.

@@ -72,16 +72,13 @@ class SupportTicketProcessor implements ProcessorInterface
                 if ($file) {
                     $mediaItem = $this->handleFileUpload($file);
 
-                    // Persist the MediaItem
                     $this->entityManager->persist($mediaItem);
 
-                    // Set the MediaItem to the support ticket
                     $data->setAttachment($mediaItem);
                 }
             }
         }
 
-        // Persist the entity
         $this->entityManager->persist($data);
         $this->entityManager->flush();
 
@@ -136,7 +133,6 @@ class SupportTicketProcessor implements ProcessorInterface
 
         $filesystem = new Filesystem();
 
-        // Ensure upload directory exists
         if (!$filesystem->exists($this->uploadDirectory)) {
             $filesystem->mkdir($this->uploadDirectory);
         }
@@ -154,7 +150,6 @@ class SupportTicketProcessor implements ProcessorInterface
         // public docroot, so the URL must not be guessable/enumerable.
         $newFilename = sprintf('%s-%s.%s', $safeFilename, bin2hex(random_bytes(16)), $extension);
 
-        // Move file to permanent location
         $uploadedFile->move(
             $this->uploadDirectory,
             $newFilename
@@ -225,8 +220,7 @@ class SupportTicketProcessor implements ProcessorInterface
         try {
             $this->mailer->send($email);
         } catch (\Exception $e) {
-            // Log email error but don't fail the request
-            // You could add proper logging here
+            // An email failure must not fail the request.
         }
     }
 }

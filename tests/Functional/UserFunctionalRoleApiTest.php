@@ -54,8 +54,8 @@ final class UserFunctionalRoleApiTest extends WebTestCase
                     ->setParameter('s', $like)->execute();
                 $this->em->createQuery('DELETE App\Entity\User u WHERE u.email LIKE :s')
                     ->setParameter('s', $like)->execute();
-                // The client code is 'RT-<suffix>' (no e-mail domain) — matching it with
-                // the e-mail pattern leaked one client per run and filled the test DB.
+                // The client code is 'RT-<suffix>' (no e-mail domain), so it is matched by
+                // code and not by the e-mail pattern.
                 $this->em->createQuery('DELETE App\Entity\Client c WHERE c.code = :code')
                     ->setParameter('code', 'RT-' . $this->suffix)->execute();
             }
@@ -101,7 +101,7 @@ final class UserFunctionalRoleApiTest extends WebTestCase
 
     public function testHasRoleFilterFindsRoleLessAccounts(): void
     {
-        // Such accounts can no longer be created through the API; legacy data can still
+        // Such accounts cannot be created through the API, but legacy data can
         // hold them, so the admin list needs the filter. Persist one directly.
         $dead = (new User())
             ->setEmail('dead-' . $this->suffix . '@example.test')

@@ -67,7 +67,6 @@ class DocumentationRevisionProcessor implements ProcessorInterface
 
         $result = $this->persistProcessor->process($data, $operation, $uriVariables, $context);
 
-        // Create initial revision for new documentation
         if ($isNew && $result instanceof Documentation) {
             $this->createRevision(
                 $result,
@@ -93,16 +92,13 @@ class DocumentationRevisionProcessor implements ProcessorInterface
         $revision->setContent($content);
         $revision->setEditedAt(new \DateTime());
 
-        // Set the user who made the change
         $user = $this->security->getUser();
         if ($user) {
             $revision->setEditedBy($user);
         }
 
-        // Set change note
         $revision->setChangeNote($changeNote);
 
-        // Get the next revision number
         $latestNumber = $this->revisionRepository->getLatestRevisionNumber($documentation);
         $revision->setRevisionNumber($latestNumber + 1);
 

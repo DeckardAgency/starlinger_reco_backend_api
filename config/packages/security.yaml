@@ -22,8 +22,8 @@ security:
             stateless: true
             provider: app_user_provider
             # Deactivated accounts are rejected on every authenticating firewall
-            # (login, refresh, api — App\Security\UserChecker); the lockout only
-            # here, so wrong passwords cannot end someone's live session.
+            # (login, refresh, api: App\Security\UserChecker). The lockout is checked
+            # only here, so wrong passwords cannot end someone's live session.
             user_checker: App\Security\LoginUserChecker
             json_login:
                 check_path: /api/login_check
@@ -32,38 +32,37 @@ security:
                 success_handler: lexik_jwt_authentication.handler.authentication_success
                 failure_handler: lexik_jwt_authentication.handler.authentication_failure
 
-        # Truly public auth endpoints. These must NOT sit on the jwt firewall:
+        # Public auth endpoints. They must not sit on the jwt firewall:
         # PUBLIC_ACCESS does not help there, because a present-but-stale BEARER
         # cookie is authenticated (and rejected, 401 "Invalid JWT Token") before
-        # access_control is consulted — so password reset / registration broke
+        # access_control is consulted. Password reset and registration would fail
         # for any browser still carrying an old cookie.
         public_auth:
             pattern: ^/api/(auth/(forgot-password|reset-password|validate-reset-token)|register$|user_invitations/(verify|complete))
             stateless: true
             security: false
 
-        # The API documentation (Swagger UI / ReDoc at /api/v1/docs) is PUBLIC —
-        # same approach as the inquiry tool, so partner teams (Customer Portal)
-        # can read the contract without an account. Documentation only: every
-        # endpoint stays on the `api` firewall. `security: false` rather than
-        # PUBLIC_ACCESS because a stale BEARER cookie would otherwise be rejected
-        # (401) before access_control is consulted — see public_auth above.
+        # The API documentation (Swagger UI / ReDoc at /api/v1/docs) is public, so
+        # partner teams can read the contract without an account. Documentation
+        # only: every endpoint stays on the `api` firewall. `security: false` rather
+        # than PUBLIC_ACCESS because a stale BEARER cookie would otherwise be
+        # rejected (401) before access_control is consulted (see public_auth above).
         api_docs:
             pattern: ^/api/v1/docs
             stateless: true
             security: false
 
-        # Liveness/readiness probe for monitoring — public, outside /api, no secrets
+        # Liveness/readiness probe for monitoring: public, outside /api, no secrets
         # in the response (see App\Controller\HealthController).
         health:
             pattern: ^/health$
             security: false
 
-        # Dedicated firewall: the refresh call arrives with an EXPIRED BEARER
+        # Dedicated firewall: the refresh call arrives with an expired BEARER
         # cookie by definition. On a shared firewall the jwt authenticator
-        # rejects that cookie (401) before refresh_jwt ever runs — YAML order
-        # does not change authenticator priority — so refresh must live on a
-        # firewall that has no jwt authenticator at all.
+        # rejects that cookie (401) before refresh_jwt runs (YAML order does not
+        # change authenticator priority), so refresh lives on a firewall that has
+        # no jwt authenticator at all.
         refresh:
             pattern: ^/api/token/refresh
             stateless: true
@@ -90,9 +89,7 @@ security:
         - { path: ^/api/login_check, roles: PUBLIC_ACCESS }
         - { path: ^/api/register, roles: PUBLIC_ACCESS }
         - { path: ^/api/token/refresh, roles: PUBLIC_ACCESS }
-        # /api/v1/docs is public — handled by the `api_docs` firewall above
-        # (decision 2026-10-12: consistent with the inquiry tool's partner handoff).
-        # The former `^/api/docs` ROLE_ADMIN rule never matched the /api/v1 prefix.
+        # /api/v1/docs is public and handled by the `api_docs` firewall above.
         - { path: ^/api/user_invitations/verify, roles: PUBLIC_ACCESS }
         - { path: ^/api/user_invitations/complete, roles: PUBLIC_ACCESS }
         - { path: ^/api/auth/forgot-password, roles: PUBLIC_ACCESS }

@@ -100,7 +100,7 @@ final class AuthHardeningApiTest extends WebTestCase
         $this->reload($user)->setLockedUntil(new \DateTime('+10 minutes'));
         $this->em->flush();
 
-        // The lock blocks new logins only — otherwise five wrong passwords from a
+        // The lock blocks new logins only. Otherwise five wrong passwords from a
         // stranger would log the real user out.
         self::assertSame(200, $this->request('GET', '/api/me', $user)['status']);
         self::assertSame(401, $this->login($user->getEmail(), self::PASSWORD)['status']);

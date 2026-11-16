@@ -28,9 +28,9 @@ use Gedmo\Mapping\Annotation as Gedmo;
     operations: [
         // Direct media reads are admin-only. Non-admins never hit these endpoints:
         // media (product images, docs, ticket attachments) is delivered embedded in
-        // its parent resource, which carries its own tenant-ownership rules. Leaving
-        // the flat collection/item open let any authenticated user enumerate every
-        // file's path across all tenants.
+        // its parent resource, which carries its own tenant-ownership rules. An open
+        // flat collection would let any authenticated user enumerate every file's
+        // path across all tenants.
         new Get(security: "is_granted('ROLE_ADMIN')", normalizationContext: ['groups' => ['media_item:read']]),
         new GetCollection(security: "is_granted('ROLE_ADMIN')", normalizationContext: ['groups' => ['media_item:read']]),
         // Writes are admin-only. This mirrors the path-based access_control rule for

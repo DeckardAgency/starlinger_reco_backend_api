@@ -6,7 +6,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Component\Validator\Constraints\Compound;
 
 /**
- * The one password policy of the application: 8–100 characters with at least one
+ * The one password policy of the application: 8 to 100 characters with at least one
  * uppercase letter, one lowercase letter and one digit.
  *
  * Used by every path that sets a password from user input: the API

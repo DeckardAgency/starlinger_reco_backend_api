@@ -1,12 +1,12 @@
 monolog:
     channels:
         - deprecation # Deprecations are logged in the dedicated "deprecation" channel when it exists
-        - audit # Security audit trail — see App\Service\AuditLogger
+        - audit # Security audit trail, see App\Service\AuditLogger
 
-    # Security audit trail (logins, lockouts, password/role/user changes, exports, …).
-    # Deliberately defined for EVERY environment and NOT behind fingers_crossed, so
-    # info/warning security events are always written — in prod the `main` handler
-    # only flushes when an error occurs. JSON lines, one file per day
+    # Security audit trail (logins, lockouts, password/role/user changes, exports, ...).
+    # Defined for every environment and not behind fingers_crossed, so info/warning
+    # security events are always written (in prod the `main` handler only flushes
+    # when an error occurs). JSON lines, one file per day
     # (var/log/audit-YYYY-MM-DD.log), 90 days kept.
     handlers:
         audit:

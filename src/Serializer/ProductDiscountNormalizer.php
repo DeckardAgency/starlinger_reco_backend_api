@@ -18,7 +18,7 @@ use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
  * Math lives in PriceAdjuster.
  *
  * "Current client" is the user's own company, or the client named by
- * `?forClient=<id>` (client agents / admins) — see PricingClientResolver, which
+ * `?forClient=<id>` (client agents / admins); see PricingClientResolver, which
  * also throws the 400/403/404 for a bad or unauthorised value.
  */
 class ProductDiscountNormalizer implements NormalizerInterface, NormalizerAwareInterface

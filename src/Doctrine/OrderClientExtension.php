@@ -19,15 +19,14 @@ use Symfony\Bundle\SecurityBundle\Security;
 /**
  * Scopes the Order family of resources (Order, OrderItem, OrderInfoRequest,
  * OrderInfoMessage, OrderLog, TrackingEvent) to the authenticated user's client,
- * so a non-admin can only
- * read/modify rows belonging to their own client. Item operations are scoped too,
- * so GET/PUT/PATCH/DELETE on another client's row yields a 404.
+ * so a non-admin can only read or modify rows belonging to their own client.
+ * Item operations are scoped too, so GET/PUT/PATCH/DELETE on another client's
+ * row yields a 404. Admins bypass.
  *
- * A user without a client is restricted to their OWN records (never everyone's) —
- * this mirrors the null-client handling in ClientOwnershipExtension and closes the
- * cross-tenant leak that a bare `return` here previously allowed. Admins bypass.
+ * A user without a client is restricted to their own records, never everyone's,
+ * mirroring the null-client handling in ClientOwnershipExtension.
  *
- * Note: this guards reads and item lookups. Cross-tenant *create/attach* on write
+ * This guards reads and item lookups. Cross-tenant create/attach on write
  * (e.g. POSTing an OrderItem onto another client's order) is blocked by
  * OrderAccessVoter via securityPostDenormalize on the write operations.
  */

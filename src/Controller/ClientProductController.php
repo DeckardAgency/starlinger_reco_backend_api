@@ -251,7 +251,6 @@ class ClientProductController extends AbstractController
     private function checkPermissions(): void
     {
         // Client-product pricing is master data: admin-only, matching security.yaml.
-        // (Removed a reference to a non-existent ROLE_CLIENT_MANAGER role.)
         if (!$this->isGranted('ROLE_ADMIN')) {
             throw $this->createAccessDeniedException('Insufficient permissions.');
         }
@@ -381,7 +380,6 @@ class ClientProductController extends AbstractController
             ];
         }
 
-        // Add various DQL tests...
         $this->addDqlTests($debugInfo, $em, $client);
 
         return $debugInfo;
@@ -408,7 +406,5 @@ class ClientProductController extends AbstractController
                 'error' => $e->getMessage()
             ];
         }
-
-        // Add other DQL tests as needed...
     }
 }

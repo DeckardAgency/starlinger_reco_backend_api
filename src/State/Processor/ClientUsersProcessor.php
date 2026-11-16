@@ -52,7 +52,6 @@ final class ClientUsersProcessor implements ProcessorInterface
      */
     private function updateClientUsers(Client $client, array $userIris): void
     {
-        // Extract user IDs from IRIs
         $newUserIds = [];
         foreach ($userIris as $iri) {
             // Extract ID from IRI like "/api/v1/users/123"
@@ -61,17 +60,14 @@ final class ClientUsersProcessor implements ProcessorInterface
             }
         }
 
-        // Get current users assigned to this client
         $currentUsers = $client->getUsers()->toArray();
         $currentUserIds = array_map(fn(User $user) => $user->getId(), $currentUsers);
 
-        // NOTE: intentionally do NOT auto-detach users that are absent from the
-        // payload. A partial/stray `users` array (e.g. a client PATCH that didn't
-        // mean to manage membership, or a list that wasn't fully loaded) would
-        // otherwise silently null those users' client -> "Account Not Configured"
-        // and they can no longer log in. Removing a user from a client is done
-        // explicitly on the User resource (PATCH user with client: null), so this
-        // processor only ADDS the users listed here.
+        // Users absent from the payload are deliberately not detached. A partial
+        // `users` array (a PATCH that did not mean to manage membership, or a list
+        // that was not fully loaded) would otherwise null those users' client and
+        // lock them out. Removing a user from a client is done on the User resource
+        // (PATCH user with client: null), so this processor only adds users.
 
         // Find users to add (in new but not in current)
         $usersToAdd = array_diff($newUserIds, $currentUserIds);

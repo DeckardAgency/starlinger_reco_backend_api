@@ -25,8 +25,8 @@ use Symfony\Component\Validator\Constraints as Assert;
     operations: [
         new GetCollection(
             normalizationContext: ['groups' => ['tax_type:read']],
-            // Effectively-static master data: browser-cache for 1h. max_age only
-            // (private) — responses are credentialed, never shared-cacheable.
+            // Effectively static master data: browser-cache for 1h. max_age only
+            // (private): responses are credentialed, never shared-cacheable.
             cacheHeaders: ['max_age' => 3600]
         ),
         new Post(

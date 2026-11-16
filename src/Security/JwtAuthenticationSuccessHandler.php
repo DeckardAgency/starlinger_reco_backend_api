@@ -20,10 +20,8 @@ class JwtAuthenticationSuccessHandler extends BaseHandler
     {
         $response = parent::onAuthenticationSuccess($request, $token);
 
-        // Get the data from the response
         $data = json_decode($response->getContent(), true);
 
-        // Add user data
         $user = $token->getUser();
         if ($user instanceof User) {
             $data['user'] = $this->getUserData($user);

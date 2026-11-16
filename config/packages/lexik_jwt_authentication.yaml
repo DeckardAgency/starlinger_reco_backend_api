@@ -1,4 +1,3 @@
-# config/packages/lexik_jwt_authentication.yaml
 lexik_jwt_authentication:
     secret_key: '%env(resolve:JWT_SECRET_KEY)%'
     public_key: '%env(resolve:JWT_PUBLIC_KEY)%'
@@ -18,7 +17,7 @@ lexik_jwt_authentication:
             lifetime: 86400
             samesite: lax
             path: /
-            # http locally, https in prod — driven by JWT_COOKIE_SECURE (.env)
+            # http locally, https in prod, driven by JWT_COOKIE_SECURE (.env)
             secure: '%env(bool:JWT_COOKIE_SECURE)%'
             httpOnly: true
 
@@ -37,12 +36,10 @@ lexik_jwt_authentication:
     # Uses the 'email' property accessor (getEmail()) to populate the JWT claim
     user_id_claim: email
 
-# Prod: the auth cookie is SameSite=None + Partitioned (CHIPS). This was introduced
-# when the SPAs called the API cross-site (Vercel → Cloudways, both retired Nov 2026);
-# on grafit.net the apps and the API share a parent domain, where it works as a
-# first-party cookie too (the browser stores it per top-level site). Could be relaxed
-# to Lax now, kept for safety. Partitioned requires Secure, so JWT_COOKIE_SECURE must
-# be true in prod.
+# Prod: the auth cookie is SameSite=None + Partitioned (CHIPS). This works when the
+# SPAs call the API cross-site, and also as a first-party cookie when the apps and the
+# API share a parent domain (the browser stores it per top-level site). Partitioned
+# requires Secure, so JWT_COOKIE_SECURE must be true in prod.
 when@prod:
     lexik_jwt_authentication:
         set_cookies:

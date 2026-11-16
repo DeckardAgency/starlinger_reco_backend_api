@@ -13,8 +13,7 @@ gesdinet_jwt_refresh_token:
         http_only: true
 
 # Same setup as the BEARER cookie (see lexik_jwt_authentication.yaml): SameSite=None +
-# Partitioned (CHIPS), introduced for the former cross-site hosting and still valid on
-# grafit.net. Partitioned requires Secure => JWT_COOKIE_SECURE must be true in prod.
+# Partitioned (CHIPS). Partitioned requires Secure, so JWT_COOKIE_SECURE must be true in prod.
 when@prod:
     gesdinet_jwt_refresh_token:
         cookie:

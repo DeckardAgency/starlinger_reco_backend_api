@@ -105,9 +105,6 @@ class ClientProductPrice
     {
     }
 
-    // Rest of methods remain the same...
-    // (All the getters and setters)
-
     public function getId(): ?int
     {
         return $this->id;

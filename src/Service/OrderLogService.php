@@ -42,18 +42,15 @@ class OrderLogService
         $log->setNewStatus($newStatus);
         $log->setComment($comment);
 
-        // Set the user who made the change
         $currentUser = $this->security->getUser();
         if ($currentUser instanceof User) {
             $log->setChangedBy($currentUser);
         }
 
-        // Add metadata if provided
         if ($metadata !== null) {
             $log->setMetadata($metadata);
         }
 
-        // Add order details to metadata
         $log->addMetadata('order_number', $order->getOrderNumber());
         $log->addMetadata('order_total', $order->getTotalAmount());
         $log->addMetadata('items_count', $order->getItems()->count());

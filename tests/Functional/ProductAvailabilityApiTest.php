@@ -13,9 +13,9 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * Product availability (Nov 2026):
- *  - Active = off → hidden from customers (collection and item), still visible to admins;
- *  - In stock = off → visible, but an order containing it is refused at submit
+ * Product availability:
+ *  - Active = off: hidden from customers (collection and item), still visible to admins;
+ *  - In stock = off: visible, but an order containing it is refused at submit
  *    (drafts may still hold it; admins may order anyway).
  */
 final class ProductAvailabilityApiTest extends WebTestCase
@@ -99,14 +99,14 @@ final class ProductAvailabilityApiTest extends WebTestCase
         $r = $this->order($this->customer, $this->outOfStock, true);
         self::assertSame(201, $r['status'], 'Body: ' . json_encode($r['body']));
 
-        // Available products order as before; admins are exempt from the rule.
+        // Available products can be ordered; admins are exempt from the rule.
         self::assertSame(201, $this->order($this->customer, $this->available, false)['status']);
         self::assertSame(201, $this->order($this->admin, $this->outOfStock, false)['status']);
     }
 
     public function testInactiveProductCannotBeOrdered(): void
     {
-        // The IRI does not even resolve for a customer (hidden) → 400 from the denormalizer.
+        // The IRI does not even resolve for a customer (hidden), hence the 400 from the denormalizer.
         $r = $this->order($this->customer, $this->inactive, false);
         self::assertContains($r['status'], [400, 422], 'Body: ' . json_encode($r['body']));
     }

@@ -8,22 +8,16 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Third-party integration prerequisites (Oct 2026). Closes the legacy-data gaps
- * recorded in tasks/field-mapping-audit.md §3:
+ * Columns for the third-party integration, filled from the legacy database:
  *
- *  - order.erp_reference / erp_sent_at  ← legacy order_entity.remote_code / date_sent_to_erp
- *    (the ERP-side order reference; populated on every legacy order, previously dropped)
- *  - order.currency / currency_rate     ← legacy order_entity.currency_id / currency_rate
- *    (reco assumed EUR; all legacy orders are EUR @ 1.0, mapped anyway for correctness)
- *  - order.customer_reference           — the "internal reference" the customer types at
- *    checkout; previously written into `notes` (and only ever the "#0001" placeholder)
- *  - product.in_stock                   — availability flag for the integration. Legacy has
- *    the stock schema but never used it (no data exists), so this defaults to true until
- *    an ERP feed maintains it.
+ *  - order.erp_reference / erp_sent_at: legacy order_entity.remote_code / date_sent_to_erp
+ *    (the ERP-side order reference)
+ *  - order.currency / currency_rate: legacy order_entity.currency_id / currency_rate
+ *  - order.customer_reference: the "internal reference" the customer types at checkout
+ *  - product.in_stock: availability flag for the integration. The legacy database has a
+ *    stock schema but no data, so this defaults to true until an ERP feed maintains it.
  *
- * All additions are nullable or defaulted: existing rows and the deployed frontends are
- * unaffected. Existing legacy-imported rows are backfilled separately by id join
- * (see tasks/todo.md, "Phase D").
+ * All additions are nullable or defaulted, so existing rows are unaffected.
  */
 final class Version20261009120000 extends AbstractMigration
 {

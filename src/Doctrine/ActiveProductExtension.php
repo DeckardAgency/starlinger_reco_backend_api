@@ -13,7 +13,7 @@ use Symfony\Bundle\SecurityBundle\Security;
 /**
  * Inactive products exist only for the admin. Customers (anyone without ROLE_ADMIN)
  * never see them: they are left out of every product collection and a direct GET
- * is a 404. Out-of-stock products are NOT filtered here on purpose — they stay
+ * is a 404. Out-of-stock products are deliberately not filtered here: they stay
  * visible in the shop and are only refused at order time (OrderPriceProcessor).
  */
 final class ActiveProductExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface

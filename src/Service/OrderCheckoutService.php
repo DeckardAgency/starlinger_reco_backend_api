@@ -178,7 +178,7 @@ final class OrderCheckoutService
     private function persistAtomically(array $orders, User $user): void
     {
         // Synthetic POST so the processor binds the user, forces status
-        // new/draft and dispatches nothing (deferred) — as for POST /orders.
+        // new/draft and dispatches nothing (deferred), as for POST /orders.
         $operation = new Post(uriTemplate: '/orders/checkout', name: 'order_checkout');
         $context = [OrderPriceProcessor::CONTEXT_DEFER_MESSAGES => true];
 
@@ -212,7 +212,7 @@ final class OrderCheckoutService
     /**
      * Same message/metadata OrderPriceProcessor would have sent per order, but
      * only now that every order is committed. Dispatch failures are logged, not
-     * raised — the orders exist, and failing here would invite a duplicate retry.
+     * raised: the orders exist, and failing here would invite a duplicate retry.
      *
      * @param Order[] $orders
      */

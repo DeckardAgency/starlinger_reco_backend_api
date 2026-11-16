@@ -15,7 +15,7 @@ namespace App\Service;
  *  - no adjustment (null or 0 %): the base price, unchanged.
  *  - markup AND discount for the same client (applyAdjustments): the markup is
  *    applied first and becomes the client's regular price; the discount (or
- *    fixed price) is then applied to — and shown against — that marked-up price.
+ *    fixed price) is then applied to that marked-up price and shown against it.
  */
 final class PriceAdjuster
 {

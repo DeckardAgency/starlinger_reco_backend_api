@@ -22,7 +22,7 @@ services:
             $uploadDirectory: '%media_directory%'
             $serializer: '@serializer'
 
-    # Fills order/product `deepLink` (webshop URL) on load — see src/EventListener/DeepLinkListener.php
+    # Fills order/product `deepLink` (webshop URL) on load, see src/EventListener/DeepLinkListener.php
     App\EventListener\DeepLinkListener:
         arguments:
             $clientAppUrl: '%app.client_url%'
@@ -131,9 +131,8 @@ services:
         tags:
             - { name: 'api_platform.state_provider' }
 
-    # CSRF defence for cookie-auth writes — reuses the same allowed-origin
-    # regex as nelmio_cors so any origin the browser is allowed to call from
-    # already passes.
+    # CSRF defence for cookie-auth writes. Reuses the allowed-origin regex of
+    # nelmio_cors, so any origin the browser is allowed to call from passes.
     App\EventSubscriber\CsrfOriginSubscriber:
         arguments:
             $allowedOriginRegex: '%env(CORS_ALLOW_ORIGIN)%'
@@ -160,7 +159,7 @@ services:
         arguments:
             $mediaDirectory: '%media_directory%'
 
-    # Carrier integration — DHL Track and Trace API
+    # Carrier integration: DHL Track and Trace API
     App\Service\Carrier\DhlClient:
         arguments:
             $apiKey: '%app.dhl_api_key%'

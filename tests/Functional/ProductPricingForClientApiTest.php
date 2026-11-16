@@ -16,7 +16,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * `?forClient=<id>` on product reads (Oct 2026): a client agent (or an admin)
+ * `?forClient=<id>` on product reads: a client agent (or an admin)
  * sees the catalogue priced as a managed client would, so the shop shows the
  * same price the order is later created at. Covers the pricing, the
  * authorisation matrix (403/404/400), the OpenAPI documentation and the

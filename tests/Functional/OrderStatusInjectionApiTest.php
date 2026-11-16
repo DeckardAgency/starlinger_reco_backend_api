@@ -13,9 +13,9 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * Regression coverage for the order-status injection fix (H1):
+ * Coverage against order-status injection:
  *  - A customer cannot create an order in an arbitrary downstream status
- *    (e.g. "delivered") — the server forces new orders to draft/new, so the
+ *    (e.g. "delivered"): the server forces new orders to draft/new, so the
  *    workflow, payment states and notifications can't be skipped.
  *  - A garbage status string is rejected by validation (Assert\Choice).
  *  - On an existing order a customer can only do what the webshop offers: edit and
@@ -130,8 +130,8 @@ final class OrderStatusInjectionApiTest extends WebTestCase
 
     public function testCustomerCannotDriveWorkflowTransitionsThroughPatch(): void
     {
-        // Every one of these is a VALID workflow transition (so the old "is there a
-        // transition?" check let a customer through) — but they are admin actions.
+        // Every one of these is a valid workflow transition, so checking only for
+        // "is there a transition?" is not enough: they are admin actions.
         $transitions = [
             ['new', 'in_process'],
             ['new', 'waiting_for_payment'],

@@ -46,8 +46,8 @@ class CreateTestUsersCommand extends Command
             ['email' => 'super@starlinger.com', 'firstName' => 'Super', 'lastName' => 'Admin', 'roles' => ['ROLE_ADMIN']],
             ['email' => 'admin@starlinger.com', 'firstName' => 'Admin', 'lastName' => 'User', 'roles' => ['ROLE_ADMIN']],
             ['email' => 'clientadmin@starlinger.com', 'firstName' => 'Client', 'lastName' => 'Admin', 'roles' => ['ROLE_CLIENT_ADMIN']],
-            // A plain customer. ROLE_USER alone only means "authenticated" — the webshop
-            // shows the cart/checkout for ROLE_CLIENT, so the test customer must carry it.
+            // A plain customer. ROLE_USER alone only means "authenticated"; the webshop
+            // shows the cart and checkout for ROLE_CLIENT, so the test customer must carry it.
             ['email' => 'recouser@starlinger.com', 'firstName' => 'Reco', 'lastName' => 'User', 'roles' => ['ROLE_CLIENT']],
         ];
 
@@ -56,7 +56,6 @@ class CreateTestUsersCommand extends Command
         foreach ($testUsers as $data) {
             $existing = $repo->findOneBy(['email' => $data['email']]);
             if ($existing) {
-                // Update password and roles
                 $existing->setPassword($this->passwordHasher->hashPassword($existing, $password));
                 $existing->setRoles($data['roles']);
                 $io->writeln(sprintf('  Updated: %s (%s)', $data['email'], implode(', ', $data['roles'])));

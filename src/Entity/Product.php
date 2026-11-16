@@ -153,7 +153,7 @@ use ApiPlatform\OpenApi\Model;
 class Product
 {
     /**
-     * `?forClient=<id>` on product reads — see App\Service\PricingClientResolver.
+     * `?forClient=<id>` on product reads, see App\Service\PricingClientResolver.
      */
     private const FOR_CLIENT_PARAMETER_DESCRIPTION = 'Price the parts as this client sees them (its discounts and markups), '
         . 'e.g. a client agent shopping on behalf of a managed client. Admins may name any client, client agents only '
@@ -212,9 +212,9 @@ class Product
     private bool $isActive = true;
 
     /**
-     * Availability flag ("parts in stock" for integrations). No stock data has
-     * ever existed — the legacy shop had the schema but never used it — so this
-     * defaults to true and is maintained by hand until an ERP feed owns it.
+     * Availability flag ("parts in stock" for integrations). There is no stock
+     * data (the legacy shop has the schema but never used it), so this defaults
+     * to true and is maintained by hand until an ERP feed owns it.
      */
     #[ORM\Column(name: 'in_stock', type: 'boolean', options: ['default' => true])]
     #[Groups(['product:read', 'product:write'])]
@@ -283,7 +283,7 @@ class Product
      */
     #[ORM\OneToMany(targetEntity: MediaItem::class, mappedBy: 'product', cascade: ['persist', 'remove'], orphanRemoval: true)]
     // product:item (not product:read) so this collection is serialized only on the single-item
-    // GET / write responses — the list GetCollection uses product:read and must stay light
+    // GET and write responses. The list GetCollection uses product:read and must stay light
     // (the shop grid renders the scalar `image` field and lazy-loads detail on click).
     #[Groups(['product:item', 'product:write'])]
     #[ApiProperty(writableLink: true)]

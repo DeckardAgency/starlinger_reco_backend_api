@@ -1,6 +1,6 @@
-# Incident response — RECO webshop
+# Incident response: RECO webshop
 
-> **Status: Draft — not yet approved by <owner>.** Written for the development agency and
+> **Status: Draft, not yet approved by <owner>.** Written for the development agency and
 > the customer's IT contact. Every `TODO(owner):` line must be filled in before this
 > document is adopted.
 
@@ -46,7 +46,7 @@ from the login code; filter on the event name to skip them.
 | `login.failure` (`identifier`, `reason`) | Wrong password or unknown account | Many per hour, many accounts from one IP, or one account from many IPs |
 | `account.locked` (`target_email`, `failed_attempts`, `locked_until`) | Account locked after repeated failures | Every occurrence |
 | `rate_limit.exceeded` (`limiter`, `identifier`) | A rate limit was hit (login, API, sensitive operations) | Repeated, or on the `api` limiter for a logged-in user (scraping) |
-| `token.refresh.failure` (`reason`) | A refresh token was rejected or missing | A burst — can mean stolen or replayed tokens |
+| `token.refresh.failure` (`reason`) | A refresh token was rejected or missing | A burst can mean stolen or replayed tokens |
 | `password.reset.requested` / `password.reset.completed` | Password reset flow | Bursts of requests; a completed reset the user did not ask for |
 | `password.changed` | A password was changed | Reported by the user as not theirs |
 | `user.created`, `user.deleted` | Account created / deleted | Actor or time is unexpected |
@@ -78,8 +78,8 @@ cat audit-*.log | jq -c 'select(.message == "user.roles_changed" or .message == 
 
 `GET https://<api-host>/health` (public, `src/Controller/HealthController.php`):
 
-- `200 {"status":"ok","db":true,"failedMessages":0}` — database reachable.
-- `503 {"status":"error","db":false,"failedMessages":null}` — database not reachable.
+- `200 {"status":"ok","db":true,"failedMessages":0}`: database reachable.
+- `503 {"status":"error","db":false,"failedMessages":null}`: database not reachable.
 - `failedMessages` is the number of messages (e-mails, notifications) that failed after
   all retries. It should be `0`. A rising number means e-mails are not being delivered.
 
@@ -121,11 +121,11 @@ Work top to bottom. Write the time next to every step in the incident log (secti
 ### 4.1 Start
 
 - [ ] Name the incident lead. Start the incident log.
-- [ ] Write down the time **you became aware** — the reporting deadlines in sections 5 and 6 run from this moment.
+- [ ] Write down the time **you became aware**: the reporting deadlines in sections 5 and 6 run from this moment.
 - [ ] Set the severity (section 3).
 - [ ] Use phone or a channel that does not depend on the affected system.
 
-### 4.2 Preserve evidence — before changing or restarting anything
+### 4.2 Preserve evidence before changing or restarting anything
 
 Copy to a new folder outside the web root, then off the server:
 
@@ -154,7 +154,7 @@ sha256sum * > SHA256SUMS 2>/dev/null
 - [ ] Do not delete anything, do not "clean up", do not reinstall yet.
 - TODO(owner): where evidence is stored off the server, and who may access it.
 
-### 4.3 Contain — pick what fits
+### 4.3 Contain: pick what fits
 
 **A. Deactivate one account** (account taken over, or a user who must lose access)
 
@@ -168,7 +168,7 @@ php bin/console dbal:run-sql "UPDATE user SET is_active = 0 WHERE email = 'user@
 php bin/console dbal:run-sql "DELETE FROM refresh_tokens WHERE username = 'user@example.com'"
 ```
 
-The direct SQL change is **not** written to the audit log — note it in the incident log.
+The direct SQL change is **not** written to the audit log; note it in the incident log.
 
 An inactive account is rejected at login, on every API call and on token refresh
 (`App\Security\UserChecker` in `config/packages/security.yaml`), so this works at once.
@@ -228,9 +228,9 @@ Back online: `sudo systemctl start php8.3-fpm reco-messenger nginx`, then check 
 | User passwords (hashes leaked) | `user` table | Force resets for affected accounts, then procedure B |
 
 If the secret is in git history, removing the file is not enough: rotate it first, then
-follow `resources/db-patches/REMEDIATION-RUNBOOK.md` for purging history.
+purge it from the history of every copy of the repository.
 
-**E. Server itself compromised** — stop here and call the hosting provider. Do not keep
+**E. Server itself compromised**: stop here and call the hosting provider. Do not keep
 using the server. Plan a rebuild on a clean server from backups (`backup-and-restore.md`)
 and rotate **every** secret in the table above.
 
@@ -248,7 +248,7 @@ part of the services in scope, is a legal question this document cannot answer.
 
 - TODO(owner): is the owner in scope of NIS 2 (essential or important entity)? Yes / No / under review.
 - TODO(owner): competent authority or CSIRT for the owner's member state, and how to reach it (portal, e-mail, phone).
-- TODO(owner): the national law that implements NIS 2 may set extra rules or forms — name it here.
+- TODO(owner): the national law that implements NIS 2 may set extra rules or forms; name it here.
 - TODO(owner): if the agency is only a supplier, the contract deadline for the agency to inform the owner (proposal: within 4 hours of becoming aware).
 
 An incident is **significant** (Article 23(3)) if it has caused or can cause severe
@@ -256,7 +256,7 @@ operational disruption of the services or financial loss for the entity, **or** 
 affected or can affect other people or organisations by causing considerable material or
 non-material damage. S1 incidents normally qualify; S2 incidents must be checked.
 
-Checklist — the clock starts when the entity **becomes aware** of the significant incident:
+Checklist. The clock starts when the entity **becomes aware** of the significant incident:
 
 | Deadline | What | Done (date, time, by) |
 |----------|------|-----------------------|
@@ -276,10 +276,10 @@ or made unavailable, this is a personal data breach **in addition to** section 5
 
 | Deadline | What | Done (date, time, by) |
 |----------|------|-----------------------|
-| Without undue delay | If the agency or the hosting provider found the breach: inform the owner (the controller) — GDPR Article 33(2) | |
-| Within **72 hours** of becoming aware | The controller notifies the data protection authority, unless the breach is unlikely to result in a risk to people. If later than 72 hours, give the reasons for the delay — Article 33(1) | |
-| Without undue delay | If the risk to the people concerned is high: inform them directly, in plain language — Article 34 | |
-| Always | Record the breach, its effects and what was done, even when it is not notified — Article 33(5). The incident log and the review in section 8 serve as this record | |
+| Without undue delay | If the agency or the hosting provider found the breach: inform the owner (the controller) (GDPR Article 33(2)) | |
+| Within **72 hours** of becoming aware | The controller notifies the data protection authority, unless the breach is unlikely to result in a risk to people. If later than 72 hours, give the reasons for the delay (Article 33(1)) | |
+| Without undue delay | If the risk to the people concerned is high: inform them directly, in plain language (Article 34) | |
+| Always | Record the breach, its effects and what was done, even when it is not notified (Article 33(5)). The incident log and the review in section 8 serve as this record | |
 
 - TODO(owner): the competent data protection authority and its breach notification form.
 - TODO(owner): the owner's data protection officer or privacy contact.
@@ -316,7 +316,7 @@ Review date / participants:
 6. What worked in the response? What slowed us down?
 7. Notifications sent (NIS 2, GDPR, customers): to whom, when, within the deadline?
 8. Secrets rotated (JWT keys, APP_SECRET, database, SMTP, DHL, SSH): which, when
-9. Actions to prevent a repeat — each with an owner and a due date
+9. Actions to prevent a repeat, each with an owner and a due date
 10. Changes needed in this document, in backup-and-restore.md or in suppliers.md
 ```
 
@@ -329,9 +329,9 @@ Incident ID:            (year-number, e.g. 2026-001)
 Became aware (date, time, time zone):
 Reported by:
 Incident lead:
-Severity (S1–S4) and who set it:
-NIS 2 significant? (yes / no / checking) — decided by, at:
-Personal data affected? (yes / no / checking) — decided by, at:
+Severity (S1 to S4) and who set it:
+NIS 2 significant? (yes / no / checking), decided by, at:
+Personal data affected? (yes / no / checking), decided by, at:
 Closed (date, time, by):
 ```
 

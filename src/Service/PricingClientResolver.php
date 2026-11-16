@@ -19,15 +19,15 @@ use Symfony\Contracts\Service\ResetInterface;
  *
  * By default that is the logged-in user's own company (guests: none). Any
  * request that serializes products accepts `?forClient=<id>`: the products are
- * then priced as that client would see them — the same prices OrderPriceProcessor
- * applies to an order placed on that client's behalf — so a client agent's shop
+ * then priced as that client would see them (the same prices OrderPriceProcessor
+ * applies to an order placed on that client's behalf), so a client agent's shop
  * shows the managed client's prices, not the agent's own.
  *
  * Authorisation is {@see ClientAgentAuthorization::assertCanActFor}: admins may
  * pick any client, agents only clients their company manages, everyone else is
  * refused (403). Naming one's own company is always allowed (same as omitting
- * the parameter). Unknown id → 404, not a positive integer → 400. The result is
- * cached per request (the normalizer asks once per serialized product).
+ * the parameter). An unknown id is a 404, anything but a positive integer a 400.
+ * The result is cached per request (the normalizer asks once per serialized product).
  */
 final class PricingClientResolver implements ResetInterface
 {

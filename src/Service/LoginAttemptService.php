@@ -47,13 +47,11 @@ class LoginAttemptService
             }
         }
 
-        // Increment failed attempts
         $user->incrementFailedLoginAttempts();
 
         $attempts = $user->getFailedLoginAttempts();
         $remainingAttempts = max(0, self::MAX_FAILED_ATTEMPTS - $attempts);
 
-        // Check if we should lock the account
         if ($attempts >= self::MAX_FAILED_ATTEMPTS) {
             $user->lockAccount(self::LOCK_DURATION_MINUTES);
 

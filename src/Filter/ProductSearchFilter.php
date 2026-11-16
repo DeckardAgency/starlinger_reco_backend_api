@@ -9,7 +9,7 @@ use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\PropertyInfo\Type;
 
 /**
- * OR search filter for products — matches id, name, or partNo.
+ * OR search filter for products: matches id, name, or partNo.
  * Usage: ?search=query
  */
 final class ProductSearchFilter extends AbstractFilter

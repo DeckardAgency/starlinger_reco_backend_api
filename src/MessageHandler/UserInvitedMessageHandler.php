@@ -57,7 +57,6 @@ class UserInvitedMessageHandler
                 'expires_at' => $invitation->getExpiresAt()?->format('Y-m-d H:i:s')
             ]);
 
-            // Send the invitation email
             $this->sendInvitationEmail($invitation);
 
         } catch (\Exception $e) {
@@ -72,29 +71,24 @@ class UserInvitedMessageHandler
     private function sendInvitationEmail($invitation): void
     {
         try {
-            // Build the registration URL with token
             $registrationUrl = sprintf(
                 '%s/register?token=%s',
                 rtrim($this->clientAppUrl, '/'),
                 $invitation->getToken()
             );
 
-            // Calculate days until expiration
             $now = new \DateTime();
             $expiresAt = $invitation->getExpiresAt();
             $expirationDays = $now->diff($expiresAt)->days;
 
-            // Create template parameters
             $templateParams = [
                 'invitation' => $invitation,
                 'registrationUrl' => $registrationUrl,
                 'expirationDays' => $expirationDays,
             ];
 
-            // Render template
             $htmlContent = $this->twig->render('emails/user/invitation.html.twig', $templateParams);
 
-            // Create email
             $email = (new Email())
                 ->from(new Address($this->senderEmail, $this->senderName))
                 ->to(new Address($invitation->getEmail(), $invitation->getFullName()))
@@ -108,7 +102,6 @@ class UserInvitedMessageHandler
                 'registration_url' => $registrationUrl
             ]);
 
-            // Send the email
             $this->mailer->send($email);
 
             $this->logger->info('Invitation email sent successfully', [

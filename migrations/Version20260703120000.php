@@ -8,15 +8,10 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Performance: consolidates the indexes applied manually during the July 2026
- * performance work (schema changes are applied by hand on this project because
- * of the DBAL 3.10 / MySQL 9.5 schema-tool incompatibility — this migration
- * records them so other environments don't drift).
- *
- * Covers: webshop category browse and related-product lookups, client price
- * uniqueness, discount resolution, tracking batch queries, draft cleanup,
- * admin list filters/sorts, and support-ticket lookups. All are mirrored as
- * #[ORM\Index]/#[ORM\UniqueConstraint] attributes on the entities.
+ * Indexes for the webshop category browse and related-product lookups, client
+ * price uniqueness, discount resolution, tracking batch queries, draft cleanup,
+ * admin list filters and sorts, and support-ticket lookups. Each one is mirrored
+ * as an #[ORM\Index] or #[ORM\UniqueConstraint] attribute on its entity.
  */
 final class Version20260703120000 extends AbstractMigration
 {

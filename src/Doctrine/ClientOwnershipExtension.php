@@ -24,9 +24,9 @@ use Symfony\Bundle\SecurityBundle\Security;
  * a 404. Admins bypass entirely. (Orders are handled by OrderClientExtension.)
  *
  * One deliberate widening: a client agent (ROLE_USER_CLIENT_AGENT whose company
- * is flagged isClientAgent) may READ the addresses of the clients it manages —
- * it picks a managed client's delivery address at checkout. Address WRITES stay
- * scoped to the agent's own client like every other tenant.
+ * is flagged isClientAgent) may read the addresses of the clients it manages,
+ * because it picks a managed client's delivery address at checkout. Address
+ * writes stay scoped to the agent's own client like every other tenant.
  */
 final class ClientOwnershipExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface
 {

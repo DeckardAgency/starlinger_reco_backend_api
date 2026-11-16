@@ -13,18 +13,18 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * The auth cookie is issued with SameSite=None (frontend and API are on
  * different origins), so the browser attaches it to cross-site requests. A
  * multipart/form-data POST is a CORS "simple" request and triggers no preflight,
- * meaning an auto-submitting attacker form could drive a state change as the
- * victim. To close that, every unsafe-method request that carries the BEARER
- * auth cookie must present an Origin the CORS config already trusts.
+ * so an auto-submitting attacker form could drive a state change as the victim.
+ * Every unsafe-method request that carries the BEARER auth cookie must therefore
+ * present an Origin the CORS config trusts.
  *
- * Scope is deliberately narrow to avoid breaking legitimate traffic:
+ * The scope is narrow on purpose:
  *  - Safe methods (GET/HEAD/OPTIONS) are never checked.
- *  - Requests without the BEARER cookie are skipped — pure API clients that
- *    authenticate with the Authorization header are not CSRF-able, and the
- *    login/refresh endpoints have no BEARER cookie yet.
+ *  - Requests without the BEARER cookie are skipped: API clients that
+ *    authenticate with the Authorization header are not exposed to CSRF, and
+ *    the login/refresh endpoints have no BEARER cookie yet.
  *  - Only enforced when an Origin header is present. Browsers always send Origin
- *    on cross-site POST/PUT/PATCH/DELETE (the actual attack vector), so a
- *    mismatching Origin is rejected while same-origin requests that omit it pass.
+ *    on cross-site POST/PUT/PATCH/DELETE, so a mismatching Origin is rejected
+ *    while same-origin requests that omit it pass.
  */
 final class CsrfOriginSubscriber implements EventSubscriberInterface
 {

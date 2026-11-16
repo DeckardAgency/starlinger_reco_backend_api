@@ -9,9 +9,8 @@ use App\Repository\ProductRepository;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
- * GET /products/random?limit=N — a random selection of parts that are active
- * and in stock (partner requirement: "5 randomly selected products currently
- * in stock"). Picks random ids in PHP (the catalogue is small) instead of
+ * GET /products/random?limit=N: a random selection of parts that are active
+ * and in stock. Picks random ids in PHP (the catalogue is small) instead of
  * ORDER BY RAND(); returns plain Product entities, not paginated.
  */
 final class RandomProductProvider implements ProviderInterface

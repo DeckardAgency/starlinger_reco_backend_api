@@ -185,13 +185,13 @@ final class AgentCheckoutApiTest extends WebTestCase
         ));
         self::assertSame($messagesBefore + 2, $this->messengerCount());
 
-        // The orders are listable together via the new filter.
+        // The orders are listable together via the checkoutReference filter.
         $list = $this->request('GET', '/api/v1/orders?checkoutReference=' . $reference, $this->agentUser);
         self::assertSame(200, $list['status']);
         self::assertSame(2, $list['body']['totalItems'] ?? null);
     }
 
-    /** Agent companies never buy for themselves: a group without a customer is refused (Nov 2026). */
+    /** Agent companies never buy for themselves: a group without a customer is refused. */
     public function testAgentCompanyCannotOrderForItself(): void
     {
         $messagesBefore = $this->messengerCount();
@@ -296,7 +296,7 @@ final class AgentCheckoutApiTest extends WebTestCase
         self::assertSame(0.0, $this->spentOf($this->clientB->getId()));
 
         // ...but an ordinary user can check out for their own company (here with
-        // Accept: application/json — the endpoint serves plain JSON as well as JSON-LD).
+        // Accept: application/json; the endpoint serves plain JSON as well as JSON-LD).
         $r = $this->request('POST', '/api/v1/orders/checkout', $this->plainUser, [
             'groups' => [$this->group(null, $this->dDelivery, null, 1)],
         ], 'application/json', 'application/json');

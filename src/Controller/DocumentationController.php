@@ -55,7 +55,6 @@ class DocumentationController extends AbstractController
             sprintf('Before restoring to revision %d', $revision->getRevisionNumber())
         );
 
-        // Restore the content from the revision
         $documentation->setTitle($revision->getTitle());
         $documentation->setContent($revision->getContent());
 
@@ -97,13 +96,11 @@ class DocumentationController extends AbstractController
         $revision->setEditedAt(new \DateTime());
         $revision->setChangeNote($changeNote);
 
-        // Set the user who made the change
         $user = $this->getUser();
         if ($user) {
             $revision->setEditedBy($user);
         }
 
-        // Get the next revision number
         $latestNumber = $this->revisionRepository->getLatestRevisionNumber($documentation);
         $revision->setRevisionNumber($latestNumber + 1);
 

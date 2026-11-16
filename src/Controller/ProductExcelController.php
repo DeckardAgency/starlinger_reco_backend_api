@@ -49,7 +49,6 @@ class ProductExcelController extends AbstractController
                 'Updated At'
             ];
 
-            // Style the header row
             $headerStyle = [
                 'font' => [
                     'bold' => true,
@@ -65,7 +64,6 @@ class ProductExcelController extends AbstractController
                 ]
             ];
 
-            // Write headers
             $column = 'A';
             foreach ($headers as $header) {
                 $sheet->setCellValue($column . '1', $header);
@@ -104,7 +102,6 @@ class ProductExcelController extends AbstractController
                 $sheet->setCellValue('J' . $row, $product->getCreatedAt() ? $product->getCreatedAt()->format('Y-m-d H:i:s') : '');
                 $sheet->setCellValue('K' . $row, $product->getUpdatedAt() ? $product->getUpdatedAt()->format('Y-m-d H:i:s') : '');
 
-                // Apply zebra striping
                 if ($row % 2 == 0) {
                     $sheet->getStyle('A' . $row . ':K' . $row)->applyFromArray($evenRowFill);
                 }
@@ -117,19 +114,15 @@ class ProductExcelController extends AbstractController
                 }
             }
 
-            // Add autofilter
             $sheet->setAutoFilter('A1:K' . ($row - 1));
 
-            // Create the writer
             $writer = new Xlsx($spreadsheet);
 
-            // Create a streamed response
             $response = new StreamedResponse();
             $response->setCallback(function () use ($writer) {
                 $writer->save('php://output');
             });
 
-            // Set response headers
             $filename = 'products_' . date('Y-m-d_H-i-s') . '.xlsx';
             $response->headers->set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             $response->headers->set('Content-Disposition', 'attachment; filename="' . $filename . '"');

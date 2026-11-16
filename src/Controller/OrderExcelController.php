@@ -41,7 +41,6 @@ class OrderExcelController extends AbstractController
             $ordersSheet = $spreadsheet->getActiveSheet();
             $ordersSheet->setTitle('Orders');
 
-            // Headers for orders
             $orderHeaders = [
                 'Order ID',
                 'Order Number',
@@ -61,7 +60,6 @@ class OrderExcelController extends AbstractController
             $currentUser = $this->security->getUser();
             $isAdmin = $currentUser && in_array('ROLE_ADMIN', $currentUser->getRoles(), true);
 
-            // Read filter parameters from request
             $orderNumberFilter = $request->query->get('orderNumber');
             $statusFilters = $request->query->all('status');
             $clientCodeFilter = $request->query->get('user_client_code') ?? $request->query->get('user.client.code');
@@ -98,8 +96,7 @@ class OrderExcelController extends AbstractController
                    ->setParameter('clientCode', $clientCodeFilter);
             }
 
-            // Single result set reused for both sheets (this was previously fetched twice,
-            // once per sheet, doubling hydration). toIterable() is not an option here:
+            // One result set serves both sheets. toIterable() is not an option here:
             // Doctrine forbids iterating queries with fetch-joined to-many collections.
             $orders = $qb->getQuery()->getResult();
 
@@ -108,7 +105,6 @@ class OrderExcelController extends AbstractController
             $orderStartRow = 2;
 
             foreach ($orders as $order) {
-                // Check if this is a new order
                 if ($lastOrderId !== $order->getId()) {
                     // Apply merge styling to previous order if exists
                     if ($lastOrderId !== null && $row > $orderStartRow) {
@@ -127,7 +123,6 @@ class OrderExcelController extends AbstractController
                     $this->writeOrderRow($ordersSheet, $order, $user, null, $row);
                     $row++;
                 } else {
-                    // Write a row for each item
                     foreach ($items as $item) {
                         $this->writeOrderRow($ordersSheet, $order, $user, $item, $row);
                         $row++;
@@ -153,7 +148,6 @@ class OrderExcelController extends AbstractController
                 ]);
             }
 
-            // Add autofilter
             $ordersSheet->setAutoFilter('A1:J' . ($row - 1));
 
             // Create separate Order Items sheet for detailed view
@@ -172,10 +166,8 @@ class OrderExcelController extends AbstractController
 
             $this->writeHeaders($itemsSheet, $itemHeaders);
 
-            // Reuse the already-hydrated orders (same filters, same ordering: orders by
-            // orderNumber, items by id) instead of re-fetching everything a second time.
-            // Zebra fill style built once; per-row application is unavoidable for
-            // alternating rows, but the array isn't rebuilt each iteration.
+            // Reuses the hydrated orders (same filters and ordering: orders by orderNumber,
+            // items by id). The zebra fill array is built once and applied per row.
             $evenRowFill = [
                 'fill' => [
                     'fillType' => Fill::FILL_SOLID,
@@ -189,7 +181,7 @@ class OrderExcelController extends AbstractController
                 foreach ($order->getItems() as $orderItem) {
                     $product = $orderItem->getProduct();
                     if ($product === null) {
-                        // The previous dedicated query inner-joined the product; keep that behavior.
+                        // Items without a product are left out of this sheet.
                         continue;
                     }
 
@@ -201,7 +193,6 @@ class OrderExcelController extends AbstractController
                     $itemsSheet->setCellValue('F' . $row, $orderItem->getQuantity());
                     $itemsSheet->setCellValue('G' . $row, $orderItem->getCreatedAt() ? $orderItem->getCreatedAt()->format('Y-m-d H:i:s') : '');
 
-                    // Apply styling
                     if ($row % 2 == 0) {
                         $itemsSheet->getStyle('A' . $row . ':G' . $row)->applyFromArray($evenRowFill);
                     }
@@ -210,7 +201,6 @@ class OrderExcelController extends AbstractController
                 }
             }
 
-            // Add autofilter to items sheet
             $itemsSheet->setAutoFilter('A1:G' . ($row - 1));
 
             // Create Summary sheet (only for bulk exports, not single-order)
@@ -224,16 +214,13 @@ class OrderExcelController extends AbstractController
             // so the writer doesn't compete with the identity map for memory.
             $this->entityManager->clear();
 
-            // Create the writer
             $writer = new Xlsx($spreadsheet);
 
-            // Create a streamed response
             $response = new StreamedResponse();
             $response->setCallback(function () use ($writer) {
                 $writer->save('php://output');
             });
 
-            // Set response headers
             $filename = 'orders_' . date('Y-m-d_H-i-s') . '.xlsx';
             $response->headers->set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             $response->headers->set('Content-Disposition', 'attachment; filename="' . $filename . '"');
@@ -269,8 +256,7 @@ class OrderExcelController extends AbstractController
             $sheet->setCellValue('J' . $row, '');
         }
 
-        // Borders are applied once over the full data range after the loop
-        // (see exportToExcel) instead of per row here.
+        // Borders are applied once over the full data range after the loop (see exportToExcel).
     }
 
     private function mergeOrderCells($sheet, int $startRow, int $endRow): void
@@ -282,8 +268,7 @@ class OrderExcelController extends AbstractController
             $sheet->mergeCells("{$column}{$startRow}:{$column}{$endRow}");
         }
 
-        // Vertical centering for the whole merged block in one call
-        // instead of one applyFromArray per column.
+        // Vertical centering for the whole merged block in one call.
         $sheet->getStyle("A{$startRow}:F{$endRow}")->applyFromArray([
             'alignment' => [
                 'vertical' => Alignment::VERTICAL_CENTER
@@ -339,7 +324,6 @@ class OrderExcelController extends AbstractController
         $sheet->setCellValue('A5', 'Total Orders:');
         $sheet->setCellValue('B5', $totalOrders);
 
-        // Orders by status
         $sheet->setCellValue('A7', 'Orders by Status');
         $sheet->getStyle('A7')->getFont()->setBold(true);
 
@@ -350,7 +334,6 @@ class OrderExcelController extends AbstractController
             $row++;
         }
 
-        // Format the summary sheet
         $sheet->getColumnDimension('A')->setWidth(20);
         $sheet->getColumnDimension('B')->setWidth(15);
     }

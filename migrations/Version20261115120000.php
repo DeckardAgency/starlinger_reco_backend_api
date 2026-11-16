@@ -8,14 +8,13 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Orders get a "paid" status and a `paid_at` fact (Nov 2026). The client budget
- * (`client.amount_spent`) changes meaning from "everything ever ordered" to OPEN
- * PAYMENTS: the sum of submitted, unpaid, non-cancelled orders. Marking an order
- * paid frees its amount again.
+ * Adds the "paid" order status and `order.paid_at`. The client budget
+ * (`client.amount_spent`) holds open payments: the sum of submitted, unpaid,
+ * non-cancelled orders. Marking an order paid frees its amount again.
  *
- * Data: existing delivered orders are considered paid (product decision), every
- * other active order stays open; amount_spent is recomputed from the orders per
- * client (per item, so agent orders are attributed to the customer ordered for).
+ * Data: existing delivered orders are marked paid, every other active order
+ * stays open; amount_spent is recomputed from the orders per client (per item,
+ * so agent orders are attributed to the customer ordered for).
  */
 final class Version20261115120000 extends AbstractMigration
 {
@@ -37,14 +36,14 @@ final class Version20261115120000 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
-        // amount_spent cannot be restored to the old running total; it stays as open payments.
+        // amount_spent cannot be restored to a running total; it stays as open payments.
         $this->addSql("UPDATE `order` SET status = 'in_process' WHERE status = 'paid'");
         $this->addSql('ALTER TABLE `order` DROP paid_at');
     }
 
     /**
      * amount_spent := per-item sum of the client's open orders (item.on_behalf_of_client,
-     * else order.on_behalf_of_client, else the placing user's client) — the same
+     * else order.on_behalf_of_client, else the placing user's client). This is the same
      * attribution OrderPriceProcessor::resolveClientAmounts uses.
      */
     private function recomputeOpenPaymentsSql(): string

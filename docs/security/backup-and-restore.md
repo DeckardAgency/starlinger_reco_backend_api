@@ -1,6 +1,6 @@
-# Backup and restore — RECO webshop
+# Backup and restore: RECO webshop
 
-> **Status: Draft — not yet approved by <owner>.** Written for the development agency and
+> **Status: Draft, not yet approved by <owner>.** Written for the development agency and
 > the customer's IT contact. Every `TODO(owner):` line must be filled in before this
 > document is adopted. Nothing in the repositories shows that a backup is running today.
 
@@ -23,7 +23,7 @@ relative to the backend root on the server (`<backend-root>`).
 Not backed up, because it is rebuilt from git: application code, `vendor/`, `var/cache/`,
 and both frontends (admin app, webshop).
 
-- TODO(owner): server configuration that is not in git — nginx site files, the systemd units `reco-ssr` and `reco-messenger` (including their environment variables such as the SSR service's `APP_ORIGIN` / `API_ORIGIN`), TLS certificates, cron jobs. List the paths and add them to the backup, or record how they are recreated.
+- TODO(owner): server configuration that is not in git: nginx site files, the systemd units `reco-ssr` and `reco-messenger` (including their environment variables such as the SSR service's `APP_ORIGIN` / `API_ORIGIN`), TLS certificates, cron jobs. List the paths and add them to the backup, or record how they are recreated.
 
 ### Known constraint: the database backup is the only way back
 
@@ -37,14 +37,14 @@ A tested database backup is therefore the single recovery path for this system.
 
 | What | Proposal | Confirmed |
 |------|----------|-----------|
-| Full backup of items 1–6 | Every night at 02:15 server time | TODO(owner) |
+| Full backup of items 1 to 6 | Every night at 02:15 server time | TODO(owner) |
 | Extra database dump | Before every deployment that changes the database | TODO(owner) |
 | Local copies on the server | 14 days | TODO(owner) |
 | Off-server copies | 30 daily + 12 monthly | TODO(owner) |
 | Restore test | Every quarter (section 5) | TODO(owner) |
 
-- TODO(owner): RPO — how much data may be lost at most (a nightly backup means up to 24 hours).
-- TODO(owner): RTO — how long the shop may be down at most while it is restored.
+- TODO(owner): RPO: how much data may be lost at most (a nightly backup means up to 24 hours).
+- TODO(owner): RTO: how long the shop may be down at most while it is restored.
 - TODO(owner): retention must fit the owner's data protection rules (backups contain personal data, and deleted customers stay in old backups until those expire).
 - TODO(owner): who checks every morning that the nightly backup ran, and how they are alerted when it did not.
 
@@ -58,7 +58,7 @@ One-time setup:
 
 1. On a trusted computer (not the server): `age-keygen -o reco-backup.key`. Put the line
    starting with `age1…` (the public key) into `AGE_RECIPIENT` below. Keep
-   `reco-backup.key` safe — **without it no backup can be restored.**
+   `reco-backup.key` safe: **without it no backup can be restored.**
    - TODO(owner): where the private key is stored (two separate places, for example a password manager and a sealed printout) and who has access.
 2. On the server: `sudo apt install age`.
 3. Create `/root/.my.cnf` with mode `600`:
@@ -151,7 +151,7 @@ echo "$(date -u +%FT%TZ) backup $stamp complete: $(du -sh "$BACKUP_DIR/$stamp" |
 After the first run, check by hand: the folder `/var/backups/reco/<timestamp>/` exists,
 contains `db.sql.gz.age`, `uploads.tar.gz.age`, `secrets.tar.gz.age`,
 `deployed-commit.txt.age` and `SHA256SUMS`, and the log ends with `backup … complete`.
-Then do a restore test (section 5) — a backup that was never restored is not a backup.
+Then do a restore test (section 5): a backup that was never restored is not a backup.
 
 `gpg` can be used instead of `age`: replace the line in step 7 with
 `gpg --encrypt --recipient <key-id> --output "$partial/$(basename "$f").gpg" "$f"` and
@@ -160,16 +160,16 @@ adjust the `*.age` file names.
 ## 4. Restore procedure
 
 Use this for a full loss (new server) or a partial one (only the database, only the
-uploads — then do only the matching steps). Write down the time of every step.
+uploads; then do only the matching steps). Write down the time of every step.
 
 **Before you start**
 
 - [ ] If this follows a security incident: preserve evidence first (`incident-response.md`, section 4.2) and do not restore onto a server that may still be compromised.
 - [ ] Decide which backup to restore: the newest one from **before** the damage.
-- [ ] If the old database still exists, dump it before overwriting it — even when it is damaged.
+- [ ] If the old database still exists, dump it before overwriting it, even when it is damaged.
 - [ ] Stop the services that write data: `sudo systemctl stop reco-messenger php8.3-fpm`.
 
-**Step 1 — Get and decrypt the backup** (the private key is needed)
+**Step 1: Get and decrypt the backup** (the private key is needed)
 
 ```bash
 mkdir -p /root/restore && cd /root/restore
@@ -181,7 +181,7 @@ cat deployed-commit.txt
 
 Remove the private key from the server again when the restore is finished.
 
-**Step 2 — Code** (skip if the application is still installed and intact)
+**Step 2: Code** (skip if the application is still installed and intact)
 
 Check out the backend at the commit from `deployed-commit.txt`, so the code matches the
 database, then install the dependencies:
@@ -192,9 +192,9 @@ git checkout <commit from deployed-commit.txt>
 composer install --no-dev --optimize-autoloader
 ```
 
-- TODO(owner): the normal deployment procedure for the three applications (the deploy scripts are not in the repositories) — link or describe it here, including how the admin app and webshop are built and how `reco-ssr` is started.
+- TODO(owner): the normal deployment procedure for the three applications (the deploy scripts are not in the repositories): link or describe it here, including how the admin app and webshop are built and how `reco-ssr` is started.
 
-**Step 3 — Secrets**
+**Step 3: Secrets**
 
 ```bash
 tar -C <backend-root> -xzf /root/restore/secrets.tar.gz     # config/jwt/*.pem, .env.local
@@ -208,7 +208,7 @@ follows a security incident, do **not** reuse the old secrets: create new ones
 If the JWT keys are missing or must not be reused: set `JWT_PASSPHRASE` in `.env.local`
 and run `php bin/console lexik:jwt:generate-keypair`. All users then log in again.
 
-**Step 4 — Database**
+**Step 4: Database**
 
 ```bash
 mysql -e "CREATE DATABASE IF NOT EXISTS <db-name> CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
@@ -228,7 +228,7 @@ php bin/console messenger:stats
 php bin/console dbal:run-sql "DELETE FROM messenger_messages WHERE queue_name = 'default'"
 ```
 
-**Step 5 — Files**
+**Step 5: Files**
 
 ```bash
 tar -C <backend-root> -xzf /root/restore/uploads.tar.gz        # public/uploads/
@@ -241,7 +241,7 @@ Make sure the user PHP-FPM runs as can read and write `public/uploads/`, `var/` 
 
 - TODO(owner): the user and group PHP-FPM runs as on this server (Ubuntu default: `www-data`), for the `chown` after a restore.
 
-**Step 6 — Start the application**
+**Step 6: Start the application**
 
 ```bash
 cd <backend-root>
@@ -252,18 +252,18 @@ sudo systemctl restart reco-ssr            # webshop server-side rendering
 sudo systemctl reload nginx
 ```
 
-**Step 7 — Verify**
+**Step 7: Verify**
 
 - [ ] `curl -s https://<api-host>/health` returns `{"status":"ok","db":true,"failedMessages":0}`.
-- [ ] `systemctl status reco-messenger reco-ssr php8.3-fpm nginx` — all active.
+- [ ] `systemctl status reco-messenger reco-ssr php8.3-fpm nginx`: all active.
 - [ ] Log in to the admin app. Open a user list and an order.
 - [ ] Log in to the webshop as a customer. Open a product with an image (checks `public/uploads/`), put it in the cart.
 - [ ] Open the newest order in the admin app and compare it with what the customer expects: this shows how much data was lost between the backup and the failure.
 - [ ] Trigger a password-reset e-mail for a test account and check that it arrives (checks the worker and SMTP).
-- [ ] `php bin/console messenger:failed:show` — no new failed messages.
+- [ ] `php bin/console messenger:failed:show`: no new failed messages.
 - [ ] A new line appears in `var/log/audit-<today>.log` for your login.
 
-**Step 8 — Afterwards**
+**Step 8: Afterwards**
 
 - [ ] Tell the customer IT contact what was restored, from which backup, and which period of data is missing.
 - [ ] Orders and changes made after the backup are lost: agree with the customer how they are re-entered.
@@ -274,7 +274,7 @@ sudo systemctl reload nginx
 ## 5. Quarterly restore test
 
 Restore the newest off-server backup onto a **separate** machine (a temporary server or a
-local virtual machine — never the production server). The test proves the backup, the
+local virtual machine, never the production server). The test proves the backup, the
 private key and this document all work.
 
 - TODO(owner): who runs the test, and on which machine.
@@ -295,7 +295,7 @@ Checklist:
 - [ ] Unpack `uploads.tar.gz`; open three images, one of them uploaded recently.
 - [ ] Unpack `secrets.tar.gz`; `config/jwt/private.pem`, `config/jwt/public.pem` and `.env.local` are there.
 - [ ] If possible, start the backend against the restored database and check `/health` and a login. In the test copy, first set `MAILER_DSN=null://null` in `.env.local` and do **not** start the worker, so no e-mail reaches real customers.
-- [ ] Measure the time from "start" to "login works" — compare it with the RTO.
+- [ ] Measure the time from "start" to "login works"; compare it with the RTO.
 - [ ] Destroy the test machine and every decrypted file.
 - [ ] Record the result below. If anything failed: fix it and repeat the test within two weeks.
 

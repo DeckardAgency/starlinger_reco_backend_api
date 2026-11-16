@@ -92,17 +92,14 @@ class InvitationCreatedProcessor implements ProcessorInterface
             ));
         }
 
-        // Generate token if not already set
         if (!$data->getToken()) {
             $data->generateToken();
         }
 
-        // Set expiration if not already set
         if (!$data->getExpiresAt()) {
             $data->setDefaultExpiration($this->invitationExpirationDays);
         }
 
-        // Set created by current user
         $currentUser = $this->security->getUser();
         if ($currentUser) {
             $data->setCreatedBy($currentUser);
@@ -112,7 +109,6 @@ class InvitationCreatedProcessor implements ProcessorInterface
         // do nothing (ROLE_USER only), so default to the customer role.
         $data->setRoles(Roles::withFunctionalDefault($data->getRoles() ?: []));
 
-        // Persist the invitation
         $this->entityManager->persist($data);
         $this->entityManager->flush();
 

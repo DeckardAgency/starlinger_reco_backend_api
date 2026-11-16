@@ -78,7 +78,6 @@ class DeliveryCostController extends AbstractController
             ]);
         }
 
-        // Find the matching price tier
         $deliveryPrice = $this->deliveryPriceRepository->findPriceForWeightAndZone(
             $deliveryType,
             $weight,
@@ -100,7 +99,6 @@ class DeliveryCostController extends AbstractController
             ]);
         }
 
-        // Calculate the delivery cost
         $baseCost = (float) $deliveryPrice->getPriceBase();
         $totalCost = $baseCost;
 

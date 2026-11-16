@@ -13,8 +13,8 @@ use Symfony\Component\PropertyInfo\Type;
 
 /**
  * `?hasActiveDeliveryAddress=false` lists clients without an active delivery address
- * (their users cannot place orders) — the query-side twin of
- * Client::getHasActiveDeliveryAddress(), so the admin can filter instead of scrolling.
+ * (their users cannot place orders). It is the query-side twin of
+ * Client::getHasActiveDeliveryAddress().
  */
 final class MissingDeliveryAddressFilter extends AbstractFilter
 {

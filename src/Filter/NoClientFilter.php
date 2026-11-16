@@ -24,7 +24,6 @@ final class NoClientFilter extends AbstractFilter
             return;
         }
 
-        // Convert value to boolean
         $hasClient = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
 
         if ($hasClient === null) {
@@ -34,10 +33,8 @@ final class NoClientFilter extends AbstractFilter
         $rootAlias = $queryBuilder->getRootAliases()[0];
 
         if ($hasClient === false) {
-            // Filter users WITHOUT a client
             $queryBuilder->andWhere(sprintf('%s.client IS NULL', $rootAlias));
         } else {
-            // Filter users WITH a client
             $queryBuilder->andWhere(sprintf('%s.client IS NOT NULL', $rootAlias));
         }
     }

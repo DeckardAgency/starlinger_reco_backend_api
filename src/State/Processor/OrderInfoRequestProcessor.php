@@ -227,12 +227,12 @@ class OrderInfoRequestProcessor implements ProcessorInterface
 
     private function tryTransitionToMoreInfo(Order $order): void
     {
-        // Legacy statuses don't include more_info — info requests work at item level only
+        // Legacy statuses don't include more_info; info requests work at item level only
     }
 
     private function checkAndTransitionToInformationProvided(Order $order): void
     {
-        // Legacy statuses don't include information_provided — info requests work at item level only
+        // Legacy statuses don't include information_provided; info requests work at item level only
         $this->logger->info('All info requests resolved for order', [
             'order_id' => $order->getId()
         ]);

@@ -83,10 +83,9 @@ final class ClientAgentAuthorization
     }
 
     /**
-     * Strip every on-behalf-of reference (entity-level and per-item) so a
-     * non-agent can never have one persisted — a fail-safe for users who are not
-     * permitted to delegate. The $entity must expose set/getOnBehalfOfClient and
-     * the $items each expose set/getOnBehalfOfClient.
+     * Strip every on-behalf-of reference (entity-level and per-item) so a user who
+     * may not delegate can never have one persisted. The $entity must expose
+     * set/getOnBehalfOfClient and the $items each expose set/getOnBehalfOfClient.
      *
      * @param iterable<object> $items
      */

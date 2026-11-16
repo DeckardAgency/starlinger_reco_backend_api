@@ -45,14 +45,12 @@ class OrderDraftProcessor implements ProcessorInterface
             throw new AccessDeniedHttpException('You must be logged in to manage draft orders');
         }
 
-        // Extract order ID from URI variables
         $orderId = $uriVariables['id'] ?? null;
 
         if (!$orderId) {
             throw new NotFoundHttpException('Order ID is required');
         }
 
-        // Find the order
         $order = $this->orderRepository->find($orderId);
 
         if (!$order) {
@@ -64,10 +62,9 @@ class OrderDraftProcessor implements ProcessorInterface
             throw new AccessDeniedHttpException('You do not have permission to modify this order');
         }
 
-        // Determine the operation (save-draft or submit)
-        // Both endpoints act on DRAFTS. Without this, "save-draft" turned any own
-        // order — even a shipped one — back into an editable, deletable draft, and
-        // "submit" re-priced an order that was already submitted.
+        // Both endpoints act on drafts only. Otherwise "save-draft" would turn any
+        // own order, even a shipped one, back into an editable, deletable draft, and
+        // "submit" would re-price an order that is already submitted.
         if (!$order->isDraft() && !$this->security->isGranted('ROLE_ADMIN')) {
             throw new AccessDeniedHttpException('This order has already been submitted and can no longer be changed.');
         }
@@ -75,7 +72,6 @@ class OrderDraftProcessor implements ProcessorInterface
         $path = $operation->getUriTemplate();
 
         if (str_contains($path, '/save-draft')) {
-            // Save as draft
             $order->saveDraft();
             $this->entityManager->flush();
 
@@ -86,7 +82,6 @@ class OrderDraftProcessor implements ProcessorInterface
                 ]);
             }
         } elseif (str_contains($path, '/submit')) {
-            // Submit the draft order
             $order->submitOrder();
 
             // If we have the OrderPriceProcessor, use it to handle the submission

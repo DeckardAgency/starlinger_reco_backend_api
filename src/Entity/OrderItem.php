@@ -15,11 +15,10 @@ use Gedmo\Mapping\Annotation as Gedmo;
 use ApiPlatform\Metadata\ApiProperty;
 
 // OrderItem is read-only as a standalone resource. Line items are created and
-// modified ONLY as part of the Order write (nested `order:write`, which routes
+// modified only as part of the Order write (nested `order:write`, which routes
 // through OrderPriceProcessor for pricing, total recalculation and purchase-limit
-// enforcement). Standalone item writes were removed because they used the default
-// persist processor — bypassing pricing (items persisted at price 0), leaving the
-// parent order's total stale, and allowing mutation of already-submitted orders.
+// enforcement). A standalone item write would use the default persist processor
+// and bypass all of that.
 #[ORM\Entity(repositoryClass: OrderItemRepository::class)]
 #[ApiResource(
     operations: [

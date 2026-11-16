@@ -37,7 +37,6 @@ class OrderWorkflowSubscriber implements EventSubscriberInterface
         /** @var Order $order */
         $order = $event->getSubject();
 
-        // Skip draft orders
         if ($order->isDraft()) {
             return;
         }
@@ -45,11 +44,10 @@ class OrderWorkflowSubscriber implements EventSubscriberInterface
         $transition = $event->getTransition();
         $marking = $event->getMarking();
         $places = $marking->getPlaces();
-        $newStatus = array_key_first($places); // Get current status after transition
+        $newStatus = array_key_first($places);
 
-        // Get the old status from the transition's "from" places
         $fromPlaces = $transition->getFroms();
-        $oldStatus = reset($fromPlaces) ?: 'unknown'; // Get first "from" place
+        $oldStatus = reset($fromPlaces) ?: 'unknown';
 
         // Draft submission (draft -> new) already sends the order confirmation via
         // OrderCreatedMessage (OrderPriceProcessor). Emitting a status-change email
@@ -58,7 +56,6 @@ class OrderWorkflowSubscriber implements EventSubscriberInterface
             return;
         }
 
-        // Get current authenticated user
         $user = $this->security->getUser();
         $modifiedBy = null;
         if ($user instanceof User) {
@@ -81,14 +78,12 @@ class OrderWorkflowSubscriber implements EventSubscriberInterface
             'modified_by' => $modifiedBy
         ]);
 
-        // Dispatch status changed message for email notifications
         $message = new OrderStatusChangedMessage(
             $order->getId(),
             $oldStatus,  // old status from transition
             $newStatus   // new status
         );
 
-        // Set modifiedBy information if available
         if ($modifiedBy) {
             $message->setModifiedBy($modifiedBy);
         }
@@ -110,10 +105,9 @@ class OrderWorkflowSubscriber implements EventSubscriberInterface
         $order = $event->getSubject();
         $transition = $event->getTransition()->getName();
 
-        // Example guards - customize based on your needs
         switch ($transition) {
             case 'dispatch':
-                // Could add logic like: ensure shipping address exists
+                // An order cannot be dispatched without a shipping address.
                 if (empty($order->getShippingAddress())) {
                     $event->setBlocked(true, 'Cannot dispatch order without shipping address');
 
@@ -121,8 +115,6 @@ class OrderWorkflowSubscriber implements EventSubscriberInterface
                         'order_id' => $order->getId()                    ]);
                 }
                 break;
-
-            // Add more guards as needed
         }
     }
 }

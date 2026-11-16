@@ -43,7 +43,6 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Index(name: "idx_order_checkout_reference", columns: ["checkout_reference"])]
 #[ApiResource(
     operations: [
-        // Existing operations
         new Get(normalizationContext: ['groups' => ['order:read', 'order:item', 'order_item:read']]),
         new GetCollection(
             paginationItemsPerPage: 30,
@@ -104,8 +103,8 @@ use Symfony\Component\Validator\Constraints as Assert;
             processor: 'App\State\Processor\OrderPriceProcessor'
         ),
         // Writes on an existing order: the role gate plus tenant ownership
-        // (OrderAccessVoter — on top of OrderClientExtension, which already 404s
-        // foreign orders). WHAT a non-admin may change is enforced in
+        // (OrderAccessVoter, on top of OrderClientExtension, which already 404s
+        // foreign orders). What a non-admin may change is enforced in
         // OrderPriceProcessor::assertCustomerUpdateAllowed (drafts only; past draft
         // only the archive flag).
         new Put(
@@ -172,7 +171,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             )
         ),
 
-        // New operations for drafts
+        // Draft operations
         new GetCollection(
             uriTemplate: '/drafts',
             openapi: new Operation(
@@ -231,7 +230,7 @@ class Order
     public const STATUS_WAITING_FOR_PAYMENT = 'waiting_for_payment';
     public const STATUS_READY_FOR_SHIPMENT = 'ready_for_shipment';
     public const STATUS_SHIPPED = 'shipped';
-    /** Payment registered. A status of its own (not a flag) by product decision, Nov 2026. */
+    /** Payment registered. A status of its own, not a flag. */
     public const STATUS_PAID = 'paid';
 
     /**
@@ -288,8 +287,7 @@ class Order
     private float $totalTax = 0;
 
     /**
-     * ISO 4217 code of the order's currency. Legacy orders carried a currency
-     * (all EUR @ 1.0); reco previously assumed EUR implicitly.
+     * ISO 4217 code of the order's currency. All legacy orders are EUR at rate 1.0.
      */
     #[ORM\Column(length: 3, options: ['default' => 'EUR'])]
     #[Groups(['order:read'])]
@@ -498,7 +496,6 @@ class Order
 
     private function generateOrderNumber(): string
     {
-        // Generate a random order number with prefix
         return 'ORD-' . strtoupper(substr(uniqid(), -8));
     }
 
@@ -771,7 +768,7 @@ class Order
 
     /**
      * Sum of item quantities ("parts ordered" in the frontends). Iterating
-     * initializes the collection, but without joining products — far cheaper
+     * initializes the collection but does not join products, which is far cheaper
      * than serializing the full item tree on every list row.
      */
     #[Groups(['order:read'])]
@@ -892,17 +889,14 @@ class Order
      */
     public function canBeSubmitted(): bool
     {
-        // Check if order has at least one item
         if ($this->items->isEmpty()) {
             return false;
         }
 
-        // Check if shipping address is set
         if (empty($this->shippingAddress)) {
             return false;
         }
 
-        // Check if user is set
         if ($this->user === null) {
             return false;
         }

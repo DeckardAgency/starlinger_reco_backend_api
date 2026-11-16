@@ -18,9 +18,7 @@ env:
   PHP_EXTENSIONS: ctype, iconv, intl, pdo_mysql, gd, zip, dom, simplexml, xmlreader, xmlwriter, fileinfo, sodium, openssl
 
 jobs:
-  # ---------------------------------------------------------------------------
   # Dependency advisories + static checks of the Symfony configuration.
-  # ---------------------------------------------------------------------------
   checks:
     name: Composer audit and lint
     runs-on: ubuntu-latest
@@ -63,10 +61,9 @@ jobs:
         # Mapping only. The database sync check is skipped on purpose (no database in this job).
         run: php bin/console doctrine:schema:validate --skip-sync
 
-  # ---------------------------------------------------------------------------
   # PHPUnit against a throwaway MySQL 8.0.
   #
-  # How the database is built — read before changing:
+  # How the database is built (read before changing):
   #  - config/packages/doctrine.yaml appends "_test" to the database name in the
   #    test environment, so DATABASE_URL names "starlinger_reco" and the tests
   #    use "starlinger_reco_test" (created by the service container below).
@@ -80,7 +77,6 @@ jobs:
   #  - The second DBAL connection ("legacy", LEGACY_DATABASE_URL) is only used by
   #    the import commands. No test opens it, so it is left pointing at the
   #    unreachable default from .env.
-  # ---------------------------------------------------------------------------
   tests:
     name: PHPUnit (MySQL 8.0)
     runs-on: ubuntu-latest
@@ -100,7 +96,7 @@ jobs:
           --health-retries=24
     env:
       APP_ENV: test
-      # Throwaway values for the CI database and keypair — not secrets.
+      # Throwaway values for the CI database and keypair, not secrets.
       DATABASE_URL: mysql://root:root@127.0.0.1:3306/starlinger_reco?serverVersion=8.0&charset=utf8mb4
       JWT_PASSPHRASE: ci-throwaway-passphrase
     steps:
@@ -143,11 +139,9 @@ jobs:
         # 1G: the suite does not fit in PHP's default 128M.
         run: php -d memory_limit=1G bin/phpunit
 
-  # ---------------------------------------------------------------------------
   # Secret scanning (gitleaks) over the commits of this pull request / push.
   # The binary is downloaded from the official release and checked against a
   # pinned SHA-256; Dependabot cannot update it, so bump both values by hand.
-  # ---------------------------------------------------------------------------
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
@@ -193,10 +187,8 @@ jobs:
             "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose .
           fi
 
-  # ---------------------------------------------------------------------------
   # Server-side twin of .githooks/pre-commit: database dumps and credential rows
-  # must never be tracked (see resources/db-patches/REMEDIATION-RUNBOOK.md).
-  # ---------------------------------------------------------------------------
+  # must never be tracked.
   no-database-dumps:
     name: No database dumps in git
     runs-on: ubuntu-latest
@@ -230,7 +222,6 @@ jobs:
 
           if [ "$fail" -ne 0 ]; then
             echo "Remove the files, purge them from history and rotate what they exposed."
-            echo "See resources/db-patches/REMEDIATION-RUNBOOK.md."
             exit 1
           fi
           echo "No database dumps or credential rows tracked."

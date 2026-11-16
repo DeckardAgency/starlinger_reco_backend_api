@@ -74,7 +74,6 @@ final class CreateMediaItemAction extends AbstractController implements Processo
         $finfo = new \finfo(FILEINFO_MIME_TYPE);
         $detectedMimeType = $finfo->file($uploadedFile->getPathname());
 
-        // Whitelist of allowed MIME types
         $allowedMimeTypes = [
             'image/jpeg',
             'image/png',
@@ -97,14 +96,12 @@ final class CreateMediaItemAction extends AbstractController implements Processo
             ));
         }
 
-        // Verify file is not empty
         if ($uploadedFile->getSize() === 0) {
             throw new BadRequestHttpException('File is empty');
         }
 
         $filesystem = new Filesystem();
 
-        // Ensure upload directory exists
         if (!$filesystem->exists($this->uploadDirectory)) {
             $filesystem->mkdir($this->uploadDirectory);
         }
@@ -123,7 +120,6 @@ final class CreateMediaItemAction extends AbstractController implements Processo
         // so the URL must not be guessable/enumerable from an upload timestamp.
         $newFilename = sprintf('%s-%s.%s', $safeFilename, bin2hex(random_bytes(16)), $extension);
 
-        // Move file to permanent location
         try {
             $uploadedFile->move(
                 $this->uploadDirectory,

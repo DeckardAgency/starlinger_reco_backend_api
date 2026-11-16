@@ -120,9 +120,9 @@ class UserInvitationController extends AbstractController
             $this->entityManager->flush();
         } catch (UniqueConstraintViolationException $e) {
             // Concurrent double-submit of the same token: the unique constraint on
-            // user.email serializes the two requests — the loser lands here. Return
-            // a clean 409 instead of an unhandled 500. (The winner already created
-            // the account and marked the invitation completed.)
+            // user.email serializes the two requests and the loser lands here. Return
+            // a 409 rather than an unhandled 500. (The winner has created the account
+            // and marked the invitation completed.)
             return $this->json([
                 'error' => 'An account with this email already exists. Please log in or reset your password.',
             ], Response::HTTP_CONFLICT);

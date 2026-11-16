@@ -9,10 +9,9 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Annotation\Route;
 
 /**
- * Returns the authenticated user's profile. Needed because the access token now lives
- * in an HttpOnly cookie the frontend cannot read — the SPA calls this on login and on
- * app bootstrap to hydrate the current user (identity + roles + client) instead of
- * decoding the JWT client-side.
+ * Returns the authenticated user's profile. The access token lives in an HttpOnly
+ * cookie the frontend cannot read, so the SPA calls this on login and on app
+ * bootstrap to load the current user (identity, roles, client).
  */
 class MeController extends AbstractController
 {

@@ -62,7 +62,6 @@ class OrderCreatedMessageHandler
                 'created_by' => $modifiedBy
             ]);
 
-            // Skip notifications for draft orders
             if ($order->isDraft() || $order->getStatus() === Order::STATUS_DRAFT) {
                 $this->logger->info('Skipping notifications for draft order', [
                     'order_id' => $orderId
@@ -85,13 +84,11 @@ class OrderCreatedMessageHandler
                 }
             }
 
-            // Create description with user information
             $description = sprintf(
                 'Order created and submitted by %s',
                 $this->getModifiedByName($modifiedBy)
             );
 
-            // Log order creation if it's not a draft
             if ($order->getStatus() === Order::STATUS_NEW) {
                 $log = $this->orderLogService->logOrderSubmission(
                     $order,
@@ -113,19 +110,16 @@ class OrderCreatedMessageHandler
                 }
             }
 
-            // Calculate client-specific prices once and reuse for every
-            // notification path (admin, customer, finance) — the item details
+            // Calculate client-specific prices once and reuse them for every
+            // notification path (admin, customer, finance): the item details
             // and total are identical for all recipients of this message.
             $items = $this->priceCalculator->getOrderItemsDetails($order);
             $totalAmount = $this->priceCalculator->calculateOrderTotal($order);
 
-            // Send email to admin with user info
             $this->sendAdminNotification($order, $modifiedBy, $items, $totalAmount);
 
-            // Send email to the customer if there's a valid user with email
             $this->sendCustomerNotification($order, $items, $totalAmount);
 
-            // Send email to Finance users belonging to the same client
             $this->sendFinanceNotifications($order, $items, $totalAmount);
 
         } catch (\Exception $e) {
@@ -143,10 +137,8 @@ class OrderCreatedMessageHandler
     private function sendAdminNotification(Order $order, ?array $modifiedBy, array $items, float $totalAmount): void
     {
         try {
-            // Get order history if any exists
             $orderHistory = $this->orderLogService->getOrderHistory($order);
 
-            // Create template parameters
             $templateParams = [
                 'order' => $order,
                 'items' => $items,
@@ -157,10 +149,8 @@ class OrderCreatedMessageHandler
                 'createdByName' => $this->getModifiedByName($modifiedBy),
             ];
 
-            // Render template
             $htmlContent = $this->twig->render('emails/admin/order_submitted.html.twig', $templateParams);
 
-            // Create email for admin
             $email = (new Email())
                 ->from(new Address($this->senderEmail, 'Order System'))
                 ->to(new Address($this->adminEmail, 'Admin'))
@@ -174,7 +164,6 @@ class OrderCreatedMessageHandler
                 'created_by' => $this->getModifiedByName($modifiedBy)
             ]);
 
-            // Send the email
             $this->mailer->send($email);
 
             $this->logger->info('Admin email notification sent successfully');
@@ -205,7 +194,6 @@ class OrderCreatedMessageHandler
             $customerEmail = $user->getEmail();
             $customerName = $user->getFullName();
 
-            // Prepare template parameters
             $templateParams = [
                 'order' => $order,
                 'user' => $user,
@@ -217,10 +205,8 @@ class OrderCreatedMessageHandler
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? '+43 1 234 5678',
             ];
 
-            // Render template
             $htmlContent = $this->twig->render('emails/customer/order_confirmation.html.twig', $templateParams);
 
-            // Create email for customer
             $email = (new Email())
                 ->from(new Address($this->senderEmail, 'Starlinger Orders'))
                 ->to(new Address($customerEmail, $customerName))
@@ -233,12 +219,10 @@ class OrderCreatedMessageHandler
                 'subject' => 'Your Starlinger Order #' . $order->getOrderNumber() . ' Confirmation'
             ]);
 
-            // Send the email
             $this->mailer->send($email);
 
             $this->logger->info('Customer email notification sent successfully');
 
-            // Log email sent in order history
             $this->orderLogService->logStatusChange(
                 $order,
                 $order->getStatus(),
@@ -328,7 +312,7 @@ class OrderCreatedMessageHandler
                 'error' => $e->getMessage(),
                 'order_id' => $order->getId(),
             ]);
-            // Don't re-throw — email failures shouldn't break the order process
+            // Don't re-throw: email failures shouldn't break the order process
         }
     }
 
@@ -337,10 +321,8 @@ class OrderCreatedMessageHandler
      */
     private function getBaseUrl(): string
     {
-        // Use the configured customer-app URL. Do NOT derive from $_SERVER['HTTP_HOST']:
-        // this runs in the async worker (no HTTP_HOST -> the old code fell back to
-        // example.com), and reading HTTP_HOST would be host-header-poisonable if run
-        // synchronously.
+        // Use the configured customer-app URL, not $_SERVER['HTTP_HOST']: that is
+        // unset in the async worker and host-header-poisonable when run synchronously.
         return rtrim($this->clientAppUrl, '/');
     }
 

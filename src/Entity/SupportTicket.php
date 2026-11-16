@@ -44,9 +44,8 @@ use Symfony\Component\Validator\Constraints as Assert;
     ],
     normalizationContext: ['groups' => ['support_ticket:read', 'media_item:read', 'user:read']],
     denormalizationContext: ['groups' => ['support_ticket:write']],
-    // Newest-first by default. The PK is a random GUID, so without this the
-    // fallback "ORDER BY id ASC" returned tickets in a chronologically-meaningless
-    // order — older tickets appeared missing / shifted between refreshes.
+    // Newest first by default. The PK is a random GUID, so the fallback
+    // "ORDER BY id ASC" would return tickets in no meaningful order.
     order: ['createdAt' => 'DESC', 'id' => 'DESC'],
     paginationEnabled: true,
     paginationItemsPerPage: 100

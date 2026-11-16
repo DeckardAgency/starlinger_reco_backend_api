@@ -27,14 +27,12 @@ class InvitationCompleteController extends AbstractController
 
     public function __invoke(string $token, Request $request): JsonResponse
     {
-        // Deserialize the request body into CompleteInvitationInput
         $data = $this->serializer->deserialize(
             $request->getContent(),
             CompleteInvitationInput::class,
             'json'
         );
 
-        // Validate the input
         $errors = $this->validator->validate($data);
 
         if (count($errors) > 0) {

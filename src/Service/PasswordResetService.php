@@ -44,7 +44,6 @@ class PasswordResetService
      */
     public function requestPasswordReset(User $user, User $admin, ?string $ipAddress = null): PasswordResetToken
     {
-        // Check rate limiting
         $recentCount = $this->tokenRepository->countRecentByUser($user, 1);
         if ($recentCount >= self::MAX_REQUESTS_PER_HOUR) {
             throw new \Exception(sprintf(
@@ -56,7 +55,6 @@ class PasswordResetService
         // Revoke any existing pending tokens for this user
         $this->tokenRepository->revokeAllForUser($user);
 
-        // Create new token
         $token = new PasswordResetToken();
         $token->setUser($user);
         $token->setCreatedBy($admin);
@@ -65,7 +63,6 @@ class PasswordResetService
         $this->entityManager->persist($token);
         $this->entityManager->flush();
 
-        // Send email
         $this->sendPasswordResetEmail($token);
 
         $this->audit->log('password.reset.requested', [
@@ -102,7 +99,6 @@ class PasswordResetService
             return null;
         }
 
-        // Check if user is active
         if (!$user->getIsActive()) {
             $this->audit->log('password.reset.requested', [
                 'identifier' => $identifier,
@@ -112,7 +108,6 @@ class PasswordResetService
             return null;
         }
 
-        // Check rate limiting
         $recentCount = $this->tokenRepository->countRecentByUser($user, 1);
         if ($recentCount >= self::MAX_REQUESTS_PER_HOUR) {
             throw new \Exception(sprintf(
@@ -149,7 +144,6 @@ class PasswordResetService
         $this->entityManager->persist($token);
         $this->entityManager->flush();
 
-        // Send email
         $this->sendPasswordResetEmail($token);
 
         $this->audit->log('password.reset.requested', [
@@ -187,7 +181,7 @@ class PasswordResetService
      */
     public function validatePassword(string $password): void
     {
-        // The shared policy (App\Validator\PasswordPolicy) — same rules as the API
+        // The shared policy (App\Validator\PasswordPolicy): same rules as the API
         // and invitation acceptance.
         $violations = $this->validator->validate($password, [new NotBlank(), new PasswordPolicy()]);
 
@@ -214,17 +208,14 @@ class PasswordResetService
             throw new \Exception('Invalid or expired password reset token.');
         }
 
-        // Validate password requirements
         $this->validatePassword($newPassword);
 
         $user = $token->getUser();
         $admin = $token->getCreatedBy();
 
-        // Hash and set the new password
         $hashedPassword = $this->passwordHasher->hashPassword($user, $newPassword);
         $user->setPassword($hashedPassword);
 
-        // Mark token as used
         $token->markAsUsed();
 
         $this->entityManager->flush();

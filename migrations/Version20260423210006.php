@@ -19,7 +19,7 @@ final class Version20260423210006 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        // Safety: ensure every country has a tax_type before making the column NOT NULL
+        // Every country needs a tax type before the column becomes NOT NULL.
         $this->addSql('UPDATE country SET tax_type_id = (SELECT id FROM tax_type ORDER BY id ASC LIMIT 1) WHERE tax_type_id IS NULL');
 
         $this->addSql('ALTER TABLE country DROP iso31661_alpha3_code, DROP default_tax_percent, CHANGE tax_type_id tax_type_id INT NOT NULL');

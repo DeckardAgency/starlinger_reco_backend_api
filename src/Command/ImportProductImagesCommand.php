@@ -125,13 +125,11 @@ class ImportProductImagesCommand extends Command
             foreach ($matched as $code => $files) {
                 $product = $productMap[$code];
 
-                // Check if product already has images
                 if (!$overwrite && $product->getImageGallery()->count() > 0) {
                     $stats['skipped']++;
                     continue;
                 }
 
-                // If overwrite, clear existing gallery and featured image
                 if ($overwrite && !$dryRun) {
                     foreach ($product->getImageGallery() as $existing) {
                         $oldPath = $this->mediaDirectory . '/' . ltrim($existing->getFilePath(), '/uploads/');
@@ -143,7 +141,6 @@ class ImportProductImagesCommand extends Command
                     $product->setFeaturedImage(null);
                 }
 
-                // Sort files by sequence number
                 usort($files, fn($a, $b) => $a['sequence'] <=> $b['sequence']);
 
                 foreach ($files as $fileInfo) {
@@ -159,11 +156,9 @@ class ImportProductImagesCommand extends Command
                     }
 
                     try {
-                        // Copy file
                         $destPath = $uploadDir . '/' . $fileInfo['filename'];
                         $this->filesystem->copy($fileInfo['fullPath'], $destPath);
 
-                        // Create MediaItem
                         $mediaItem = new MediaItem();
                         $mediaItem->setFilename($fileInfo['filename']);
                         $mediaItem->setMimeType($fileInfo['mimeType']);

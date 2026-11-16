@@ -9,7 +9,7 @@ use Doctrine\ORM\QueryBuilder;
 use Symfony\Component\PropertyInfo\Type;
 
 /**
- * OR search filter for users — matches email OR firstName OR lastName OR username.
+ * OR search filter for users: matches email OR firstName OR lastName OR username.
  * Usage: ?search=query
  */
 final class UserSearchFilter extends AbstractFilter

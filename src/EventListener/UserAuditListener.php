@@ -80,8 +80,8 @@ final class UserAuditListener
     {
         $user = $args->getObject();
         if ($user instanceof User) {
-            // The generated id is gone by postRemove — remember it now, report it
-            // only once the delete really happened.
+            // The generated id is gone by postRemove, so remember it now and report it
+            // only once the delete has happened.
             $this->removed[$user] = ['id' => $user->getId(), 'email' => $user->getEmail()];
         }
     }

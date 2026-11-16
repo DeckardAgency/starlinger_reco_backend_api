@@ -13,12 +13,12 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * The "paid" order status (Nov 2026) and what it does to the client budget:
+ * The "paid" order status and what it does to the client budget:
  *  - submitting an order debits the client's open payments (amountSpent);
- *  - marking it paid (waiting_for_payment → paid, delivered → paid) stamps paidAt
- *    and credits the amount back — once;
- *  - cancelling an UNPAID order credits it back, cancelling a PAID one does not;
- *  - processing may continue after payment (paid → in_process) with paidAt kept;
+ *  - marking it paid (waiting_for_payment to paid, delivered to paid) stamps paidAt
+ *    and credits the amount back, once;
+ *  - cancelling an unpaid order credits it back, cancelling a paid one does not;
+ *  - processing may continue after payment (paid to in_process) with paidAt kept;
  *  - a customer cannot mark their own order paid.
  */
 final class OrderPaidBudgetApiTest extends WebTestCase

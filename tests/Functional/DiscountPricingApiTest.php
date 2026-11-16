@@ -16,7 +16,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * End-to-end pricing contract of discounts/markups (Oct 2026): a Discount is ONE
+ * End-to-end pricing contract of discounts/markups: a Discount is one
  * signed `adjustmentPercent` for a required list of clients. Negative = discount
  * (shown as old price, "-X%", new price), positive = markup (shown as a plain,
  * raised price). Covers what the shop sees on products, what an order snapshots,
@@ -41,7 +41,7 @@ final class DiscountPricingApiTest extends WebTestCase
     private User $plainUser;
     /** Two client-wide discounts: −10 (lower id) and −30. */
     private User $twoDiscountsUser;
-    /** +10 % client-wide markup AND −20 % on P2 AND fixed 55 on P3 (Nov 2026: both apply). */
+    /** +10 % client-wide markup AND -20 % on P2 AND fixed 55 on P3 (both apply). */
     private User $bothUser;
 
     private Product $p1;
@@ -246,11 +246,11 @@ final class DiscountPricingApiTest extends WebTestCase
         self::assertSame(240.0, (float) $r['body']['totalAmount']);
     }
 
-    // --- markup AND discount for the same client (Nov 2026) --------------------
+    // --- markup AND discount for the same client ------------------------------
 
     public function testMarkupAndDiscountApplyTogether(): void
     {
-        // No product link: the markup alone → the regular price is 110.
+        // No product link: the markup alone, so the regular price is 110.
         $p1 = $this->getProduct($this->p1, $this->bothUser);
         self::assertSame(110.0, (float) $p1['price']);
         self::assertFalse($p1['hasDiscount']);
@@ -366,7 +366,7 @@ final class DiscountPricingApiTest extends WebTestCase
             'clients' => ['/api/v1/clients/' . $this->discountClient->getId()],
             'productTypes' => ['ET'],
             'rules' => 'internal note',
-            // Removed notions: must neither be stored nor break the request.
+            // Unknown fields: must neither be stored nor break the request.
             'priority' => 7,
             'dateValidFrom' => '2020-01-01T00:00:00+00:00',
             'dateValidTo' => '2020-12-31T00:00:00+00:00',

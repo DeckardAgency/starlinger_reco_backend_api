@@ -40,14 +40,12 @@ class InvitationCompletedProcessor implements ProcessorInterface
         // No part of the token is logged.
         $this->logger->info('Processing invitation completion');
 
-        // Find invitation by token
         $invitation = $this->userInvitationRepository->findByToken($token);
 
         if (!$invitation) {
             throw new NotFoundHttpException('Invalid invitation token');
         }
 
-        // Check if invitation can be completed
         if ($invitation->isExpired()) {
             throw new BadRequestHttpException('This invitation has expired');
         }
@@ -80,37 +78,29 @@ class InvitationCompletedProcessor implements ProcessorInterface
             'email' => $invitation->getEmail(),
             'invitation_id' => $invitation->getId()        ]);
 
-        // Create new user
         $user = new User();
         $user->setEmail($invitation->getEmail());
         $user->setFirstName($invitation->getFirstName());
         $user->setLastName($invitation->getLastName());
 
-        // Hash and set password
         $hashedPassword = $this->passwordHasher->hashPassword($user, $data->password);
         $user->setPassword($hashedPassword);
 
-        // Set client if provided in invitation
         if ($invitation->getClient()) {
             $user->setClient($invitation->getClient());
         }
 
-        // Set roles from invitation
         $roles = $invitation->getRoles();
         if (!empty($roles)) {
             $user->setRoles($roles);
         }
 
-        // Set user as active
         $user->setIsActive(true);
 
-        // Persist user
         $this->entityManager->persist($user);
 
-        // Mark invitation as completed
         $invitation->markAsCompleted();
 
-        // Flush all changes
         $this->entityManager->flush();
 
         $this->logger->info('User created successfully from invitation', [

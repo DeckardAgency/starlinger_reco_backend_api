@@ -8,12 +8,12 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Multi-client checkout (Oct 2026): `POST /orders/checkout` turns a client
- * agent's mixed cart into one order per managed client, all in one transaction.
- * Every order of such a call carries the same server-generated
- * order.checkout_reference ("CHK-YYYYMMDD-XXXXXX"), indexed so the orders of
- * one checkout can be listed together (`GET /orders?checkoutReference=…`).
- * Nullable: orders placed any other way keep NULL.
+ * Multi-client checkout: `POST /orders/checkout` turns a client agent's mixed
+ * cart into one order per managed client, all in one transaction. Every order
+ * of such a call carries the same server-generated order.checkout_reference
+ * ("CHK-YYYYMMDD-XXXXXX"), indexed so the orders of one checkout can be listed
+ * together (`GET /orders?checkoutReference=...`). Orders placed any other way
+ * keep NULL.
  */
 final class Version20261018120000 extends AbstractMigration
 {

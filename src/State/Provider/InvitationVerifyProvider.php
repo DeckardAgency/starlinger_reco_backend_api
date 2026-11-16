@@ -28,7 +28,6 @@ class InvitationVerifyProvider implements ProviderInterface
         // No part of the token is logged.
         $this->logger->info('Verifying invitation token');
 
-        // Find invitation by token
         $invitation = $this->userInvitationRepository->findByToken($token);
 
         if (!$invitation) {
@@ -42,7 +41,6 @@ class InvitationVerifyProvider implements ProviderInterface
             'is_expired' => $invitation->isExpired()
         ]);
 
-        // Return invitation data
         return new InvitationVerifyOutput(
             $invitation->getEmail(),
             $invitation->getFirstName(),

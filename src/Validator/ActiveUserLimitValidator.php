@@ -43,7 +43,6 @@ class ActiveUserLimitValidator extends ConstraintValidator
             return;
         }
 
-        // Get the UnitOfWork to check if this is an update or create
         $uow = $this->entityManager->getUnitOfWork();
         $originalData = $uow->getOriginalEntityData($value);
 
@@ -66,7 +65,6 @@ class ActiveUserLimitValidator extends ConstraintValidator
             ->getQuery()
             ->getSingleScalarResult();
 
-        // Check if adding this user would exceed the limit
         if ($currentActiveCount >= $maxActiveUsers) {
             $this->context->buildViolation($constraint->message)
                 ->setParameter('{{ company }}', $client->getName())

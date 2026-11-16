@@ -43,19 +43,16 @@ class PasswordResetController extends AbstractController
     #[IsGranted('ROLE_ADMIN')]
     public function requestPasswordReset(string $id, Request $request): JsonResponse
     {
-        // Get the admin user
         $admin = $this->security->getUser();
         if (!$admin instanceof User) {
             return $this->json(['error' => 'Unauthorized'], Response::HTTP_UNAUTHORIZED);
         }
 
-        // Find the target user
         $user = $this->userRepository->find($id);
         if (!$user) {
             return $this->json(['error' => 'User not found'], Response::HTTP_NOT_FOUND);
         }
 
-        // Check if user is active
         if (!$user->getIsActive()) {
             return $this->json(['error' => 'Cannot reset password for inactive user'], Response::HTTP_BAD_REQUEST);
         }
@@ -150,19 +147,16 @@ class PasswordResetController extends AbstractController
     #[IsGranted('ROLE_ADMIN')]
     public function getPasswordResetHistory(string $id): JsonResponse
     {
-        // Get the admin user
         $admin = $this->security->getUser();
         if (!$admin instanceof User) {
             return $this->json(['error' => 'Unauthorized'], Response::HTTP_UNAUTHORIZED);
         }
 
-        // Find the target user
         $user = $this->userRepository->find($id);
         if (!$user) {
             return $this->json(['error' => 'User not found', 'id' => $id], Response::HTTP_NOT_FOUND);
         }
 
-        // Get password reset history
         $conn = $this->entityManager->getConnection();
         $sql = 'SELECT
                     prt.id,
@@ -221,7 +215,6 @@ class PasswordResetController extends AbstractController
     {
         $data = json_decode($request->getContent(), true);
 
-        // Validate input
         if (!isset($data['token']) || !isset($data['newPassword'])) {
             return $this->json([
                 'error' => 'Token and newPassword are required',
@@ -258,8 +251,8 @@ class PasswordResetController extends AbstractController
                 'message' => 'Password has been reset successfully',
             ], Response::HTTP_OK);
         } catch (\InvalidArgumentException $e) {
-            // Password-rule failure: tell the user WHICH rule failed. Masking
-            // this as a token problem sent users in circles requesting new links.
+            // Password-rule failure: tell the user which rule failed, so it is not
+            // mistaken for a token problem.
             return $this->json([
                 'error' => $e->getMessage(),
             ], Response::HTTP_BAD_REQUEST);

@@ -34,7 +34,6 @@ class OrderDraftProvider implements ProviderInterface
             throw new AccessDeniedHttpException('You must be logged in to access draft orders');
         }
 
-        // Return draft orders for the current user
         return $this->orderRepository->findDraftsByUser($user);
     }
 }

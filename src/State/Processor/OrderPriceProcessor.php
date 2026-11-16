@@ -52,12 +52,10 @@ final class OrderPriceProcessor implements ProcessorInterface
 
     public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = []): mixed
     {
-        // Only process Order entities
         if (!$data instanceof Order) {
             return $this->persistProcessor->process($data, $operation, $uriVariables, $context);
         }
 
-        // Get the authenticated user who is making this request
         $authenticatedUser = $this->security->getUser();
         $modifiedBy = null;
 
@@ -71,7 +69,6 @@ final class OrderPriceProcessor implements ProcessorInterface
             ];
         }
 
-        // Check if this is a draft submission operation
         $isDraftSubmission = str_contains($operation->getUriTemplate() ?? '', '/submit');
 
         // Capture the original status before processing
@@ -171,7 +168,6 @@ final class OrderPriceProcessor implements ProcessorInterface
         // Ensure all order items have the correct client-specific prices
         $this->updateOrderItemPrices($data);
 
-        // Recalculate order total
         $data->calculateTotalAmount();
 
         $this->logger->info('Order prices calculated', [
@@ -179,9 +175,9 @@ final class OrderPriceProcessor implements ProcessorInterface
             'total_amount' => $data->getTotalAmount()
         ]);
 
-        // Tracking carrier/URL follow the tracking number automatically — on every
-        // save, not just the dispatch transition — so tracking still works when the
-        // number is entered after the order was already marked shipped.
+        // Tracking carrier and URL follow the tracking number on every save, not
+        // just on the dispatch transition, so tracking still works when the number
+        // is entered after the order is marked shipped.
         if (!empty($data->getTrackingNumber())) {
             if (empty($data->getTrackingCarrier()) && $data->getDeliveryType()?->getCarrierCode()) {
                 $data->setTrackingCarrier($data->getDeliveryType()->getCarrierCode());
@@ -221,11 +217,10 @@ final class OrderPriceProcessor implements ProcessorInterface
         // Purchase limit enforcement + client spending ledger (amountSpent).
         $this->enforcePurchaseLimitAndTrackSpending($data, $originalOrder, $isNewOrder, $isDraftSubmission);
 
-        // Process with the standard persist processor
         $result = $this->persistProcessor->process($data, $operation, $uriVariables, $context);
 
-        // Handle message dispatching after persistence — unless a batch caller
-        // (checkout) asked to defer it until its surrounding transaction commits.
+        // Dispatch messages after persistence, unless a batch caller (checkout)
+        // asked to defer it until its surrounding transaction commits.
         if (empty($context[self::CONTEXT_DEFER_MESSAGES])) {
             $this->handleMessageDispatching($data, $operation, $isNewOrder, $originalOrder, $isDraftSubmission, $modifiedBy);
         } else {
@@ -250,7 +245,6 @@ final class OrderPriceProcessor implements ProcessorInterface
         ?array $modifiedBy
     ): void
     {
-        // Skip all message dispatching for draft orders
         if ($order->isDraft()) {
             $this->logger->info('Skipping message dispatch for draft order', [
                 'order_id' => $order->getId(),
@@ -304,9 +298,9 @@ final class OrderPriceProcessor implements ProcessorInterface
             }
         }
 
-        // NOTE: For existing orders, status change messages are now handled by OrderWorkflowSubscriber
-        // The workflow.order.completed event triggers OrderStatusChangedMessage dispatch
-        // No additional dispatching needed here to avoid duplicate emails
+        // For existing orders, status-change messages are dispatched by
+        // OrderWorkflowSubscriber (workflow.order.completed), so nothing is
+        // dispatched here.
     }
 
     /**
@@ -381,7 +375,6 @@ final class OrderPriceProcessor implements ProcessorInterface
             $isCustomPrice = false;
 
             if ($itemClient) {
-                // Use PriceCalculator service to get client price
                 $clientProductPrice = $this->priceCalculator->getClientProductPrice($itemClient, $product);
 
                 if ($clientProductPrice && $clientProductPrice->isValid()) {
@@ -405,12 +398,12 @@ final class OrderPriceProcessor implements ProcessorInterface
             );
             $unitPrice = $adjusted->finalPrice;
 
-            // Snapshot. A markup IS the client's price, so the marked-up price is the
+            // Snapshot. A markup is the client's price, so the marked-up price is the
             // "original": a markup alone records no discount and the order's
             // subtotalBeforeDiscount/totalDiscount stay clean; a discount on top shows
-            // up against the marked-up price — exactly what the shop displayed.
+            // up against the marked-up price, exactly what the shop displays.
             // Otherwise the catalog price is the reference, so a client-specific price
-            // and/or a discount both show up as the line's discount (as before).
+            // and/or a discount both show up as the line's discount.
             $originalPrice = $adjusted->isMarkup ? $adjusted->originalPriceForDisplay : $product->getPrice();
             $item->setOriginalUnitPrice($originalPrice);
             $item->setUnitPrice($unitPrice);
@@ -422,8 +415,7 @@ final class OrderPriceProcessor implements ProcessorInterface
                 $item->setDiscountPercent(0);
             }
 
-            // Recalculate subtotal (without tax yet - tax applied below)
-            $item->setQuantity($item->getQuantity()); // This triggers subtotal recalculation
+            $item->setQuantity($item->getQuantity()); // setQuantity() recalculates the subtotal (tax is applied below)
         }
 
         // Determine fallback tax rate from shipping address country.
@@ -533,12 +525,12 @@ final class OrderPriceProcessor implements ProcessorInterface
     }
 
     /**
-     * What a non-admin may change on an EXISTING order — exactly what the webshop does:
+     * What a non-admin may change on an existing order, which is exactly what the webshop does:
      *
-     *  - a draft: edit it (items, addresses, references …) and submit it, i.e. the
+     *  - a draft: edit it (items, addresses, references ...) and submit it, i.e. the
      *    status may stay `draft` or become `new`; nothing else;
      *  - any order past draft: only (un)archive it (`isArchived`). Status, items,
-     *    prices, addresses and every other field are frozen — status changes, payment
+     *    prices, addresses and every other field are frozen: status changes, payment
      *    registration, shipping and cancellation are Starlinger's (admin) actions.
      *
      * The owning user can never be reassigned.
@@ -634,9 +626,9 @@ final class OrderPriceProcessor implements ProcessorInterface
     }
 
     /**
-     * Agent companies never buy for themselves (product decision, Nov 2026): every
-     * line of an order placed by a user of an agent company must be on behalf of a
-     * managed customer. (Who may be delegated to is checked by ClientAgentAuthorization.)
+     * Agent companies never buy for themselves: every line of an order placed by a
+     * user of an agent company must be on behalf of a managed customer. (Who may be
+     * delegated to is checked by ClientAgentAuthorization.)
      */
     private function assertAgentOrdersForCustomers(Order $order, User $user): void
     {
@@ -806,7 +798,6 @@ final class OrderPriceProcessor implements ProcessorInterface
         $oldStatus = $originalOrder['status'] ?? null;
         $newStatus = $order->getStatus();
 
-        // If status hasn't changed, nothing to do
         if ($oldStatus === $newStatus) {
             return;
         }
@@ -822,7 +813,6 @@ final class OrderPriceProcessor implements ProcessorInterface
             // Temporarily reset status to old status so workflow can track the transition
             $order->setStatus($oldStatus);
 
-            // Determine which transition to apply
             $transition = $this->determineOrderTransition($oldStatus, $newStatus);
 
             $this->logger->info('Attempting workflow transition', [
@@ -835,7 +825,6 @@ final class OrderPriceProcessor implements ProcessorInterface
             ]);
 
             if ($transition && $this->orderStateMachine->can($order, $transition)) {
-                // Apply the workflow transition
                 $this->orderStateMachine->apply($order, $transition);
 
                 $this->logger->info('Workflow transition applied successfully', [
@@ -866,8 +855,8 @@ final class OrderPriceProcessor implements ProcessorInterface
                 ]);
 
                 // Workflow transitions notify via OrderWorkflowSubscriber; a force-set
-                // bypasses the workflow, so dispatch the status-change message (and its
-                // emails) here — otherwise admin status jumps notify nobody.
+                // bypasses the workflow, so the status-change message (and its emails) is
+                // dispatched here. Without it, admin status jumps would notify nobody.
                 $message = new OrderStatusChangedMessage(
                     (int) $order->getId(),
                     (string) $oldStatus,
@@ -902,7 +891,6 @@ final class OrderPriceProcessor implements ProcessorInterface
      */
     private function determineOrderTransition(string $oldStatus, string $newStatus): ?string
     {
-        // Map status changes to workflow transitions
         $transitionMap = [
             Order::STATUS_DRAFT => [
                 Order::STATUS_NEW => 'submit',
@@ -1016,7 +1004,6 @@ final class OrderPriceProcessor implements ProcessorInterface
      */
     private function validateAndSetCanceledFields(Order $order, ?User $authenticatedUser): void
     {
-        // Validate cancellation reason is provided
         if (empty($order->getCancellationReason())) {
             throw new BadRequestHttpException('Cancellation reason is required when canceling an order.');
         }

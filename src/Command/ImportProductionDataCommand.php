@@ -28,8 +28,8 @@ class ImportProductionDataCommand extends Command
     private array $currencyMap = [];
     private array $orderStateMap = [];
     private array $cityMap = [];
-    private array $taxTypeMap = []; // legacy tax_type id → percent
-    private array $accountUserMap = []; // account_id → first user_id
+    private array $taxTypeMap = []; // legacy tax_type id to percent
+    private array $accountUserMap = []; // account_id to first user_id
     private array $importedIds = [];
     private array $stats = [];
 
@@ -70,7 +70,6 @@ class ImportProductionDataCommand extends Command
         $conn = $this->entityManager->getConnection();
 
         try {
-            // Build lookup maps
             $this->buildLookupMaps($legacy);
 
             // Truncate all target tables before import (reverse dependency order)
@@ -100,7 +99,7 @@ class ImportProductionDataCommand extends Command
 
             // Import in dependency order
             $importOrder = [
-                // Level 1 — Independent
+                // Level 1: independent
                 'tax_type' => 'importTaxTypes',
                 'import_manual_status' => 'importImportManualStatuses',
                 'import_manual_type' => 'importImportManualTypes',
@@ -139,7 +138,6 @@ class ImportProductionDataCommand extends Command
                 $this->$method($legacy, $conn, $defaultPassword);
             }
 
-            // Summary
             $this->io->section('Import Summary');
             $summaryRows = [];
             foreach ($this->stats as $entity => $count) {
@@ -160,7 +158,7 @@ class ImportProductionDataCommand extends Command
     {
         $this->io->section('Building lookup maps...');
 
-        // Currency map: id → code
+        // Currency map: id to code
         try {
             $currencies = $legacy->fetchAllAssociative('SELECT id, code FROM currency_entity');
             foreach ($currencies as $row) {
@@ -171,7 +169,7 @@ class ImportProductionDataCommand extends Command
             $this->io->warning('Could not build currency map: ' . $e->getMessage());
         }
 
-        // Tax type map: id → percent (for order_item tax_percent)
+        // Tax type map: id to percent (for order_item tax_percent)
         try {
             $taxTypes = $legacy->fetchAllAssociative('SELECT id, percent FROM tax_type_entity');
             foreach ($taxTypes as $row) {
@@ -181,7 +179,7 @@ class ImportProductionDataCommand extends Command
             $this->io->warning('Could not build tax type map: ' . $e->getMessage());
         }
 
-        // Order state map: id → status string
+        // Order state map: id to status string
         try {
             $states = $legacy->fetchAllAssociative('SELECT id, name FROM order_state_entity');
             foreach ($states as $row) {
@@ -192,15 +190,13 @@ class ImportProductionDataCommand extends Command
             $this->io->warning('Could not build order state map: ' . $e->getMessage());
         }
 
-        // City map: only load cities referenced by addresses and warehouses (NOT all 2.8M!)
+        // City map: load only the cities referenced by addresses and warehouses (city_entity has 2.8M rows)
         try {
             $cityIds = [];
-            // Collect city_ids from address_entity
             $addrCities = $legacy->fetchAllAssociative('SELECT DISTINCT city_id FROM address_entity WHERE city_id IS NOT NULL AND city_id > 0');
             foreach ($addrCities as $r) {
                 $cityIds[] = (int) $r['city_id'];
             }
-            // Collect city_ids from warehouse_entity
             $whCities = $legacy->fetchAllAssociative('SELECT DISTINCT city_id FROM warehouse_entity WHERE city_id IS NOT NULL AND city_id > 0');
             foreach ($whCities as $r) {
                 $cityIds[] = (int) $r['city_id'];
@@ -260,7 +256,7 @@ class ImportProductionDataCommand extends Command
             return false;
         }
 
-        // Format is {"3":1,"6":1} — keys are store IDs, values are 1/0
+        // Format is {"3":1,"6":1}: keys are store IDs, values are 1/0
         $decoded = @json_decode($showOnStore, true);
         if (is_array($decoded)) {
             return !empty($decoded[$this->storeFilter]);
@@ -373,7 +369,7 @@ class ImportProductionDataCommand extends Command
         }
     }
 
-    // ─── Level 1: Independent ───────────────────────────────────────────
+    // Level 1: independent
 
     private function importTaxTypes(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -508,11 +504,11 @@ class ImportProductionDataCommand extends Command
     }
 
     /**
-     * discount_catalog_entity → discount. Legacy percent is positive = discount;
+     * Imports discount_catalog_entity into discount. Legacy percent is positive = discount;
      * RECO stores a signed adjustment (negative = discount, positive = markup) and
      * has no validity window: a legacy discount outside its window or without a
-     * percent is imported INACTIVE so it cannot start applying (the same rule
-     * migration Version20261018140000 applied to existing data).
+     * percent is imported inactive so it cannot start applying (the same rule
+     * migration Version20261018140000 applies to existing data).
      */
     private function importDiscounts(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -570,7 +566,7 @@ class ImportProductionDataCommand extends Command
         return number_format($value == 0.0 ? 0.0 : -$value, 4, '.', '');
     }
 
-    // ─── Level 2: Depends on Level 1 ───────────────────────────────────
+    // Level 2: depends on level 1
 
     private function importCountries(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -628,7 +624,7 @@ class ImportProductionDataCommand extends Command
     private function importClients(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing Clients');
-        // account_entity has NO show_on_store — import all accounts
+        // account_entity has no show_on_store column, so all accounts are imported
         $source = $legacy->fetchAllAssociative('SELECT * FROM account_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
         $rows = [];
 
@@ -664,9 +660,9 @@ class ImportProductionDataCommand extends Command
     }
 
     /**
-     * Discount → client targeting. Legacy had direct account links and account-group
+     * Discount-to-client targeting. Legacy has direct account links and account-group
      * links; RECO only has direct links, so group links are expanded into one row per
-     * client of the group (as migration Version20261018140000 did for existing data).
+     * client of the group (as migration Version20261018140000 does for existing data).
      * A discount left without any client applies to nobody and is deactivated.
      */
     private function importDiscountClients(Connection $legacy, Connection $conn, string $defaultPassword): void
@@ -712,7 +708,7 @@ class ImportProductionDataCommand extends Command
         }
     }
 
-    // ─── Level 3: Depends on Level 2 ───────────────────────────────────
+    // Level 3: depends on level 2
 
     private function importWarehouses(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -773,7 +769,7 @@ class ImportProductionDataCommand extends Command
         // Step 1: Import existing user_entity records (admin/internal users)
         $userSource = $legacy->fetchAllAssociative('SELECT * FROM user_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
 
-        // Real role assignments live in user_role_entity/role_entity —
+        // Real role assignments live in user_role_entity/role_entity;
         // user_entity.roles only ever holds ROLE_USER or an empty array in production
         $roleRows = $legacy->fetchAllAssociative(
             'SELECT ur.core_user_id, r.role_code
@@ -781,14 +777,14 @@ class ImportProductionDataCommand extends Command
              JOIN role_entity r ON r.id = ur.role_id
              WHERE ur.entity_state_id = 1 OR ur.entity_state_id IS NULL'
         );
-        $userRoleMap = []; // core_user_id → [role_code, ...]
+        $userRoleMap = []; // core_user_id to [role_code, ...]
         foreach ($roleRows as $rr) {
             $userRoleMap[(int) $rr['core_user_id']][] = $rr['role_code'];
         }
 
-        // Build account→user map via account_entity.owner_id (for fallback)
+        // Build the account-to-user map via account_entity.owner_id (for fallback)
         $accountOwners = $legacy->fetchAllAssociative('SELECT id, owner_id FROM account_entity WHERE owner_id IS NOT NULL AND owner_id > 0');
-        $ownerToAccountMap = []; // owner_user_id → account_id
+        $ownerToAccountMap = []; // owner_user_id to account_id
         foreach ($accountOwners as $ao) {
             $ownerId = (int) $ao['owner_id'];
             $accountId = (int) $ao['id'];
@@ -801,7 +797,7 @@ class ImportProductionDataCommand extends Command
             $userId = (int) $row['id'];
             $email = $row['email'] ?? 'user-' . $row['id'] . '@imported.local';
 
-            // Parse roles — FOS User Bundle stores as PHP serialized or JSON
+            // Parse roles: FOS User Bundle stores them PHP-serialized or as JSON
             $roles = ['ROLE_USER'];
             if (!empty($row['roles'])) {
                 $decoded = @json_decode($row['roles'], true);
@@ -901,7 +897,7 @@ class ImportProductionDataCommand extends Command
             $this->importedIds['user'][$userId] = true;
             $contactUsers++;
 
-            // Build account→user map (first user per account wins)
+            // Build the account-to-user map (first user per account wins)
             if ($clientId && !isset($this->accountUserMap[$clientId])) {
                 $this->accountUserMap[$clientId] = $userId;
             }
@@ -1014,7 +1010,7 @@ class ImportProductionDataCommand extends Command
         $this->stats['Address'] = count($rows);
     }
 
-    // ─── Level 4: Depends on Level 3 ───────────────────────────────────
+    // Level 4: depends on level 3
 
     private function importDeliveryTypes(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -1119,7 +1115,7 @@ class ImportProductionDataCommand extends Command
         $this->stats['ProductGroup'] = count($rows);
     }
 
-    // ─── Level 5: Depends on Level 4 ───────────────────────────────────
+    // Level 5: depends on level 4
 
     private function importDeliveryPrices(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -1261,9 +1257,9 @@ class ImportProductionDataCommand extends Command
                     'machine_text' => null,
                     'statistic' => null,
                     'is_active' => $this->toBool($row['active'] ?? 1),
-                    // Legacy uses 9999 as an "unlimited" sentinel (136/137 products) — not a real quantity.
+                    // Legacy uses 9999 as an "unlimited" sentinel (136 of 137 products); it is not a real quantity.
                     'qty' => isset($row['qty']) && (float) $row['qty'] != 9999.0 ? (int) (float) $row['qty'] : null,
-                    // No stock data exists in legacy (schema present, never used) — see field-mapping-audit §3.
+                    // No stock data exists in legacy (schema present, never used).
                     'in_stock' => 1,
                     'qty_step' => isset($row['qty_step']) ? (int) (float) $row['qty_step'] : null,
                     'quote_item_limit' => isset($row['quote_item_limit']) ? (int) (float) $row['quote_item_limit'] : null,
@@ -1293,7 +1289,7 @@ class ImportProductionDataCommand extends Command
         $this->stats['Product'] = $total;
     }
 
-    // ─── Level 6: Depends on Level 5 ───────────────────────────────────
+    // Level 6: depends on level 5
 
     private function importProductProductLinks(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -1315,7 +1311,7 @@ class ImportProductionDataCommand extends Command
             }
 
             // A link needs both ends, may not point at itself, and a (parent, child)
-            // pair exists at most once (uniq_ppl_parent_child) — first legacy row wins.
+            // pair exists at most once (uniq_ppl_parent_child); the first legacy row wins.
             if ($parentId === null || $childId === null || $parentId === $childId) continue;
             $pair = $parentId . ':' . $childId;
             if (isset($seenPairs[$pair])) continue;
@@ -1409,7 +1405,7 @@ class ImportProductionDataCommand extends Command
         $rows = [];
         $skippedNoUser = 0;
 
-        // DHL shipment tracking numbers live in dhl_parcel_entity (order_id → tracking number)
+        // DHL shipment tracking numbers live in dhl_parcel_entity (order_id to tracking number)
         $trackingMap = [];
         try {
             $parcels = $legacy->fetchAllAssociative(
@@ -1427,12 +1423,12 @@ class ImportProductionDataCommand extends Command
         }
 
         foreach ($source as $row) {
-            // Orders have account_id, not user_id — map via accountUserMap
+            // Orders have account_id, not user_id; map via accountUserMap
             $accountId = isset($row['account_id']) ? (int) $row['account_id'] : null;
             $userId = $this->accountUserMap[$accountId] ?? null;
 
             if (!$userId) {
-                // Try created_by as username → look up user
+                // The legacy created_by username is not resolved to a user
                 $skippedNoUser++;
                 continue; // Can't create order without user (FK constraint)
             }
@@ -1442,7 +1438,7 @@ class ImportProductionDataCommand extends Command
                 $status = $this->orderStateMap[(int) $row['order_state_id']] ?? 'pending';
             }
 
-            // Compose "street, city" — the app's canonical order-address format;
+            // Compose "street, city", the app's canonical order-address format;
             // the admin UI matches order addresses against client addresses by street AND city
             $shippingAddr = $row['account_shipping_street'] ?? null;
             $shipCity = !empty($row['account_shipping_city_id'])
@@ -1460,7 +1456,7 @@ class ImportProductionDataCommand extends Command
                 $billingAddr .= ', ' . $billCity;
             }
 
-            // Snapshot address FK — only keep it if that address was actually imported
+            // Snapshot address FK: keep it only if that address was actually imported
             // (legacy may reference inactive addresses that were filtered out)
             $shippingAddressId = !empty($row['account_shipping_address_id']) ? (int) $row['account_shipping_address_id'] : null;
             if ($shippingAddressId && !isset($this->importedIds['address'][$shippingAddressId])) {
@@ -1558,7 +1554,7 @@ class ImportProductionDataCommand extends Command
     {
         $this->io->section('Importing OrderLogs');
 
-        // Order logs might not exist in legacy — check first
+        // Order logs might not exist in legacy, so check first
         try {
             $source = $legacy->fetchAllAssociative('SELECT * FROM order_log_entity');
         } catch (\Exception $e) {

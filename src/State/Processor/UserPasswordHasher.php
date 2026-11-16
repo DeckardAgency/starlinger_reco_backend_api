@@ -38,8 +38,8 @@ final  class UserPasswordHasher implements ProcessorInterface
     public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = []): User
     {
         // The state before this request's body was applied (null on POST). It is a
-        // clone taken by API Platform, so it is safe even for a self-edit — where
-        // $data IS the authenticated user object and has already been mutated.
+        // clone taken by API Platform, so it is safe even for a self-edit, where
+        // $data is the authenticated user object and is already mutated.
         $previous = ($context['previous_data'] ?? null) instanceof User ? $context['previous_data'] : null;
 
         $this->enforceRolePolicy($data);
@@ -150,7 +150,7 @@ final  class UserPasswordHasher implements ProcessorInterface
     /**
      * Prevent cross-tenant moves via the writable `client` field. Admins may set any
      * client. Everyone else:
-     *  - creating a user (client-admin): always the creator's OWN client — a creator
+     *  - creating a user (client-admin): always the creator's own client; a creator
      *    without a client cannot create users at all (fail closed);
      *  - editing a user: the client cannot be changed.
      *

@@ -56,34 +56,24 @@ class LoadTestDataCommand extends Command
         $skipProducts = $input->getOption('skip-products');
 
         try {
-            // 1. Load Tax Types
             $taxTypes = $this->loadTaxTypes($io);
 
-            // 2. Load Countries
             $countries = $this->loadCountries($io, $taxTypes);
 
-            // 3. Load Warehouses
             $warehouses = $this->loadWarehouses($io, $countries);
 
-            // 4. Load Payment Types
             $paymentTypes = $this->loadPaymentTypes($io);
 
-            // 5. Load Delivery Types
             $deliveryTypes = $this->loadDeliveryTypes($io, $warehouses);
 
-            // 6. Load Delivery Prices
             $this->loadDeliveryPrices($io, $deliveryTypes);
 
-            // 7. Load Product Groups
             $productGroups = $this->loadProductGroups($io);
 
-            // 8. Load Test Client
             $client = $this->loadTestClient($io, $countries);
 
-            // 9. Load Test User
             $user = $this->loadTestUser($io, $client);
 
-            // 10. Load Products (if not skipped)
             if (!$skipProducts) {
                 $this->loadProducts($io);
             } else {
@@ -92,7 +82,6 @@ class LoadTestDataCommand extends Command
 
             $this->entityManager->flush();
 
-            // Summary
             $io->section('Test Data Loaded Successfully!');
             $io->table(
                 ['Entity', 'Count'],
@@ -464,7 +453,6 @@ class LoadTestDataCommand extends Command
     {
         $io->section('Loading Test Users');
 
-        // Define users for each role
         $usersData = [
             [
                 'email' => 'super@starlinger.com',
@@ -549,7 +537,6 @@ class LoadTestDataCommand extends Command
     {
         $io->section('Loading Test Products');
 
-        // Check if products already exist
         $existingCount = $this->entityManager->getRepository(Product::class)->count([]);
         if ($existingCount > 0) {
             $io->note(sprintf('Products already exist (%d found), skipping', $existingCount));

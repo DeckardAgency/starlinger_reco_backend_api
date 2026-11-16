@@ -8,8 +8,8 @@ use Doctrine\Bundle\DoctrineBundle\Attribute\AsEntityListener;
 use Doctrine\ORM\Events;
 
 /**
- * Fills the transient `deepLink` of orders and products — the absolute webshop
- * URL of the item — from CLIENT_APP_URL whenever an entity is loaded or newly
+ * Fills the transient `deepLink` of orders and products (the absolute webshop
+ * URL of the item) from CLIENT_APP_URL whenever an entity is loaded or newly
  * persisted. Done here rather than in a serializer normalizer so the field is
  * a declared, documented property (visible in the OpenAPI schema).
  */

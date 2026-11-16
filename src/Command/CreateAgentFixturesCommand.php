@@ -17,7 +17,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 /**
  * Seeds a client-agent demo: one agent company that manages a few client
  * companies, with agent users (ROLE_USER_CLIENT_AGENT) able to order on behalf
- * of those managed clients. Idempotent — safe to re-run.
+ * of those managed clients. Idempotent, so it is safe to re-run.
  */
 #[AsCommand(
     name: 'app:create-agent-fixtures',
@@ -126,8 +126,8 @@ class CreateAgentFixturesCommand extends Command
             } else {
                 $io->writeln(sprintf('  Updated agent user: %s', $data['email']));
             }
-            // InqTool parity: agents hold ONLY the agent role (no ROLE_CLIENT);
-            // they shop exclusively via the on-behalf-of flow.
+            // Agents hold only the agent role (no ROLE_CLIENT); they shop exclusively
+            // through the on-behalf-of flow.
             $user->setRoles(['ROLE_USER', 'ROLE_USER_CLIENT_AGENT']);
             $user->setIsActive(true);
             $user->setClient($agent);

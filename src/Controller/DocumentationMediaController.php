@@ -80,14 +80,12 @@ class DocumentationMediaController extends AbstractController
             ));
         }
 
-        // Verify file is not empty
         if ($uploadedFile->getSize() === 0) {
             throw new BadRequestHttpException('File is empty');
         }
 
         $filesystem = new Filesystem();
 
-        // Create documentation-specific upload directory
         $docUploadDir = $this->uploadDirectory . '/documentation';
         if (!$filesystem->exists($docUploadDir)) {
             $filesystem->mkdir($docUploadDir);
@@ -106,7 +104,6 @@ class DocumentationMediaController extends AbstractController
         // predictable): these files are served from the public docroot.
         $newFilename = sprintf('%s-%s.%s', $safeFilename, bin2hex(random_bytes(16)), $extension);
 
-        // Move file to permanent location
         try {
             $uploadedFile->move($docUploadDir, $newFilename);
         } catch (\Exception $e) {
@@ -169,7 +166,6 @@ class DocumentationMediaController extends AbstractController
             throw new NotFoundHttpException('Media item not found in this documentation');
         }
 
-        // Delete the file from filesystem
         $filesystem = new Filesystem();
         $filePath = $this->uploadDirectory . str_replace('/uploads', '', $mediaItem->getFilePath());
         if ($filesystem->exists($filePath)) {

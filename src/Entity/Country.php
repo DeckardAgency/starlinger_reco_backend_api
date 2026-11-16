@@ -25,9 +25,9 @@ use Symfony\Component\Validator\Constraints as Assert;
     operations: [
         new GetCollection(
             normalizationContext: ['groups' => ['country:read']],
-            // Effectively-static master data: let the browser cache it for 1h.
-            // max_age only (private cache) — never shared_max_age, since responses
-            // are credentialed and must not be cached by a shared proxy/CDN.
+            // Effectively static master data: let the browser cache it for 1h.
+            // max_age only (private cache), never shared_max_age: responses are
+            // credentialed and must not be cached by a shared proxy or CDN.
             cacheHeaders: ['max_age' => 3600],
             // Master data (~266 rows): always return the whole list so country
             // pickers never silently lose rows to the 30/100 paging caps.

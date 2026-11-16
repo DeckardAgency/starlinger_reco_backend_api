@@ -9,8 +9,8 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 /**
  * Which tenant's figures the current user may see on the dashboard endpoints.
  *
- * Admins see all clients (null). Everyone else — customers, client admins, client
- * agents, finance — is scoped to their OWN client. A non-admin without a client is
+ * Admins see all clients (null). Everyone else (customers, client admins, client
+ * agents, finance) is scoped to their own client. A non-admin without a client is
  * refused: returning "no client filter" for them would expose every tenant's figures.
  */
 final class DashboardScope

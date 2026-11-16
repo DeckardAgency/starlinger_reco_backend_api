@@ -30,9 +30,8 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
      * Login identifier resolution: email first, then username as a fallback.
      *
      * Email-first means an account's email can never be shadowed by another
-     * user's username. The JWT identity claim and getUserIdentifier() remain
-     * the EMAIL regardless of which identifier was typed at login, so token
-     * refresh and user_id_claim behavior are unchanged.
+     * user's username. The JWT identity claim and getUserIdentifier() are always
+     * the email, whichever identifier was typed at login.
      */
     public function loadUserByIdentifier(string $identifier): ?UserInterface
     {
