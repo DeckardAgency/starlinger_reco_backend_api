@@ -2,6 +2,7 @@
 
 namespace App\Command;
 
+use App\Command\Support\FixturePassword;
 use App\Entity\Client;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
@@ -42,14 +43,20 @@ class CreateAgentFixturesCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for seeded users', 'recouser123!')
+            ->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for seeded users (required in prod; dev default otherwise)')
             ->addOption('clear', null, InputOption::VALUE_NONE, 'Remove previously seeded agent fixtures, then re-create');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $password = $input->getOption('password');
+        try {
+            $password = FixturePassword::forFixtures($input->getOption('password'));
+        } catch (\RuntimeException $e) {
+            $io->error($e->getMessage());
+
+            return Command::FAILURE;
+        }
 
         if ($input->getOption('clear')) {
             $this->clear($io);

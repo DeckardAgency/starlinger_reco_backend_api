@@ -2,6 +2,7 @@
 
 namespace App\Command;
 
+use App\Command\Support\FixturePassword;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -27,13 +28,19 @@ class CreateTestUsersCommand extends Command
 
     protected function configure(): void
     {
-        $this->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for test users', 'recouser123!');
+        $this->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for test users (required in prod; dev default otherwise)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $password = $input->getOption('password');
+        try {
+            $password = FixturePassword::forFixtures($input->getOption('password'));
+        } catch (\RuntimeException $e) {
+            $io->error($e->getMessage());
+
+            return Command::FAILURE;
+        }
 
         $testUsers = [
             ['email' => 'super@starlinger.com', 'firstName' => 'Super', 'lastName' => 'Admin', 'roles' => ['ROLE_ADMIN']],
@@ -69,7 +76,7 @@ class CreateTestUsersCommand extends Command
 
         $this->em->flush();
 
-        $io->success(sprintf('Test users ready. Password: %s', $password));
+        $io->success(FixturePassword::isProduction() ? 'Test users ready.' : sprintf('Test users ready. Password: %s', $password));
         return Command::SUCCESS;
     }
 }

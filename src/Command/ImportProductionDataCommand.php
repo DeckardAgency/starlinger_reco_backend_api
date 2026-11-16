@@ -2,6 +2,7 @@
 
 namespace App\Command;
 
+use App\Command\Support\FixturePassword;
 use App\Enum\ProductLinkRelationType;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -47,7 +48,7 @@ class ImportProductionDataCommand extends Command
             ->addOption('entity', null, InputOption::VALUE_OPTIONAL, 'Import only a specific entity (e.g. tax_type, product)')
             ->addOption('batch-size', null, InputOption::VALUE_OPTIONAL, 'Batch size for large tables', 100)
             ->addOption('store-id', null, InputOption::VALUE_OPTIONAL, 'Filter by store ID (from show_on_store)', null)
-            ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Default password for imported users', 'recouser123!');
+            ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (prod default: random, users reset it; dev default otherwise)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -56,7 +57,7 @@ class ImportProductionDataCommand extends Command
         $this->dryRun = $input->getOption('dry-run');
         $this->batchSize = (int) $input->getOption('batch-size');
         $this->storeFilter = $input->getOption('store-id');
-        $defaultPassword = $input->getOption('default-password');
+        $defaultPassword = FixturePassword::forImport($input->getOption('default-password'));
 
         $this->io->title('Import Production Data' . ($this->dryRun ? ' [DRY RUN]' : ''));
 

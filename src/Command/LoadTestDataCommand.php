@@ -2,6 +2,7 @@
 
 namespace App\Command;
 
+use App\Command\Support\FixturePassword;
 use App\Entity\Client;
 use App\Entity\Country;
 use App\Entity\DeliveryPrice;
@@ -45,6 +46,12 @@ class LoadTestDataCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
         $io->title('Loading RECO Test Data');
+
+        if (FixturePassword::isProduction()) {
+            $io->error('app:load-test-data seeds development data with a well-known password and does not run with APP_ENV=prod.');
+
+            return Command::FAILURE;
+        }
 
         $skipProducts = $input->getOption('skip-products');
 
@@ -493,7 +500,7 @@ class LoadTestDataCommand extends Command
             ],
         ];
 
-        $password = 'recouser123!';
+        $password = FixturePassword::DEV_DEFAULT;
         $createdUsers = [];
         $primaryUser = null;
 
