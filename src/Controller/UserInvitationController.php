@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Entity\User;
 use App\Repository\UserInvitationRepository;
 use App\Repository\UserRepository;
+use App\Validator\PasswordPolicy;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -73,28 +74,10 @@ class UserInvitationController extends AbstractController
             ], Response::HTTP_BAD_REQUEST);
         }
 
-        // Same password policy as the reset-password endpoint
-        // (PasswordResetService::validatePassword): length + complexity.
+        // The shared password policy (App\Validator\PasswordPolicy).
         $violations = $this->validator->validate((string) $data['password'], [
             new Assert\NotBlank(['message' => 'Password cannot be blank']),
-            new Assert\Length([
-                'min' => 8,
-                'minMessage' => 'Password must be at least {{ limit }} characters',
-                'max' => 100,
-                'maxMessage' => 'Password cannot be longer than {{ limit }} characters',
-            ]),
-            new Assert\Regex([
-                'pattern' => '/[A-Z]/',
-                'message' => 'Password must contain at least one uppercase letter.',
-            ]),
-            new Assert\Regex([
-                'pattern' => '/[a-z]/',
-                'message' => 'Password must contain at least one lowercase letter.',
-            ]),
-            new Assert\Regex([
-                'pattern' => '/[0-9]/',
-                'message' => 'Password must contain at least one number.',
-            ]),
+            new PasswordPolicy(),
         ]);
         if (count($violations) > 0) {
             $errors = [];

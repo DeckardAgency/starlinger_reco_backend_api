@@ -4,6 +4,7 @@ namespace App\State\Processor;
 
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
+use ApiPlatform\Validator\Exception\ValidationException;
 use App\Entity\User;
 use App\Message\UserAccountCreatedMessage;
 use Doctrine\ORM\EntityManagerInterface;
@@ -11,6 +12,8 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationList;
 
 /**
  * @implements ProcessorInterface<User, User|void>
@@ -32,11 +35,33 @@ final  class UserPasswordHasher implements ProcessorInterface
      */
     public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = []): User
     {
+        // The state before this request's body was applied (null on POST). It is a
+        // clone taken by API Platform, so it is safe even for a self-edit — where
+        // $data IS the authenticated user object and has already been mutated.
+        $previous = ($context['previous_data'] ?? null) instanceof User ? $context['previous_data'] : null;
+
         $this->enforceRolePolicy($data);
-        $this->enforceClientPolicy($data);
+        $this->enforceClientPolicy($data, $previous);
+        $this->enforceSelfEditPolicy($data, $previous);
 
         if (!$data->getPlainPassword()) {
+            $data->eraseCredentials();
+
             return $this->processor->process($data, $operation, $uriVariables, $context);
+        }
+
+        // Changing your OWN password requires proving you know the current one, so a
+        // hijacked session (or an unattended browser) cannot take the account over.
+        // Admins / client-admins setting ANOTHER user's password do not need it.
+        if ($previous !== null && $this->isSelf($data)) {
+            $currentPassword = $data->getCurrentPassword();
+            if ($currentPassword === null || $currentPassword === '') {
+                throw $this->currentPasswordViolation($data, 'The current password is required to change your password.');
+            }
+            // $data->getPassword() is still the stored hash at this point.
+            if (!$this->passwordHasher->isPasswordValid($data, $currentPassword)) {
+                throw $this->currentPasswordViolation($data, 'The current password is incorrect.');
+            }
         }
 
         $hashedPassword = $this->passwordHasher->hashPassword(
@@ -50,6 +75,18 @@ final  class UserPasswordHasher implements ProcessorInterface
 
         $result = $this->processor->process($data, $operation, $uriVariables, $context);
 
+        // Any password change invalidates the user's refresh tokens, so a previously
+        // stolen one cannot outlive the change (same as PasswordResetService). Keyed
+        // on the previous e-mail too, in case it was changed in the same request.
+        if (!$isNewUser) {
+            $this->entityManager->createQuery(
+                'DELETE FROM App\Entity\RefreshToken r WHERE r.username IN (:usernames)'
+            )->setParameter('usernames', array_values(array_unique(array_filter([
+                $result->getUserIdentifier(),
+                $previous?->getUserIdentifier(),
+            ]))))->execute();
+        }
+
         // Direct creation by an admin (password set, no invitation flow): let the
         // user know their account exists. Invited users get the invitation email.
         if ($isNewUser && $result->getId() !== null) {
@@ -57,6 +94,25 @@ final  class UserPasswordHasher implements ProcessorInterface
         }
 
         return $result;
+    }
+
+    /**
+     * A 422 in the standard violations shape (propertyPath `currentPassword`), like any
+     * other validation error. Deliberately NOT a 401/403: the frontends treat 401 as an
+     * expired session and would try a token refresh.
+     */
+    private function currentPasswordViolation(User $data, string $message): ValidationException
+    {
+        return new ValidationException(new ConstraintViolationList([
+            new ConstraintViolation($message, $message, [], $data, 'currentPassword', null),
+        ]));
+    }
+
+    private function isSelf(User $data): bool
+    {
+        $current = $this->security->getUser();
+
+        return $current instanceof User && $data->getId() !== null && $current->getId() === $data->getId();
     }
 
     /**
@@ -84,20 +140,55 @@ final  class UserPasswordHasher implements ProcessorInterface
     }
 
     /**
-     * Prevent cross-tenant user creation via the writable `client` field: a non-admin
-     * (client-admin) may only create/edit users within their OWN client. Admins may set
-     * any client.
+     * Prevent cross-tenant moves via the writable `client` field. Admins may set any
+     * client. Everyone else:
+     *  - creating a user (client-admin): always the creator's OWN client — a creator
+     *    without a client cannot create users at all (fail closed);
+     *  - editing a user: the client cannot be changed.
+     *
+     * The comparison uses the pre-request state: on a self-edit the authenticated
+     * user object is the very object being written, so its client is already the
+     * submitted one and must not be trusted.
      */
-    private function enforceClientPolicy(User $data): void
+    private function enforceClientPolicy(User $data, ?User $previous): void
     {
         if ($this->security->isGranted('ROLE_ADMIN')) {
             return;
         }
 
+        if ($previous !== null) {
+            if ($data->getClient()?->getId() !== $previous->getClient()?->getId()) {
+                throw new AccessDeniedHttpException('You are not allowed to change the client of a user.');
+            }
+
+            return;
+        }
+
         $current = $this->security->getUser();
         $ownClient = ($current instanceof User) ? $current->getClient() : null;
-        if ($ownClient !== null) {
-            $data->setClient($ownClient);
+        if ($ownClient === null) {
+            throw new AccessDeniedHttpException('You are not associated with a client and cannot create users.');
+        }
+        $data->setClient($ownClient);
+    }
+
+    /**
+     * A non-admin editing their OWN account may not change `isActive` or `email`
+     * (the login identity). Client-admins keep managing both for the OTHER users of
+     * their client; admins are unrestricted.
+     */
+    private function enforceSelfEditPolicy(User $data, ?User $previous): void
+    {
+        if ($previous === null || $this->security->isGranted('ROLE_ADMIN') || !$this->isSelf($data)) {
+            return;
+        }
+
+        if ($data->getIsActive() !== $previous->getIsActive()) {
+            throw new AccessDeniedHttpException('You are not allowed to change the active state of your own account.');
+        }
+
+        if ($data->getEmail() !== $previous->getEmail()) {
+            throw new AccessDeniedHttpException('You are not allowed to change the e-mail address of your own account.');
         }
     }
 }

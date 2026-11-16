@@ -6,6 +6,7 @@ use App\Entity\User;
 use App\Repository\PasswordResetTokenRepository;
 use App\Repository\UserRepository;
 use App\Service\PasswordResetService;
+use App\Validator\PasswordPolicy;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -228,15 +229,10 @@ class PasswordResetController extends AbstractController
         $token = $data['token'];
         $newPassword = $data['newPassword'];
 
-        // Validate password strength
+        // Validate against the shared password policy (App\Validator\PasswordPolicy)
         $passwordConstraints = [
             new Assert\NotBlank(['message' => 'Password cannot be blank']),
-            new Assert\Length([
-                'min' => 8,
-                'minMessage' => 'Password must be at least {{ limit }} characters',
-                'max' => 100,
-                'maxMessage' => 'Password cannot be longer than {{ limit }} characters',
-            ]),
+            new PasswordPolicy(),
         ];
 
         $violations = $this->validator->validate($newPassword, $passwordConstraints);

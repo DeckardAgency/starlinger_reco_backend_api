@@ -53,8 +53,10 @@ class AuthenticationSubscriber implements EventSubscriberInterface
             $content = json_decode($request->getContent(), true);
             $username = is_array($content) ? ($content['username'] ?? null) : null;
 
-            if ($username) {
-                $user = $this->userRepository->findOneBy(['email' => $username]);
+            if (is_string($username) && $username !== '') {
+                // Resolve exactly like login does (email first, then username), so the
+                // lockout counter also covers logins by username.
+                $user = $this->userRepository->loadUserByIdentifier($username);
                 if ($user instanceof User && !$this->loginAttemptService->checkAccountLock($user)['locked']) {
                     $this->loginAttemptService->recordFailedAttempt($user);
                 }

@@ -18,6 +18,7 @@ use App\Filter\UserSearchFilter;
 use App\Repository\UserRepository;
 use App\State\Processor\UserPasswordHasher;
 use App\Validator\ActiveUserLimit;
+use App\Validator\PasswordPolicy;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
@@ -98,8 +99,16 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
      * @var string|null The plain password - not stored in a database
      */
     #[Assert\NotBlank(groups: ['user:create'])]
+    #[PasswordPolicy]
     #[Groups(['user:create', 'user:update'])]
     private ?string $plainPassword = null;
+
+    /**
+     * @var string|null Write-only, never stored: the caller's current password. Required
+     *                  when a user changes their OWN password (see UserPasswordHasher).
+     */
+    #[Groups(['user:update'])]
+    private ?string $currentPassword = null;
 
     #[ORM\Column(length: 100)]
     #[Assert\NotBlank(groups: ['user:create'])]
@@ -263,6 +272,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     {
         // If you store any temporary, sensitive data on the user, clear it here
         $this->plainPassword = null;
+        $this->currentPassword = null;
     }
 
     public function getPlainPassword(): ?string
@@ -273,6 +283,18 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function setPlainPassword(?string $plainPassword): self
     {
         $this->plainPassword = $plainPassword;
+
+        return $this;
+    }
+
+    public function getCurrentPassword(): ?string
+    {
+        return $this->currentPassword;
+    }
+
+    public function setCurrentPassword(?string $currentPassword): self
+    {
+        $this->currentPassword = $currentPassword;
 
         return $this;
     }

@@ -5,20 +5,20 @@ namespace App\Service;
 use App\Entity\PasswordResetToken;
 use App\Entity\User;
 use App\Repository\PasswordResetTokenRepository;
+use App\Validator\PasswordPolicy;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 class PasswordResetService
 {
     // Rate limiting: max requests per user per hour
     private const MAX_REQUESTS_PER_HOUR = 3;
-
-    // Password requirements
-    private const MIN_PASSWORD_LENGTH = 8;
 
     public function __construct(
         private EntityManagerInterface $entityManager,
@@ -26,6 +26,7 @@ class PasswordResetService
         private MailerInterface $mailer,
         private UserPasswordHasherInterface $passwordHasher,
         private LoggerInterface $logger,
+        private ValidatorInterface $validator,
         private string $clientAppUrl,
         private string $mailFromAddress,
         private string $mailFromName
@@ -181,25 +182,16 @@ class PasswordResetService
      */
     public function validatePassword(string $password): void
     {
-        $errors = [];
+        // The shared policy (App\Validator\PasswordPolicy) — same rules as the API
+        // and invitation acceptance.
+        $violations = $this->validator->validate($password, [new NotBlank(), new PasswordPolicy()]);
 
-        if (strlen($password) < self::MIN_PASSWORD_LENGTH) {
-            $errors[] = sprintf('Password must be at least %d characters long.', self::MIN_PASSWORD_LENGTH);
-        }
+        if (count($violations) > 0) {
+            $errors = [];
+            foreach ($violations as $violation) {
+                $errors[] = (string) $violation->getMessage();
+            }
 
-        if (!preg_match('/[A-Z]/', $password)) {
-            $errors[] = 'Password must contain at least one uppercase letter.';
-        }
-
-        if (!preg_match('/[a-z]/', $password)) {
-            $errors[] = 'Password must contain at least one lowercase letter.';
-        }
-
-        if (!preg_match('/[0-9]/', $password)) {
-            $errors[] = 'Password must contain at least one number.';
-        }
-
-        if (!empty($errors)) {
             throw new \InvalidArgumentException(implode(' ', $errors));
         }
     }

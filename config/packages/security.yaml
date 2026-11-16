@@ -21,6 +21,9 @@ security:
             pattern: ^/api/login_check
             stateless: true
             provider: app_user_provider
+            # Locked / deactivated accounts are rejected on every authenticating
+            # firewall (login, refresh, api) — see App\Security\UserChecker.
+            user_checker: App\Security\UserChecker
             json_login:
                 check_path: /api/login_check
                 username_path: username
@@ -57,11 +60,13 @@ security:
         refresh:
             pattern: ^/api/token/refresh
             stateless: true
+            user_checker: App\Security\UserChecker
             refresh_jwt: ~
 
         api:
             pattern: ^/api
             stateless: true
+            user_checker: App\Security\UserChecker
             entry_point: jwt
             json_login:
                 check_path: /api/login_check
