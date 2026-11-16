@@ -100,17 +100,21 @@ final class AuthFlowsApiTest extends WebTestCase
     /** @return iterable<string, array{string}> */
     public static function brokenLoginBodies(): iterable
     {
-        yield 'no password' => ['{"username":"someone@example.test"}'];
+        yield 'no password' => ['{"username":"{address}"}'];
         yield 'no username' => ['{"password":"Correct-Horse-9"}'];
         yield 'empty object' => ['{}'];
         yield 'malformed json' => ['{"username":'];
         yield 'array for username' => ['{"username":["a"],"password":"Correct-Horse-9"}'];
-        yield 'number for password' => ['{"username":"someone@example.test","password":12345678}'];
+        yield 'number for password' => ['{"username":"{address}","password":12345678}'];
     }
 
     #[DataProvider('brokenLoginBodies')]
     public function testBrokenLoginBodyIsAClientErrorWithoutCookies(string $raw): void
     {
+        // A fixed identifier would fill its per-identifier bucket over repeated runs.
+        $raw = str_replace('{address}', $this->email('someone'), $raw);
+        $this->willFill('limiter.login_username', 'login_' . $this->email('someone'));
+
         $response = $this->call('POST', '/api/login_check', null, [], [], $raw);
 
         self::assertContains($response['status'], [400, 401], $raw);
