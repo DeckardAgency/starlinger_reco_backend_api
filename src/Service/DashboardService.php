@@ -152,8 +152,7 @@ class DashboardService
             $params['clientId'] = $clientId;
         }
 
-        $stmt = $conn->prepare($sql);
-        $result = $stmt->executeQuery($params)->fetchAssociative();
+        $result = $conn->executeQuery($sql, $params)->fetchAssociative();
 
         return [
             'shopOrders' => (int) $result['shop_orders'],
