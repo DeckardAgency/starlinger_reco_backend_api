@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional;
+
+use App\Controller\HealthController;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Result;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Degraded paths of the health probe, driven through a stubbed connection: the
+ * real database cannot be taken down inside the test run.
+ */
+final class HealthDegradedTest extends TestCase
+{
+    public function testUnreachableDatabaseYields503WithoutDetails(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('executeQuery')->willThrowException(new \RuntimeException('SQLSTATE[HY000] [2002] Connection refused at 10.0.0.5'));
+        $connection->expects(self::never())->method('fetchOne');
+
+        $response = (new HealthController($connection))();
+
+        self::assertSame(503, $response->getStatusCode());
+        self::assertSame(
+            ['status' => 'error', 'db' => false, 'failedMessages' => null],
+            json_decode((string) $response->getContent(), true)
+        );
+        self::assertStringNotContainsString('SQLSTATE', (string) $response->getContent());
+        self::assertStringNotContainsString('10.0.0.5', (string) $response->getContent());
+        self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    public function testMissingTransportTableIsUnknownNotUnhealthy(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('executeQuery')->willReturn($this->createStub(Result::class));
+        $connection->method('fetchOne')->willThrowException(new \RuntimeException("Table 'messenger_messages' doesn't exist"));
+
+        $response = (new HealthController($connection))();
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(
+            ['status' => 'ok', 'db' => true, 'failedMessages' => null],
+            json_decode((string) $response->getContent(), true)
+        );
+    }
+
+    public function testFailedMessagesAreCountedOnTheFailedQueueOnly(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('executeQuery')->willReturn($this->createStub(Result::class));
+        $connection->expects(self::once())->method('fetchOne')
+            ->with(self::stringContains('messenger_messages'), ['queue' => 'failed'])
+            ->willReturn('7');
+
+        $response = (new HealthController($connection))();
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(
+            ['status' => 'ok', 'db' => true, 'failedMessages' => 7],
+            json_decode((string) $response->getContent(), true)
+        );
+        self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+}
