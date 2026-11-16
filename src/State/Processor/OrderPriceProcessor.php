@@ -129,7 +129,7 @@ final class OrderPriceProcessor implements ProcessorInterface
                 }
                 // A customer may only create a draft or a freshly-submitted order.
                 // Never trust a client-supplied status on create: an arbitrary
-                // downstream status (delivered/shipped/…) would skip the workflow,
+                // downstream status (delivered, shipped and the like) would skip the workflow,
                 // payment states and notifications while still debiting the limit.
                 $data->setStatus($data->isDraft() ? Order::STATUS_DRAFT : Order::STATUS_NEW);
             } elseif ($data->getUser() === null && $authUser instanceof User) {

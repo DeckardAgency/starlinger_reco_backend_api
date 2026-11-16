@@ -145,7 +145,7 @@ class ImportProductionDataCommand extends Command
             }
             $this->io->table(['Entity', 'Rows Imported'], $summaryRows);
 
-            $this->io->success('Import complete' . ($this->dryRun ? ' (dry run — no data written)' : ''));
+            $this->io->success('Import complete' . ($this->dryRun ? ' (dry run, no data written)' : ''));
             return Command::SUCCESS;
 
         } catch (\Exception $e) {
@@ -667,7 +667,7 @@ class ImportProductionDataCommand extends Command
      */
     private function importDiscountClients(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
-        $this->io->section('Importing Discount → Client links');
+        $this->io->section('Importing discount to client links');
 
         $direct = $legacy->fetchAllAssociative(
             'SELECT discount_catalog_id AS discount_id, account_id AS client_id FROM discount_catalog_account_link_entity'

@@ -373,8 +373,11 @@ final class AgentCheckoutApiTest extends WebTestCase
         self::assertStringContainsString($this->agentClient->getName(), $pdf);
         self::assertStringContainsString($this->agentUser->getEmail(), $pdf);
         self::assertStringContainsString($this->bDelivery->getFullAddress(), $pdf);
-        self::assertStringContainsString('Billing Address:', $pdf, 'Row prints even when empty…');
-        self::assertStringContainsString('—', $pdf, '…showing a dash.');
+        self::assertMatchesRegularExpression(
+            '~Billing Address:</div>\s*<div class="info-value">-</div>~',
+            $pdf,
+            'The billing row prints even when empty and shows a hyphen.'
+        );
 
         $email = $twig->render('emails/admin/order_submitted.html.twig', [
             'order' => $onBehalf,
@@ -389,7 +392,7 @@ final class AgentCheckoutApiTest extends WebTestCase
         self::assertStringContainsString('Ordered by (agent):', $email);
         self::assertStringContainsString($this->agentClient->getName(), $email);
         self::assertStringContainsString('Shipping Address:</strong> ' . $this->bDelivery->getFullAddress(), $email);
-        self::assertStringContainsString('Billing Address:</strong> —', $email);
+        self::assertStringContainsString('Billing Address:</strong> -<', $email);
 
         // An ordinary order names the user's own company and has no agent row.
         $own = $this->inMemoryOrder($this->plainUser, null, $this->dDelivery->getFullAddress(), 'Some Billing 9, Dorf');

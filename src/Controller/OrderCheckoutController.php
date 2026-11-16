@@ -85,7 +85,7 @@ final class OrderCheckoutController
             'checkoutReference' => [
                 'type' => 'string',
                 'example' => 'CHK-20261018-A1B2C3',
-                'description' => 'Shared by every order of this call; filter with GET /orders?checkoutReference=…',
+                'description' => 'Shared by every order of this call; filter with GET /orders?checkoutReference=<reference>',
             ],
             'orders' => [
                 'type' => 'array',

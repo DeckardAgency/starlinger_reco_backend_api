@@ -50,7 +50,7 @@ from the login code; filter on the event name to skip them.
 | `password.reset.requested` / `password.reset.completed` | Password reset flow | Bursts of requests; a completed reset the user did not ask for |
 | `password.changed` | A password was changed | Reported by the user as not theirs |
 | `user.created`, `user.deleted` | Account created / deleted | Actor or time is unexpected |
-| `user.roles_changed` (`new_roles`, …) | Roles changed | Every change that grants `ROLE_ADMIN` or `ROLE_CLIENT_ADMIN` |
+| `user.roles_changed` (`new_roles` and others) | Roles changed | Every change that grants `ROLE_ADMIN` or `ROLE_CLIENT_ADMIN` |
 | `user.active_changed` (`old_is_active`, `new_is_active`) | Account activated / deactivated | A deactivated account is switched back on |
 | `invitation.created`, `invitation.accepted` | User invitations | Invitations nobody recognises |
 | `data.export` (`export`, `path`) | Excel/PDF export of users, clients, orders or products | Many exports in a short time, or by an unexpected account |

@@ -217,12 +217,12 @@
         {% set orderedFor = order.onBehalfOfClient ?: (order.user ? order.user.client : null) %}
         <div class="info-row">
             <div class="info-label">Company:</div>
-            <div class="info-value">{{ orderedFor ? orderedFor.name : '—' }}</div>
+            <div class="info-value">{{ orderedFor ? orderedFor.name : '-' }}</div>
         </div>
         {% if order.onBehalfOfClient and order.user %}
             <div class="info-row">
                 <div class="info-label">Ordered by (agent):</div>
-                <div class="info-value">{{ order.user.client ? order.user.client.name ~ ' — ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</div>
+                <div class="info-value">{{ order.user.client ? order.user.client.name ~ ', ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</div>
             </div>
         {% endif %}
         <div class="info-row">
@@ -241,14 +241,14 @@
 <div class="section">
     <div class="section-title">Addresses</div>
     <div class="info-grid">
-        {# Both rows always print: an empty value shows as a dash rather than silently disappearing. #}
+        {# Both rows always print: an empty value shows as a hyphen rather than silently disappearing. #}
         <div class="info-row">
             <div class="info-label">Shipping Address:</div>
-            <div class="info-value">{{ order.shippingAddress ?: '—' }}</div>
+            <div class="info-value">{{ order.shippingAddress ?: '-' }}</div>
         </div>
         <div class="info-row">
             <div class="info-label">Billing Address:</div>
-            <div class="info-value">{{ order.billingAddress ?: '—' }}</div>
+            <div class="info-value">{{ order.billingAddress ?: '-' }}</div>
         </div>
     </div>
 </div>

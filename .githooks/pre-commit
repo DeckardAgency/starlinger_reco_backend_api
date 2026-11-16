@@ -32,7 +32,7 @@ for f in $staged; do
     [ -f "$f" ] || continue
     if git grep -I -q -e "INSERT INTO" --cached -- "$f" 2>/dev/null; then
         if git show ":$f" 2>/dev/null | grep -Eq '\$(2[aby]|argon2)'; then
-            echo "BLOCKED: '$f' contains INSERT INTO plus password hashes — looks like a data dump."
+            echo "BLOCKED: '$f' contains INSERT INTO plus password hashes and looks like a data dump."
             fail=1
         fi
     fi

@@ -36,9 +36,9 @@ final class ProductPricingForClientApiTest extends WebTestCase
     private Client $agentClient;
     /** Managed, +20 % markup. */
     private Client $markupClient;
-    /** Managed, −20 % discount. */
+    /** Managed, -20 % discount. */
     private Client $discountClient;
-    /** NOT managed by the agent, −50 %. */
+    /** NOT managed by the agent, -50 %. */
     private Client $foreignClient;
     /** Ordinary company, no discount. */
     private Client $plainClient;

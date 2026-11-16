@@ -120,11 +120,11 @@
         </div>
 
         <p style="text-align: center;">
-            <a href="{{ registrationUrl }}" class="cta-button">Set Your Password & Get Started</a>
+            <a href="{{ registrationUrl }}" class="cta-button">Set Your Password and Get Started</a>
         </p>
 
         <div class="expiration-notice">
-            <strong>⏰ Action Required:</strong><br>
+            <strong>Action Required:</strong><br>
             This invitation link will expire in <strong>{{ expirationDays }} day{{ expirationDays > 1 ? 's' : '' }}</strong>.
             Please complete your registration before {{ invitation.expiresAt|date('F j, Y \\a\\t g:i A') }}.
         </div>
@@ -148,7 +148,7 @@
     </div>
 
     <div class="footer">
-        <p>&copy; {{ "now"|date("Y") }} Starlinger & Co GmbH. All rights reserved.</p>
+        <p>&copy; {{ "now"|date("Y") }} Starlinger &amp; Co GmbH. All rights reserved.</p>
         <p>
             This is an automated email. Please do not reply to this message.<br>
             If you did not expect this invitation, please ignore this email.

@@ -50,7 +50,7 @@ use ApiPlatform\OpenApi\Model;
                     new Model\Parameter(
                         name: 'limit',
                         in: 'query',
-                        description: 'How many parts to return (1–20)',
+                        description: 'How many parts to return (1 to 20)',
                         required: false,
                         schema: ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 5]
                     ),

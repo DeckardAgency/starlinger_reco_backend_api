@@ -169,9 +169,9 @@ class SupportTicketProcessor implements ProcessorInterface
         $userName = $user ? $user->getFullName() : 'Unknown User';
 
         $urgencyLabel = match($ticket->getUrgency()) {
-            'high' => '🔴 HIGH',
-            'medium' => '🟡 MEDIUM',
-            'low' => '🟢 LOW',
+            'high' => 'HIGH',
+            'medium' => 'MEDIUM',
+            'low' => 'LOW',
             default => 'MEDIUM'
         };
 

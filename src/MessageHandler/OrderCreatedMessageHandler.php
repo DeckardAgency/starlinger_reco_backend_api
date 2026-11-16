@@ -202,7 +202,7 @@ class OrderCreatedMessageHandler
                 'base_url' => $this->getBaseUrl(),
                 'isFirstTimeCustomer' => $this->isFirstTimeCustomer($user),
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
-                'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? '+43 1 234 5678',
+                'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
             ];
 
             $htmlContent = $this->twig->render('emails/customer/order_confirmation.html.twig', $templateParams);
@@ -284,7 +284,7 @@ class OrderCreatedMessageHandler
                 'base_url' => $this->getBaseUrl(),
                 'isFirstTimeCustomer' => false,
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
-                'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? '+43 1 234 5678',
+                'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
             ];
 
             $htmlContent = $this->twig->render('emails/customer/order_confirmation.html.twig', $templateParams);

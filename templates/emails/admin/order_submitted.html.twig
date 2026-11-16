@@ -11,17 +11,17 @@
         <h3>Order Information:</h3>
         {# The company the order is FOR: the managed client when a client agent ordered on its behalf, else the user's own company. #}
         {% set orderedFor = order.onBehalfOfClient ?: (order.user ? order.user.client : null) %}
-        <p><strong>Company:</strong> {{ orderedFor ? orderedFor.name : '—' }}</p>
+        <p><strong>Company:</strong> {{ orderedFor ? orderedFor.name : '-' }}</p>
         {% if order.onBehalfOfClient and order.user %}
-            <p><strong>Ordered by (agent):</strong> {{ order.user.client ? order.user.client.name ~ ' — ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</p>
+            <p><strong>Ordered by (agent):</strong> {{ order.user.client ? order.user.client.name ~ ', ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</p>
         {% endif %}
         <p><strong>Customer:</strong> {{ order.user.fullName }} ({{ order.user.email }})</p>
         <p><strong>Date:</strong> {{ order.createdAt|date('Y-m-d H:i:s') }}</p>
         <p><strong>Total Amount:</strong> €{{ order.totalAmount|number_format(2, '.', ',') }}</p>
 
-        {# Always printed (a dash when empty), so a missing address is visible rather than silently omitted. #}
-        <p><strong>Shipping Address:</strong> {{ order.shippingAddress ?: '—' }}</p>
-        <p><strong>Billing Address:</strong> {{ order.billingAddress ?: '—' }}</p>
+        {# Always printed (a hyphen when empty), so a missing address is visible rather than silently omitted. #}
+        <p><strong>Shipping Address:</strong> {{ order.shippingAddress ?: '-' }}</p>
+        <p><strong>Billing Address:</strong> {{ order.billingAddress ?: '-' }}</p>
 
         {% if order.notes %}
             <p><strong>Customer Notes:</strong> {{ order.notes }}</p>
@@ -64,6 +64,6 @@
 
 {% block cta %}
     <p style="text-align: center; margin-top: 30px;">
-        <a href="{{ base_url }}/admin/orders/{{ order.id }}" class="btn" style="background-color: #28a745;">Review & Confirm Order</a>
+        <a href="{{ base_url }}/admin/orders/{{ order.id }}" class="btn" style="background-color: #28a745;">Review and Confirm Order</a>
     </p>
 {% endblock %}

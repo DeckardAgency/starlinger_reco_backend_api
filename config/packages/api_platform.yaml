@@ -11,21 +11,22 @@ api_platform:
         data, Starlinger accounts see everything.
 
         **Format and paging.** Responses are JSON-LD (`application/ld+json`). Collections are paginated
-        (`page`, `itemsPerPage` ≤ 100) and wrapped in an envelope: `member` holds the items, `totalItems` the
+        (`page`, `itemsPerPage` up to 100) and wrapped in an envelope: `member` holds the items, `totalItems` the
         count, `view.next` / `view.previous` the neighbouring pages. Timestamps are ISO 8601 (UTC), amounts are
         decimal numbers in the item's `currency`. Fields without a value are omitted from the response (treat a
         missing key as `null`).
 
-        **Orders** – `GET /api/v1/orders?isDraft=false` lists submitted orders (`id`, `orderNumber`, `status`,
+        **Orders.** `GET /api/v1/orders?isDraft=false` lists submitted orders (`id`, `orderNumber`, `status`,
         `createdAt`, `itemsCount` = order lines, `totalQuantity` = parts ordered, `customerReference` = the
         customer's own reference, `erpReference` = Starlinger's ERP reference once handed over, `totalAmount`,
-        `currency`, `deepLink`). Statuses: `new` → `in_process` (optionally `waiting_for_payment`) →
-        `ready_for_shipment` → `shipped` → `delivered` (completed); terminal exceptions `canceled`, `reversal`.
+        `currency`, `deepLink`). An order moves through the statuses `new`, `in_process` (optionally
+        `waiting_for_payment`), `ready_for_shipment`, `shipped` and `delivered` (completed), in that order;
+        `canceled` and `reversal` end it early.
         **Open orders** = all statuses except `delivered`, e.g.
         `status[]=new&status[]=in_process&status[]=waiting_for_payment&status[]=ready_for_shipment&status[]=shipped`.
         Filter by customer company with `user.client.code=<code>`, by period with `createdAt[after]` / `createdAt[before]`.
 
-        **Parts** – `GET /api/v1/products` lists catalogue parts (`id`, `partNo` = product code, `name`,
+        **Parts.** `GET /api/v1/products` lists catalogue parts (`id`, `partNo` = product code, `name`,
         `shortDescription`, `technicalDescription` (may contain HTML), `featuredImage.filePath`, `price`,
         `currency`, `inStock`, `deepLink`). **Parts in stock:** add `inStock=true`. Search by code and/or name
         with `search=<text>`. **Random parts in stock:** `GET /api/v1/products/random?limit=5`. Image paths are

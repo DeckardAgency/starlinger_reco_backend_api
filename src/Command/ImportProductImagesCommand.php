@@ -67,7 +67,7 @@ class ImportProductImagesCommand extends Command
         }
 
         if ($dryRun) {
-            $this->io->note('DRY RUN — no files will be copied or database records created.');
+            $this->io->note('Dry run: no files are copied and no database records are created.');
         }
 
         // 1. Scan and group image files by product code
@@ -145,7 +145,7 @@ class ImportProductImagesCommand extends Command
 
                 foreach ($files as $fileInfo) {
                     if ($dryRun) {
-                        $this->io->writeln(sprintf('  [DRY] %s → product #%d (%s)%s',
+                        $this->io->writeln(sprintf('  [DRY] %s for product #%d (%s)%s',
                             $fileInfo['filename'],
                             $product->getId(),
                             $product->getPartNo(),

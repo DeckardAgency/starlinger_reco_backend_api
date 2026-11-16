@@ -63,9 +63,9 @@ final class ClientDeliveryAddressFlagApiTest extends WebTestCase
     {
         $id = $this->company->getId();
 
-        self::assertFalse($this->meFlag(), 'no address yet → /api/me says false');
-        self::assertFalse($this->clientFlag($id), 'no address yet → client resource says false');
-        self::assertTrue($this->listedAsMissingAddress($id), 'no address yet → listed by ?hasActiveDeliveryAddress=false');
+        self::assertFalse($this->meFlag(), 'no address yet: /api/me says false');
+        self::assertFalse($this->clientFlag($id), 'no address yet: client resource says false');
+        self::assertTrue($this->listedAsMissingAddress($id), 'no address yet: listed by ?hasActiveDeliveryAddress=false');
 
         $this->addAddress(isDelivery: false, isActive: true);   // billing only
         self::assertFalse($this->meFlag(), 'billing-only address does not count');
@@ -74,9 +74,9 @@ final class ClientDeliveryAddressFlagApiTest extends WebTestCase
         self::assertFalse($this->clientFlag($id), 'inactive delivery address does not count');
 
         $this->addAddress(isDelivery: true, isActive: true);
-        self::assertTrue($this->meFlag(), 'active delivery address → /api/me says true');
-        self::assertTrue($this->clientFlag($id), 'active delivery address → client resource says true');
-        self::assertFalse($this->listedAsMissingAddress($id), 'active delivery address → no longer listed as missing');
+        self::assertTrue($this->meFlag(), 'active delivery address: /api/me says true');
+        self::assertTrue($this->clientFlag($id), 'active delivery address: client resource says true');
+        self::assertFalse($this->listedAsMissingAddress($id), 'active delivery address: no longer listed as missing');
     }
 
     // --- helpers ------------------------------------------------------------

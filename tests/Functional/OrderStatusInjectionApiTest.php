@@ -231,7 +231,7 @@ final class OrderStatusInjectionApiTest extends WebTestCase
 
     public function testCustomerCanEditSubmitAndDeleteTheirDrafts(): void
     {
-        // Edit a draft …
+        // Edit a draft,
         $draftId = $this->createDraft();
         $edit = $this->patch('/api/v1/orders/' . $draftId, [
             'customerReference' => 'PO-1',
@@ -241,18 +241,18 @@ final class OrderStatusInjectionApiTest extends WebTestCase
         self::assertSame('draft', $this->statusOf($draftId));
         self::assertSame(3, (int) $this->em->getConnection()->fetchOne('SELECT SUM(quantity) FROM order_item WHERE order_ref_id = :id', ['id' => $draftId]));
 
-        // … submit it (PATCH isDraft=false) …
+        // submit it (PATCH isDraft=false),
         $submit = $this->patch('/api/v1/orders/' . $draftId, ['isDraft' => false]);
         self::assertSame(200, $submit['status'], json_encode($submit['body']));
         self::assertSame('new', $this->statusOf($draftId));
 
-        // … submit another one through the dedicated endpoint …
+        // submit another one through the dedicated endpoint,
         $secondId = $this->createDraft();
         $submit = $this->post('/api/v1/orders/' . $secondId . '/submit', []);
         self::assertContains($submit['status'], [200, 201], json_encode($submit['body']));
         self::assertSame('new', $this->statusOf($secondId));
 
-        // … and delete a draft.
+        // and delete a draft.
         $thirdId = $this->createDraft();
         self::assertSame(204, $this->send('DELETE', '/api/v1/orders/' . $thirdId)['status']);
         self::assertFalse($this->statusOf($thirdId), 'the draft is gone');

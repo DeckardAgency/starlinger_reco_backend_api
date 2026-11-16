@@ -152,27 +152,27 @@
                 <h3>Order Progress:</h3>
                 <div class="timeline-item">
                     <div class="timeline-icon {% if status in ['submitted', 'confirmed', 'dispatched', 'completed'] %}completed{% else %}pending{% endif %}">
-                        {% if status in ['submitted', 'confirmed', 'dispatched', 'completed'] %}✓{% else %}1{% endif %}
+                        1
                     </div>
-                    <span>Order Submitted</span>
+                    <span>Order Submitted{% if status in ['submitted', 'confirmed', 'dispatched', 'completed'] %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
                 </div>
                 <div class="timeline-item">
                     <div class="timeline-icon {% if status in ['confirmed', 'dispatched', 'completed'] %}completed{% elseif status == 'submitted' %}current{% else %}pending{% endif %}">
-                        {% if status in ['confirmed', 'dispatched', 'completed'] %}✓{% else %}2{% endif %}
+                        2
                     </div>
-                    <span>Order Confirmed</span>
+                    <span>Order Confirmed{% if status in ['confirmed', 'dispatched', 'completed'] %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
                 </div>
                 <div class="timeline-item">
                     <div class="timeline-icon {% if status in ['dispatched', 'completed'] %}completed{% elseif status == 'confirmed' %}current{% else %}pending{% endif %}">
-                        {% if status in ['dispatched', 'completed'] %}✓{% else %}3{% endif %}
+                        3
                     </div>
-                    <span>Order Dispatched</span>
+                    <span>Order Dispatched{% if status in ['dispatched', 'completed'] %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
                 </div>
                 <div class="timeline-item">
                     <div class="timeline-icon {% if status == 'completed' %}completed{% elseif status == 'dispatched' %}current{% else %}pending{% endif %}">
-                        {% if status == 'completed' %}✓{% else %}4{% endif %}
+                        4
                     </div>
-                    <span>Order Delivered</span>
+                    <span>Order Delivered{% if status == 'completed' %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
                 </div>
             </div>
         {% endif %}
@@ -188,13 +188,13 @@
             {% elseif status == 'confirmed' %}
                 <p>Your order has been confirmed and will be dispatched soon. We'll notify you once it's on its way.</p>
             {% elseif status == 'dispatched' %}
-                <p><strong>Estimated Delivery:</strong> {{ 'now'|date_modify('+3 days')|date('Y-m-d') }} - {{ 'now'|date_modify('+7 days')|date('Y-m-d') }}</p>
+                <p><strong>Estimated Delivery:</strong> {{ 'now'|date_modify('+3 days')|date('Y-m-d') }} to {{ 'now'|date_modify('+7 days')|date('Y-m-d') }}</p>
                 <p>Your order is on its way! You should receive it within the estimated timeframe above.</p>
             {% elseif status == 'completed' %}
                 <p>Thank you for your order! We hope you're satisfied with your purchase.</p>
                 <p>If you have any feedback about your experience, we'd love to hear from you.</p>
             {% elseif status == 'canceled' %}
-                <p>Your order has been canceled. If you have already paid for this order, a refund will be processed within 3-5 business days.</p>
+                <p>Your order has been canceled. If you have already paid for this order, a refund will be processed within 3 to 5 business days.</p>
                 <p>If you have any questions about this cancellation, please don't hesitate to contact us.</p>
             {% endif %}
 
@@ -229,7 +229,7 @@
 
     <div class="footer">
         <p>This is an automated message, please do not reply to this email.</p>
-        <p>&copy; {{ "now"|date('Y') }} Your Company Name. All rights reserved.</p>
+        <p>&copy; {{ "now"|date('Y') }} Starlinger &amp; Co GmbH. All rights reserved.</p>
     </div>
 </div>
 </body>

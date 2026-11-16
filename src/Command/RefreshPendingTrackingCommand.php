@@ -23,7 +23,7 @@ class RefreshPendingTrackingCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $io->title('Tracking refresh — pending orders');
+        $io->title('Tracking refresh for pending orders');
 
         $stats = $this->trackingService->refreshAllPending();
 
@@ -37,7 +37,7 @@ class RefreshPendingTrackingCommand extends Command
         );
 
         if ($stats['errors'] > 0) {
-            $io->warning(sprintf('%d order(s) failed to refresh — see logs.', $stats['errors']));
+            $io->warning(sprintf('%d order(s) failed to refresh, see the logs.', $stats['errors']));
             return Command::FAILURE;
         }
 

@@ -41,7 +41,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * the group's client, and which runs through OrderPriceProcessor exactly like a
  * single `POST /orders`: user binding, agent authorisation, pricing, tax,
  * purchase-limit debit, persistence. The batch runs in ONE DB transaction, so a
- * failing group (limit exceeded, foreign address, not an authorised agent, …)
+ * failing group (limit exceeded, foreign address, not an authorised agent, and so on)
  * rolls back every order and every debit and the caller gets that group's error.
  * OrderCreatedMessages are dispatched only after the commit (the processor is
  * told to defer them). All orders of one call share a `checkoutReference`.

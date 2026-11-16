@@ -32,14 +32,14 @@ final class DiscountPricingApiTest extends WebTestCase
     private string $suffix;
 
     private User $admin;
-    /** -20 % client-wide, plus product-specific links on P2 (−40), P3 (fixed 55) and P4 (rebate −25). */
+    /** -20 % client-wide, plus product-specific links on P2 (-40), P3 (fixed 55) and P4 (rebate -25). */
     private User $discountUser;
     private Client $discountClient;
     /** +20 % client-wide. */
     private User $markupUser;
-    /** Only an INACTIVE −50 % discount. */
+    /** Only an INACTIVE -50 % discount. */
     private User $plainUser;
-    /** Two client-wide discounts: −10 (lower id) and −30. */
+    /** Two client-wide discounts: -10 (lower id) and -30. */
     private User $twoDiscountsUser;
     /** +10 % client-wide markup AND -20 % on P2 AND fixed 55 on P3 (both apply). */
     private User $bothUser;

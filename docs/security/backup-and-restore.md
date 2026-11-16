@@ -57,7 +57,7 @@ server cannot read older backups.
 One-time setup:
 
 1. On a trusted computer (not the server): `age-keygen -o reco-backup.key`. Put the line
-   starting with `age1…` (the public key) into `AGE_RECIPIENT` below. Keep
+   starting with `age1` (the public key) into `AGE_RECIPIENT` below. Keep
    `reco-backup.key` safe: **without it no backup can be restored.**
    - TODO(owner): where the private key is stored (two separate places, for example a password manager and a sealed printout) and who has access.
 2. On the server: `sudo apt install age`.
@@ -150,7 +150,7 @@ echo "$(date -u +%FT%TZ) backup $stamp complete: $(du -sh "$BACKUP_DIR/$stamp" |
 
 After the first run, check by hand: the folder `/var/backups/reco/<timestamp>/` exists,
 contains `db.sql.gz.age`, `uploads.tar.gz.age`, `secrets.tar.gz.age`,
-`deployed-commit.txt.age` and `SHA256SUMS`, and the log ends with `backup … complete`.
+`deployed-commit.txt.age` and `SHA256SUMS`, and the log ends with a `backup ... complete` line.
 Then do a restore test (section 5): a backup that was never restored is not a backup.
 
 `gpg` can be used instead of `age`: replace the line in step 7 with

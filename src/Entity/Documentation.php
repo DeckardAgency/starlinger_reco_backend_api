@@ -192,7 +192,7 @@ class Documentation
             return $plain;
         }
 
-        return rtrim(mb_substr($plain, 0, 160)) . '…';
+        return rtrim(mb_substr($plain, 0, 160)) . '...';
     }
 
     public function getCategory(): ?string
