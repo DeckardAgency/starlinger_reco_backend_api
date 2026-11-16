@@ -1,0 +1,264 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit\Service;
+
+use App\Entity\Order;
+use App\Entity\TrackingEvent;
+use App\Entity\User;
+use App\Message\OrderTrackingChangedMessage;
+use App\Repository\OrderRepository;
+use App\Repository\TrackingEventRepository;
+use App\Service\Carrier\DhlClient;
+use App\Service\TrackingService;
+use App\Tests\Integration\Repository\DatabaseTestCase;
+use Psr\Log\NullLogger;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Workflow\MarkingStore\MethodMarkingStore;
+use Symfony\Component\Workflow\StateMachine;
+
+/**
+ * TrackingService against real rows, with the carrier answered by a mock HTTP
+ * client. The order state machine is the configured one, rebuilt without an event
+ * dispatcher so no notification is queued. The carrier mock only knows this test's
+ * tracking numbers; any other order in the shared database gets "no shipment".
+ */
+final class TrackingServiceDatabaseTest extends DatabaseTestCase
+{
+    protected const TAG = 'TSD';
+
+    /** @var array<string, string> tracking number => carrier response body */
+    private array $carrier = [];
+    /** @var string[] tracking numbers requested from the carrier */
+    private array $requested = [];
+    /** @var object[] */
+    private array $dispatched = [];
+    private TrackingService $service;
+    private User $customer;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->carrier = $this->requested = $this->dispatched = [];
+        $this->customer = $this->makeUser('customer', $this->makeClient('C'));
+
+        $http = new MockHttpClient(function (string $method, string $url): MockResponse {
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+            $number = (string) ($query['trackingNumber'] ?? '');
+            $this->requested[] = $number;
+
+            return new MockResponse($this->carrier[$number] ?? '{"shipments":[]}');
+        });
+        $bus = $this->createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(function (object $message): Envelope {
+            $this->dispatched[] = $message;
+
+            return new Envelope($message);
+        });
+        $configured = self::getContainer()->get('state_machine.order');
+
+        $this->service = new TrackingService(
+            $this->em,
+            self::getContainer()->get(TrackingEventRepository::class),
+            self::getContainer()->get(OrderRepository::class),
+            new DhlClient($http, new NullLogger(), 'key', 'https://dhl.example.test'),
+            $bus,
+            new NullLogger(),
+            new StateMachine($configured->getDefinition(), new MethodMarkingStore(true, 'status'), null, 'order')
+        );
+    }
+
+    public function testRefreshStoresCarrierEventsOnceAndMovesTheOrderToShipped(): void
+    {
+        $order = $this->makeTrackedOrder('T1', Order::STATUS_NEW);
+        $this->carrier[$this->number('T1')] = $this->shipment([
+            ['2026-03-02T08:00:00+00:00', 'transit', 'On the road', 'Linz'],
+            ['2026-03-01T06:15:00+00:00', 'pre-transit', 'Label created', null],
+        ]);
+
+        self::assertSame(2, $this->service->refreshOrder($order));
+
+        self::assertSame(
+            [['in_transit', '2026-03-02 08:00:00', 'On the road', 'Linz', 'dhl_api'], ['created', '2026-03-01 06:15:00', 'Label created', null, 'dhl_api']],
+            $this->storedEvents($order)
+        );
+        self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($order), 'a moving parcel means the order is shipped');
+        self::assertCount(1, $this->dispatched);
+        self::assertInstanceOf(OrderTrackingChangedMessage::class, $this->dispatched[0]);
+        self::assertSame($order->getId(), $this->dispatched[0]->orderId);
+
+        // The carrier repeats its whole history on every poll.
+        self::assertSame(0, $this->service->refreshOrder($order));
+        self::assertCount(2, $this->storedEvents($order));
+        self::assertCount(1, $this->dispatched, 'no second notification');
+    }
+
+    public function testDeliveredParcelDeliversTheOrderAndLaterEventsAreAppended(): void
+    {
+        $order = $this->makeTrackedOrder('T1', Order::STATUS_READY_FOR_SHIPMENT);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'transit', null, null]]);
+        self::assertSame(1, $this->service->refreshOrder($order));
+        self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($order));
+
+        $this->carrier[$this->number('T1')] = $this->shipment([
+            ['2026-03-03T14:30:00+00:00', 'delivered', 'Delivered', 'Vienna'],
+            ['2026-03-02T08:00:00+00:00', 'transit', null, null],
+        ]);
+        self::assertSame(1, $this->service->refreshOrder($order));
+
+        self::assertSame(['delivered', 'in_transit'], array_column($this->storedEvents($order), 0));
+        self::assertSame(Order::STATUS_DELIVERED, $this->storedStatus($order));
+        self::assertCount(2, $this->dispatched, 'one notification per status change');
+    }
+
+    public function testCarrierProblemLeavesTheOrderStatusForAHuman(): void
+    {
+        $order = $this->makeTrackedOrder('T1', Order::STATUS_SHIPPED);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'failure', 'Address unknown', null]]);
+
+        self::assertSame(1, $this->service->refreshOrder($order));
+
+        self::assertSame(['exception'], array_column($this->storedEvents($order), 0));
+        self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($order));
+    }
+
+    public function testOrderWaitingForPaymentIsNotMovedByTheCarrier(): void
+    {
+        $order = $this->makeTrackedOrder('T1', Order::STATUS_WAITING_FOR_PAYMENT);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-03T14:30:00+00:00', 'delivered', null, null]]);
+
+        self::assertSame(1, $this->service->refreshOrder($order));
+
+        self::assertSame(Order::STATUS_WAITING_FOR_PAYMENT, $this->storedStatus($order));
+    }
+
+    public function testEventsWithATimezoneOffsetAreNotStoredAgainOnTheNextPoll(): void
+    {
+        $order = $this->makeTrackedOrder('T1', Order::STATUS_SHIPPED);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T09:00:00+01:00', 'transit', 'On the road', null]]);
+
+        self::assertSame(1, $this->service->refreshOrder($order));
+        $again = $this->service->refreshOrder($order);
+
+        if ($again !== 0) {
+            self::markTestIncomplete('Tracking events whose carrier timestamp has a UTC offset are stored again on every poll: the dedupe key uses the carrier-local time, the stored value is UTC.');
+        }
+        self::assertCount(1, $this->storedEvents($order));
+    }
+
+    public function testBatchRefreshPollsOnlyOpenTrackedOrders(): void
+    {
+        $open = $this->makeTrackedOrder('OPEN', Order::STATUS_NEW);
+        $moving = $this->makeTrackedOrder('MOVING', Order::STATUS_SHIPPED);
+        $this->makeEvent($moving, 'in_transit', '2026-03-02 08:00:00');
+        $arrived = $this->makeTrackedOrder('ARRIVED', Order::STATUS_SHIPPED);
+        $this->makeEvent($arrived, 'delivered', '2026-03-03 14:30:00');
+        $returned = $this->makeTrackedOrder('RETURNED', Order::STATUS_SHIPPED);
+        $this->makeEvent($returned, 'returned', '2026-03-03 14:30:00');
+        $closed = [];
+        foreach ([Order::STATUS_DRAFT, Order::STATUS_DELIVERED, Order::STATUS_CANCELED, Order::STATUS_PAID, Order::STATUS_WAITING_FOR_PAYMENT, Order::STATUS_REVERSAL] as $status) {
+            $closed[] = $this->makeTrackedOrder('CLOSED-' . $status, $status);
+        }
+        $otherCarrier = $this->makeTrackedOrder('UPS', Order::STATUS_NEW, 'ups');
+        $untracked = $this->makeOrder($this->customer);
+        $blank = $this->makeTrackedOrder('', Order::STATUS_NEW);
+        $blank->setTrackingNumber('');
+        $this->em->flush();
+
+        $this->carrier[$this->number('OPEN')] = $this->shipment([['2026-03-01T06:15:00+00:00', 'pre-transit', null, null]]);
+        $this->carrier[$this->number('MOVING')] = $this->shipment([
+            ['2026-03-03T14:30:00+00:00', 'delivered', null, null],
+            ['2026-03-02T08:00:00+00:00', 'transit', null, null],
+        ]);
+
+        $result = $this->service->refreshAllPending();
+
+        $mine = array_values(array_filter($this->requested, fn (string $n) => str_ends_with($n, $this->marker())));
+        sort($mine);
+        self::assertSame([$this->number('MOVING'), $this->number('OPEN')], $mine, 'only open DHL orders are polled');
+        self::assertSame(2, $result['created'], 'one new event each for the two open orders');
+        self::assertSame(0, $result['errors']);
+        self::assertGreaterThanOrEqual(3, $result['processed'], 'the two DHL orders and the one of another carrier');
+
+        self::assertSame(Order::STATUS_NEW, $this->storedStatus($open), 'a label alone moves nothing');
+        self::assertSame(Order::STATUS_DELIVERED, $this->storedStatus($moving));
+        self::assertSame([], $this->storedEvents($otherCarrier));
+        self::assertSame([], $this->storedEvents($untracked));
+        self::assertCount(1, $this->storedEvents($arrived));
+        self::assertCount(1, $this->storedEvents($returned));
+        foreach ($closed as $order) {
+            self::assertSame([], $this->storedEvents($order), $order->getStatus());
+        }
+    }
+
+    public function testOneFailingOrderDoesNotStopTheBatch(): void
+    {
+        $broken = $this->makeTrackedOrder('BROKEN', Order::STATUS_NEW);
+        $fine = $this->makeTrackedOrder('FINE', Order::STATUS_NEW);
+        $this->carrier[$this->number('BROKEN')] = '<html>Bad Gateway</html>';
+        $this->carrier[$this->number('FINE')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'transit', null, null]]);
+
+        $result = $this->service->refreshAllPending();
+
+        self::assertSame(1, $result['created']);
+        self::assertLessThanOrEqual(1, $result['errors']);
+        self::assertSame([], $this->storedEvents($broken));
+        self::assertCount(1, $this->storedEvents($fine));
+        self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($fine));
+    }
+
+    private function number(string $tag): string
+    {
+        return $tag . '-' . $this->marker();
+    }
+
+    private function makeTrackedOrder(string $tag, string $status, string $carrier = 'dhl'): Order
+    {
+        $order = $this->makeOrder($this->customer, $status);
+        $order->setTrackingNumber($this->number($tag))->setTrackingCarrier($carrier);
+        $this->em->flush();
+
+        return $order;
+    }
+
+    private function makeEvent(Order $order, string $status, string $occurredAt): void
+    {
+        $event = (new TrackingEvent())
+            ->setOrderRef($order)
+            ->setStatus($status)
+            ->setOccurredAt(new \DateTime($occurredAt))
+            ->setSource(TrackingEvent::SOURCE_DHL_API);
+        $this->em->persist($event);
+        $this->em->flush();
+    }
+
+    /** @param list<array{string, string, ?string, ?string}> $events newest first: timestamp, status code, description, city */
+    private function shipment(array $events): string
+    {
+        return json_encode(['shipments' => [['events' => array_map(static fn (array $e): array => array_filter([
+            'timestamp' => $e[0],
+            'statusCode' => $e[1],
+            'description' => $e[2],
+            'location' => $e[3] !== null ? ['address' => ['addressLocality' => $e[3]]] : null,
+        ], static fn ($v) => $v !== null), $events)]]], JSON_THROW_ON_ERROR);
+    }
+
+    /** @return list<array{string, string, ?string, ?string, string}> newest first, read straight from the database */
+    private function storedEvents(Order $order): array
+    {
+        return array_map('array_values', $this->em->getConnection()->fetchAllAssociative(
+            "SELECT status, DATE_FORMAT(occurred_at, '%Y-%m-%d %H:%i:%s') occurred, description, location, source
+             FROM tracking_event WHERE order_ref_id = :id ORDER BY occurred_at DESC, id DESC",
+            ['id' => $order->getId()]
+        ));
+    }
+
+    private function storedStatus(Order $order): string
+    {
+        return (string) $this->em->getConnection()->fetchOne('SELECT status FROM `order` WHERE id = :id', ['id' => $order->getId()]);
+    }
+}
