@@ -7,6 +7,7 @@ use App\Entity\Order;
 use App\Repository\OrderRepository;
 use App\Service\PriceCalculator;
 use App\Service\OrderLogService;
+use App\Service\OrderStatusTimeline;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Mime\Email;
@@ -163,6 +164,7 @@ class OrderStatusChangedMessageHandler
                 'base_url' => $this->getBaseUrl(),
                 'modifiedBy' => $modifiedBy,
                 'modifiedByName' => $this->getModifiedByName($modifiedBy),
+                'timeline' => OrderStatusTimeline::describe($newStatus, $this->earlierStatuses($order, $previousStatus)),
             ];
 
             $htmlContent = $this->twig->render($templateName, $templateParams);
@@ -239,6 +241,7 @@ class OrderStatusChangedMessageHandler
                 'base_url' => $this->getBaseUrl(),
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
+                'timeline' => OrderStatusTimeline::describe($newStatus, $this->earlierStatuses($order, $previousStatus)),
             ];
 
             $htmlContent = $this->twig->render($templateName, $templateParams);
@@ -286,6 +289,23 @@ class OrderStatusChangedMessageHandler
 
             // Don't re-throw - email failure shouldn't break the process
         }
+    }
+
+    /**
+     * Statuses the order had before this change, newest first (from the message and
+     * the order log). The timeline of a payment status is derived from them.
+     *
+     * @return string[]
+     */
+    private function earlierStatuses(Order $order, string $previousStatus): array
+    {
+        $statuses = [$previousStatus];
+        foreach ($this->orderLogService->getOrderHistory($order) as $log) {
+            $statuses[] = (string) $log->getNewStatus();
+            $statuses[] = (string) $log->getPreviousStatus();
+        }
+
+        return $statuses;
     }
 
     /**

@@ -5,25 +5,11 @@
 {% block header %}Order #{{ order.orderNumber }} Status Changed{% endblock %}
 
 {% block content %}
-    <p>The status of order <span class="highlight">#{{ order.orderNumber }}</span> has been updated to <span class="status status-{{ status }}">{{ status|replace({'_': ' '})|title }}</span>.</p>
+    <p>The status of order <span class="highlight">#{{ order.orderNumber }}</span> has been updated to <span class="status status-{{ timeline.tone }}">{{ timeline.label }}</span>.</p>
 
     <div class="alert alert-info">
         <p><strong>Status Description:</strong></p>
-        {% if status == 'draft' %}
-            <p>This order is saved as a draft and has not been submitted yet.</p>
-        {% elseif status == 'submitted' %}
-            <p>This order has been submitted by the customer and is awaiting confirmation.</p>
-        {% elseif status == 'confirmed' %}
-            <p>This order has been reviewed and confirmed. It's ready for dispatch.</p>
-        {% elseif status == 'dispatched' %}
-            <p>This order has been dispatched and is on its way to the customer.</p>
-        {% elseif status == 'completed' %}
-            <p>This order has been successfully delivered and completed.</p>
-        {% elseif status == 'canceled' %}
-            <p>This order has been canceled.</p>
-        {% else %}
-            <p>This is a notification to inform you that the order status has been changed.</p>
-        {% endif %}
+        <p>{{ timeline.adminDescription }}</p>
     </div>
 
     <div style="margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 5px;">
@@ -52,17 +38,9 @@
         </table>
     </div>
 
-    {% if status == 'submitted' %}
-        <div class="alert alert-warning">
-            <strong>Action Required:</strong> Please review this order and confirm it if everything is correct.
-        </div>
-    {% elseif status == 'confirmed' %}
-        <div class="alert alert-success">
-            <strong>Next Step:</strong> Prepare the order for dispatch.
-        </div>
-    {% elseif status == 'dispatched' %}
-        <div class="alert alert-info">
-            <strong>Remember:</strong> Update tracking information and monitor delivery progress.
+    {% if timeline.adminAction %}
+        <div class="alert alert-{{ timeline.adminAction.tone }}">
+            <strong>{{ timeline.adminAction.label }}</strong> {{ timeline.adminAction.text }}
         </div>
     {% endif %}
 

@@ -131,49 +131,21 @@
 
         <p>We're writing to inform you that the status of your order has been updated.</p>
 
-        <div class="status-update {{ status }}">
-            {% if status == 'submitted' %}
-                Your order has been received and is being reviewed
-            {% elseif status == 'confirmed' %}
-                Your order has been confirmed
-            {% elseif status == 'dispatched' %}
-                Your order has been dispatched
-            {% elseif status == 'completed' %}
-                Your order has been delivered successfully
-            {% elseif status == 'canceled' %}
-                Your order has been canceled
-            {% else %}
-                Your order status has been updated to: {{ status|replace({'_': ' '})|title }}
-            {% endif %}
+        <div class="status-update {{ timeline.tone }}">
+            {{ timeline.headline }}
         </div>
 
-        {% if status != 'canceled' %}
+        {% if timeline.steps is not empty %}
             <div class="timeline">
                 <h3>Order Progress:</h3>
+                {% for step in timeline.steps %}
                 <div class="timeline-item">
-                    <div class="timeline-icon {% if status in ['submitted', 'confirmed', 'dispatched', 'completed'] %}completed{% else %}pending{% endif %}">
-                        1
+                    <div class="timeline-icon {{ step.state }}">
+                        {{ step.number }}
                     </div>
-                    <span>Order Submitted{% if status in ['submitted', 'confirmed', 'dispatched', 'completed'] %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
+                    <span>{{ step.label }}{% if step.state == 'completed' %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
                 </div>
-                <div class="timeline-item">
-                    <div class="timeline-icon {% if status in ['confirmed', 'dispatched', 'completed'] %}completed{% elseif status == 'submitted' %}current{% else %}pending{% endif %}">
-                        2
-                    </div>
-                    <span>Order Confirmed{% if status in ['confirmed', 'dispatched', 'completed'] %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-icon {% if status in ['dispatched', 'completed'] %}completed{% elseif status == 'confirmed' %}current{% else %}pending{% endif %}">
-                        3
-                    </div>
-                    <span>Order Dispatched{% if status in ['dispatched', 'completed'] %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
-                </div>
-                <div class="timeline-item">
-                    <div class="timeline-icon {% if status == 'completed' %}completed{% elseif status == 'dispatched' %}current{% else %}pending{% endif %}">
-                        4
-                    </div>
-                    <span>Order Delivered{% if status == 'completed' %} <span style="display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 3px; background-color: #d4edda; color: #155724; font-size: 11px; font-weight: bold;">Done</span>{% endif %}</span>
-                </div>
+                {% endfor %}
             </div>
         {% endif %}
 
@@ -183,20 +155,12 @@
             <p><strong>Date:</strong> {{ order.createdAt|date('Y-m-d H:i:s') }}</p>
             <p><strong>Shipping Address:</strong> {{ order.shippingAddress ?? 'Not provided' }}</p>
 
-            {% if status == 'submitted' %}
-                <p>We're currently reviewing your order. You'll receive another notification once it's confirmed.</p>
-            {% elseif status == 'confirmed' %}
-                <p>Your order has been confirmed and will be dispatched soon. We'll notify you once it's on its way.</p>
-            {% elseif status == 'dispatched' %}
+            {% if status == 'shipped' %}
                 <p><strong>Estimated Delivery:</strong> {{ 'now'|date_modify('+3 days')|date('Y-m-d') }} to {{ 'now'|date_modify('+7 days')|date('Y-m-d') }}</p>
-                <p>Your order is on its way! You should receive it within the estimated timeframe above.</p>
-            {% elseif status == 'completed' %}
-                <p>Thank you for your order! We hope you're satisfied with your purchase.</p>
-                <p>If you have any feedback about your experience, we'd love to hear from you.</p>
-            {% elseif status == 'canceled' %}
-                <p>Your order has been canceled. If you have already paid for this order, a refund will be processed within 3 to 5 business days.</p>
-                <p>If you have any questions about this cancellation, please don't hesitate to contact us.</p>
             {% endif %}
+            {% for detail in timeline.details %}
+                <p>{{ detail }}</p>
+            {% endfor %}
 
             <h3>Items Ordered:</h3>
             {% for item in order.items %}
@@ -211,12 +175,12 @@
             </div>
         </div>
 
-        {% if status not in ['canceled', 'completed'] %}
+        {% if not timeline.isClosed and not timeline.isDelivered %}
             <p>You can track your order status anytime using the button below:</p>
             <p style="text-align: center;">
                 <a href="{{ base_url }}/customer/orders/{{ order.id }}" class="button">Track Your Order</a>
             </p>
-        {% elseif status == 'completed' %}
+        {% elseif timeline.isDelivered %}
             <p style="text-align: center;">
                 <a href="{{ base_url }}/customer/orders" class="button">View All Orders</a>
             </p>
