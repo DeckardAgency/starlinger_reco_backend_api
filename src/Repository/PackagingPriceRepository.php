@@ -22,14 +22,6 @@ class PackagingPriceRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find packaging price by legacy ID (for migration)
-     */
-    public function findByLegacyId(int $legacyId): ?PackagingPrice
-    {
-        return $this->findOneBy(['legacyId' => $legacyId]);
-    }
-
-    /**
      * Find price for a specific size range
      */
     public function findPriceForSize(float $size): ?PackagingPrice
@@ -41,29 +33,5 @@ class PackagingPriceRepository extends ServiceEntityRepository
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();
-    }
-
-    /**
-     * Save a packaging price to the database
-     */
-    public function save(PackagingPrice $packagingPrice, bool $flush = true): void
-    {
-        $this->getEntityManager()->persist($packagingPrice);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
-    }
-
-    /**
-     * Remove a packaging price from the database
-     */
-    public function remove(PackagingPrice $packagingPrice, bool $flush = true): void
-    {
-        $this->getEntityManager()->remove($packagingPrice);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
     }
 }

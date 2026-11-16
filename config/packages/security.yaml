@@ -35,10 +35,10 @@ security:
         # Public auth endpoints. They must not sit on the jwt firewall:
         # PUBLIC_ACCESS does not help there, because a present-but-stale BEARER
         # cookie is authenticated (and rejected, 401 "Invalid JWT Token") before
-        # access_control is consulted. Password reset and registration would fail
-        # for any browser still carrying an old cookie.
+        # access_control is consulted. Password reset and invitation completion
+        # would fail for any browser still carrying an old cookie.
         public_auth:
-            pattern: ^/api/(auth/(forgot-password|reset-password|validate-reset-token)|register$|user_invitations/(verify|complete))
+            pattern: ^/api/(auth/(forgot-password|reset-password|validate-reset-token)|user_invitations/(verify|complete))
             stateless: true
             security: false
 
@@ -87,7 +87,6 @@ security:
     access_control:
         # Public endpoints - these must be listed first
         - { path: ^/api/login_check, roles: PUBLIC_ACCESS }
-        - { path: ^/api/register, roles: PUBLIC_ACCESS }
         - { path: ^/api/token/refresh, roles: PUBLIC_ACCESS }
         # /api/v1/docs is public and handled by the `api_docs` firewall above.
         - { path: ^/api/user_invitations/verify, roles: PUBLIC_ACCESS }

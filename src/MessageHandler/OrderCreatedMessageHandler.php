@@ -137,13 +137,10 @@ class OrderCreatedMessageHandler
     private function sendAdminNotification(Order $order, ?array $modifiedBy, array $items, float $totalAmount): void
     {
         try {
-            $orderHistory = $this->orderLogService->getOrderHistory($order);
-
             $templateParams = [
                 'order' => $order,
                 'items' => $items,
                 'totalAmount' => $totalAmount,
-                'orderHistory' => $orderHistory,
                 'base_url' => $this->getBaseUrl(),
                 'createdBy' => $modifiedBy,
                 'createdByName' => $this->getModifiedByName($modifiedBy),
@@ -200,7 +197,6 @@ class OrderCreatedMessageHandler
                 'items' => $items,
                 'totalAmount' => $totalAmount,
                 'base_url' => $this->getBaseUrl(),
-                'isFirstTimeCustomer' => $this->isFirstTimeCustomer($user),
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
             ];
@@ -282,7 +278,6 @@ class OrderCreatedMessageHandler
                 'items' => $items,
                 'totalAmount' => $totalAmount,
                 'base_url' => $this->getBaseUrl(),
-                'isFirstTimeCustomer' => false,
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
             ];
@@ -324,23 +319,6 @@ class OrderCreatedMessageHandler
         // Use the configured customer-app URL, not $_SERVER['HTTP_HOST']: that is
         // unset in the async worker and host-header-poisonable when run synchronously.
         return rtrim($this->clientAppUrl, '/');
-    }
-
-    /**
-     * Check if this is the customer's first order
-     */
-    private function isFirstTimeCustomer($user): bool
-    {
-        $orderCount = $this->orderRepository->count([
-            'user' => $user,
-            'status' => [
-                Order::STATUS_DELIVERED,
-                Order::STATUS_SHIPPED,
-                Order::STATUS_IN_PROCESS
-            ]
-        ]);
-
-        return $orderCount === 0;
     }
 
     /**

@@ -3,7 +3,6 @@
 namespace App\Controller;
 
 use App\Repository\OrderRepository;
-use App\Repository\OrderItemRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -28,7 +27,6 @@ class OrderExcelController extends AbstractController
     #[Route('/api/orders/export/excel', name: 'orders_export_excel', methods: ['GET'])]
     public function exportToExcel(
         OrderRepository $orderRepository,
-        OrderItemRepository $orderItemRepository,
         Request $request
     ): StreamedResponse {
         try {

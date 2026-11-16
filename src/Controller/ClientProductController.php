@@ -12,7 +12,6 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Annotation\Route;
-use Symfony\Component\Serializer\SerializerInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 
@@ -23,33 +22,11 @@ class ClientProductController extends AbstractController
         private ClientRepository $clientRepository,
         private ProductRepository $productRepository,
         private ClientProductPriceRepository $clientProductPriceRepository,
-        private SerializerInterface $serializer,
         private EntityManagerInterface $entityManager,
         private DiscountResolver $discountResolver,
         private PriceAdjuster $priceAdjuster,
         private LoggerInterface $logger
     ) {}
-
-    #[Route('/client/{clientId}/products/debug-relations', name: 'api_client_products_debug_relations', methods: ['GET'])]
-    public function debugRelations(string $clientId): JsonResponse
-    {
-        // Only allow debug in development environment
-        if ($this->getParameter('kernel.environment') === 'prod') {
-            return $this->json(['error' => 'Debug endpoint not available in production'], Response::HTTP_FORBIDDEN);
-        }
-
-        $this->assertClientAccess($clientId);
-
-        try {
-            $client = $this->findClientOrThrow($clientId);
-            $debugInfo = $this->generateDebugInfo($client);
-
-            return $this->json($debugInfo);
-        } catch (\Exception $e) {
-            $this->logger->error('debugRelations failed', ['exception' => $e]);
-            return $this->json(['error' => 'Debug failed.'], Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
-    }
 
     #[Route('/client/{clientId}/products', name: 'api_client_products', methods: ['GET'])]
     public function getClientProducts(string $clientId, Request $request): JsonResponse
@@ -71,7 +48,7 @@ class ClientProductController extends AbstractController
 
             $pagedProducts = $this->formatProductsResponse($pagedClientPrices, $client);
 
-            $response = $this->buildResponse($clientId, $pagedProducts, $totalItems, $filters);
+            $response = $this->buildResponse($clientId, $pagedProducts, $totalItems);
 
             return $this->json($response);
         } catch (\Exception $e) {
@@ -151,7 +128,6 @@ class ClientProductController extends AbstractController
             'itemsPerPage' => min(100, max(1, (int) ($request->query->get('itemsPerPage') ?: 30))),
         ];
     }
-
 
     private function formatProductsResponse(array $clientPrices, object $client): array
     {
@@ -236,18 +212,17 @@ class ClientProductController extends AbstractController
         return $gallery;
     }
 
-    private function buildResponse(string $clientId, array $pagedProducts, int $totalItems, array $filters): array
+    private function buildResponse(string $clientId, array $pagedProducts, int $totalItems): array
     {
-        $response = [
+        return [
             '@context' => '/api/v1/contexts/ClientProduct',
             '@id' => '/api/v1/client/' . $clientId . '/products',
             '@type' => 'hydra:Collection',
             'totalItems' => $totalItems,
             'member' => $pagedProducts,
         ];
-
-        return $response;
     }
+
     private function checkPermissions(): void
     {
         // Client-product pricing is master data: admin-only, matching security.yaml.
@@ -358,53 +333,5 @@ class ClientProductController extends AbstractController
             'validFrom' => $clientProductPrice->getValidFrom()?->format('Y-m-d\TH:i:sP'),
             'validUntil' => $clientProductPrice->getValidUntil()?->format('Y-m-d\TH:i:sP')
         ];
-    }
-
-    private function generateDebugInfo(object $client): array
-    {
-        $clientPrices = $this->clientProductPriceRepository->findBy(['client' => $client], [], 3);
-        $em = $this->entityManager;
-
-        $debugInfo = [
-            'client_prices_sample' => [],
-            'mapping_debug' => []
-        ];
-
-        foreach ($clientPrices as $price) {
-            $product = $price->getProduct();
-            $debugInfo['client_prices_sample'][] = [
-                'price_id' => $price->getId(),
-                'product_is_null' => $product === null,
-                'product_id' => $product?->getId(),
-                'product_name' => $product?->getName(),
-            ];
-        }
-
-        $this->addDqlTests($debugInfo, $em, $client);
-
-        return $debugInfo;
-    }
-
-    private function addDqlTests(array &$debugInfo, $em, object $client): void
-    {
-        // Test 1: Simple DQL without explicit JOIN
-        try {
-            $dql1 = "SELECT cpp FROM App\Entity\ClientProductPrice cpp WHERE cpp.client = :client";
-            $query1 = $em->createQuery($dql1);
-            $query1->setParameter('client', $client);
-            $query1->setMaxResults(3);
-            $results1 = $query1->getResult();
-
-            $debugInfo['simple_dql_query'] = [
-                'success' => true,
-                'count' => count($results1),
-                'can_access_product' => $results1 && $results1[0]->getProduct() !== null
-            ];
-        } catch (\Exception $e) {
-            $debugInfo['simple_dql_query'] = [
-                'success' => false,
-                'error' => $e->getMessage()
-            ];
-        }
     }
 }

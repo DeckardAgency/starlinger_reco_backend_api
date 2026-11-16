@@ -107,10 +107,6 @@ services:
             $logger: '@logger'
         tags: [ 'api_platform.state_processor' ]
 
-    App\Service\PriceCalculator:
-        autowire: true
-        autoconfigure: true
-
     App\State\Processor\DocumentationRevisionProcessor:
         arguments:
             $persistProcessor: '@api_platform.doctrine.orm.state.persist_processor'
@@ -119,10 +115,6 @@ services:
             $security: '@security.helper'
             $logger: '@logger'
         tags: [ 'api_platform.state_processor' ]
-
-    App\Service\DashboardService:
-        autowire: true
-        autoconfigure: true
 
     # Dashboard provider
     App\State\DashboardProvider:

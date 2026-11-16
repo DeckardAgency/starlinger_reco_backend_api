@@ -23,24 +23,6 @@ class DeliveryPriceRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find delivery price by legacy ID (for migration)
-     */
-    public function findByLegacyId(int $legacyId): ?DeliveryPrice
-    {
-        return $this->findOneBy(['legacyId' => $legacyId]);
-    }
-
-    /**
-     * Find prices for a delivery type
-     *
-     * @return DeliveryPrice[]
-     */
-    public function findByDeliveryType(DeliveryType $deliveryType): array
-    {
-        return $this->findBy(['deliveryType' => $deliveryType], ['sizeFrom' => 'ASC']);
-    }
-
-    /**
      * Find price for a specific weight and DHL zone
      */
     public function findPriceForWeightAndZone(DeliveryType $deliveryType, float $weight, int $dhlZone): ?DeliveryPrice
@@ -56,29 +38,5 @@ class DeliveryPriceRepository extends ServiceEntityRepository
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();
-    }
-
-    /**
-     * Save a delivery price to the database
-     */
-    public function save(DeliveryPrice $deliveryPrice, bool $flush = true): void
-    {
-        $this->getEntityManager()->persist($deliveryPrice);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
-    }
-
-    /**
-     * Remove a delivery price from the database
-     */
-    public function remove(DeliveryPrice $deliveryPrice, bool $flush = true): void
-    {
-        $this->getEntityManager()->remove($deliveryPrice);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
     }
 }

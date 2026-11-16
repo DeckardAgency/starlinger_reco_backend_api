@@ -11,7 +11,6 @@ use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Symfony\Component\Mailer\MailerInterface;
-use Symfony\Component\Mime\Email;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Validator\Constraints\NotBlank;
@@ -303,14 +302,6 @@ class PasswordResetService
             'email' => $token->getPartialEmail(),
             'expiresAt' => $token->getExpiresAt()->format(\DateTimeInterface::ATOM),
         ];
-    }
-
-    /**
-     * Cleanup expired tokens
-     */
-    public function cleanupExpiredTokens(): int
-    {
-        return $this->tokenRepository->markExpiredTokens();
     }
 
     /**

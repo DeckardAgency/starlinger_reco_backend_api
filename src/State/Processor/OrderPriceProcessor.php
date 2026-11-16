@@ -222,7 +222,7 @@ final class OrderPriceProcessor implements ProcessorInterface
         // Dispatch messages after persistence, unless a batch caller (checkout)
         // asked to defer it until its surrounding transaction commits.
         if (empty($context[self::CONTEXT_DEFER_MESSAGES])) {
-            $this->handleMessageDispatching($data, $operation, $isNewOrder, $originalOrder, $isDraftSubmission, $modifiedBy);
+            $this->handleMessageDispatching($data, $operation, $isNewOrder, $isDraftSubmission, $modifiedBy);
         } else {
             $this->logger->info('Order message dispatch deferred to the caller', [
                 'order_id' => $data->getId(),
@@ -240,7 +240,6 @@ final class OrderPriceProcessor implements ProcessorInterface
         Order $order,
         Operation $operation,
         bool $isNewOrder,
-        ?array $originalOrder,
         bool $isDraftSubmission,
         ?array $modifiedBy
     ): void

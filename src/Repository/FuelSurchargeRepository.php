@@ -23,24 +23,6 @@ class FuelSurchargeRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find fuel surcharge by legacy ID (for migration)
-     */
-    public function findByLegacyId(int $legacyId): ?FuelSurcharge
-    {
-        return $this->findOneBy(['legacyId' => $legacyId]);
-    }
-
-    /**
-     * Find fuel surcharges for a delivery type
-     *
-     * @return FuelSurcharge[]
-     */
-    public function findByDeliveryType(DeliveryType $deliveryType): array
-    {
-        return $this->findBy(['deliveryType' => $deliveryType], ['date' => 'DESC']);
-    }
-
-    /**
      * Find the latest fuel surcharge for a delivery type
      */
     public function findLatestForDeliveryType(DeliveryType $deliveryType): ?FuelSurcharge
@@ -54,29 +36,5 @@ class FuelSurchargeRepository extends ServiceEntityRepository
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();
-    }
-
-    /**
-     * Save a fuel surcharge to the database
-     */
-    public function save(FuelSurcharge $fuelSurcharge, bool $flush = true): void
-    {
-        $this->getEntityManager()->persist($fuelSurcharge);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
-    }
-
-    /**
-     * Remove a fuel surcharge from the database
-     */
-    public function remove(FuelSurcharge $fuelSurcharge, bool $flush = true): void
-    {
-        $this->getEntityManager()->remove($fuelSurcharge);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
     }
 }

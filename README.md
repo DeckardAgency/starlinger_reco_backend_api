@@ -37,9 +37,9 @@ live in separate repositories: the admin app and the customer webshop.
    - set `JWT_PASSPHRASE` (any value; the keypair in step 3 is generated with it)
    - set `DATABASE_URL` to your local MySQL
    - set `JWT_COOKIE_SECURE` to `false` when you work over plain http
-   - remove `CORS_ALLOW_ORIGIN`, `MAILER_DSN`, `CLIENT_APP_URL`, `ADMIN_APP_URL`,
-     `DEFAULT_URI`, `ORDER_ADMIN_EMAIL` and `ORDER_SENDER_EMAIL` to keep the
-     localhost defaults from `.env`, or set them to your own values
+   - remove `MAILER_DSN`, `CLIENT_APP_URL`, `DEFAULT_URI`, `ORDER_ADMIN_EMAIL`
+     and `ORDER_SENDER_EMAIL` to keep the localhost defaults from `.env`, or set
+     them to your own values
    - `DHL_API_KEY` may stay empty; carrier tracking then returns nothing
 
    `APP_SECRET` must be set on a server. In the `dev` environment `.env.dev`
@@ -124,10 +124,18 @@ APP_ENV=test php -d memory_limit=1G bin/phpunit
 The suite does not fit in PHP's default memory limit, hence the `1G`.
 
 In the test environment Doctrine appends `_test` to the database name
-(`config/packages/doctrine.yaml`), so with the default `DATABASE_URL` the tests
-use `starlinger_reco_test`. `.env.local` is not read in the test environment;
-put a different connection in `.env.test.local`. Prepare the test database
-once:
+(`config/packages/doctrine.yaml`), so a `DATABASE_URL` that names
+`starlinger_reco` makes the tests use `starlinger_reco_test`. `.env.local` is
+not read in the test environment and the `DATABASE_URL` in `.env.test` holds
+placeholder credentials, so create `.env.test.local` (gitignored) with the
+login of your local MySQL:
+
+```bash
+DATABASE_URL="mysql://<user>:<password>@127.0.0.1:3306/starlinger_reco?serverVersion=8.0&charset=utf8mb4"
+```
+
+CI sets `DATABASE_URL` as an environment variable instead. Prepare the test
+database once:
 
 ```bash
 APP_ENV=test php bin/console doctrine:database:create --if-not-exists
@@ -201,18 +209,17 @@ Defaults are in `.env`; `.env.local.dist` is the template for a server.
 | `JWT_SECRET_KEY`, `JWT_PUBLIC_KEY` | Paths of the JWT keypair. |
 | `JWT_PASSPHRASE` | Passphrase of the JWT private key. |
 | `JWT_COOKIE_SECURE` | Whether the auth cookies carry the `Secure` flag. Must be `true` over https. |
-| `CORS_ALLOW_ORIGIN` | Regular expression of the frontend origins allowed to call the API. |
+| `CORS_ALLOW_ORIGIN` | Regular expression of the frontend origins allowed to call the API. In `prod` it must be set in `.env.prod.local` or as an environment variable (see Deployment notes). |
 | `MESSENGER_TRANSPORT_DSN` | Transport of the `async` queue. |
 | `MAILER_DSN` | Outgoing mail server. |
 | `LOCK_DSN` | Store used by the lock component. |
 | `CLIENT_APP_URL` | Public URL of the webshop. Used in e-mail links and in the `deepLink` fields. |
-| `ADMIN_APP_URL` | Public URL of the admin app. Present in the env files; the code does not read it. |
 | `ORDER_ADMIN_EMAIL` | Recipient of order and support notifications. |
 | `ORDER_SENDER_EMAIL` | Sender address of outgoing e-mail. |
 | `SUPPORT_EMAIL`, `SUPPORT_PHONE` | Optional. Support contact printed in customer e-mails. |
 | `DHL_API_KEY`, `DHL_API_BASE_URL` | DHL shipment tracking API. |
 | `TRACKING_REFRESH_INTERVAL` | How often the scheduler polls carriers, as a relative date string. |
-| `WKHTMLTOPDF_PATH`, `WKHTMLTOIMAGE_PATH` | Paths of the wkhtmltopdf binaries. |
+| `WKHTMLTOPDF_PATH` | Path of the wkhtmltopdf binary. |
 
 ## Deployment notes
 
@@ -220,10 +227,14 @@ Defaults are in `.env`; `.env.local.dist` is the template for a server.
   mail credentials, `DHL_API_KEY`) come from `.env.local` on the server or from
   real environment variables; none are committed. Host names and paths are set
   by the hosting environment.
-- Symfony loads `.env.prod` after `.env.local`. The committed `.env.prod` sets
-  `JWT_COOKIE_SECURE` and `CORS_ALLOW_ORIGIN`, so the allowed frontend origins
-  of a deployment are changed there, in `.env.prod.local` or with real
-  environment variables.
+- Symfony loads `.env.prod` after `.env.local`, so the committed `.env.prod`
+  overrides the server's `.env.local`. It sets `JWT_COOKIE_SECURE=true` and a
+  `CORS_ALLOW_ORIGIN` that matches no origin. Every deployment must therefore
+  set its allowed frontend origins in `.env.prod.local` (gitignored) or as a
+  real environment variable, for example
+  `CORS_ALLOW_ORIGIN='^https://(shop|admin)\.example\.com$'`. Until it does,
+  browsers cannot call the API: CORS preflights fail and cookie-authenticated
+  writes are rejected.
 - In `prod` the auth cookies are `SameSite=None; Partitioned`, which requires
   https.
 - Each environment has its own JWT keypair, generated on the server with

@@ -3,7 +3,6 @@
 namespace App\Service;
 
 use App\Entity\User;
-use App\Repository\UserRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Monolog\Attribute\WithMonologChannel;
 use Psr\Log\LoggerInterface;
@@ -23,7 +22,6 @@ class LoginAttemptService
 
     public function __construct(
         private EntityManagerInterface $entityManager,
-        private UserRepository $userRepository,
         private LoggerInterface $logger,
         private AuditLogger $audit
     ) {
@@ -132,34 +130,6 @@ class LoginAttemptService
                 $remainingMinutes
             ),
             'remainingMinutes' => $remainingMinutes,
-        ];
-    }
-
-    /**
-     * Manually unlock a user account (admin action)
-     */
-    public function unlockAccount(User $user): void
-    {
-        $user->resetFailedLoginAttempts();
-        $this->entityManager->flush();
-
-        $this->logger->info('Account manually unlocked', [
-            'user_id' => $user->getId(),
-            'user_email' => $user->getEmail(),
-        ]);
-    }
-
-    /**
-     * Get account status information
-     */
-    public function getAccountStatus(User $user): array
-    {
-        return [
-            'isLocked' => $user->isLocked(),
-            'failedAttempts' => $user->getFailedLoginAttempts(),
-            'lockedUntil' => $user->getLockedUntil()?->format(\DateTimeInterface::ATOM),
-            'lastFailedAt' => $user->getLastFailedLoginAt()?->format(\DateTimeInterface::ATOM),
-            'remainingLockMinutes' => $user->getRemainingLockMinutes(),
         ];
     }
 }

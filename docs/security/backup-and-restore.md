@@ -17,7 +17,7 @@ relative to the backend root on the server (`<backend-root>`).
 | 2 | Uploaded files | `public/uploads/` | Product images, documentation media, support ticket attachments (`media_directory` in `config/services.yaml`) |
 | 3 | DHL shipping labels | `var/storage/dhl-labels/` | Labels and shipment documents of the DHL Express booking. The folder exists only once that feature is deployed (it is not part of this branch) |
 | 4 | JWT keypair | `config/jwt/private.pem`, `config/jwt/public.pem` | Signs logins. Exists only on the server, never in git. Without it everyone must log in again (no data is lost) |
-| 5 | Environment files with secrets | `.env.local`, and `.env.local.php` if it exists | Database password, `APP_SECRET`, `JWT_PASSPHRASE`, SMTP and DHL credentials |
+| 5 | Environment files of the server | `.env.local`, `.env.prod.local`, and `.env.local.php` if it exists | Database password, `APP_SECRET`, `JWT_PASSPHRASE`, SMTP and DHL credentials, allowed frontend origins |
 | 6 | Security audit log | `var/log/audit-*.log` | 90 days of security events; evidence after an incident |
 
 Not backed up, because it is rebuilt from git: application code, `vendor/`, `var/cache/`,
@@ -118,6 +118,7 @@ fi
 
 # 4. Secrets: JWT keypair and env files
 secrets=(config/jwt .env.local)
+[ -f "$APP_ROOT/.env.prod.local" ] && secrets+=(.env.prod.local)
 [ -f "$APP_ROOT/.env.local.php" ] && secrets+=(.env.local.php)
 tar -C "$APP_ROOT" -czf "$work/secrets.tar.gz" "${secrets[@]}"
 
@@ -197,11 +198,11 @@ composer install --no-dev --optimize-autoloader
 **Step 3: Secrets**
 
 ```bash
-tar -C <backend-root> -xzf /root/restore/secrets.tar.gz     # config/jwt/*.pem, .env.local
+tar -C <backend-root> -xzf /root/restore/secrets.tar.gz     # config/jwt/*.pem, .env.local, .env.prod.local
 ```
 
-On a new server, check `DATABASE_URL`, `CORS_ALLOW_ORIGIN`, `CLIENT_APP_URL`,
-`ADMIN_APP_URL` and `DEFAULT_URI` in `.env.local` (see `.env.local.dist`). If the backup
+On a new server, check `DATABASE_URL`, `CLIENT_APP_URL` and `DEFAULT_URI` in `.env.local`
+(see `.env.local.dist`) and `CORS_ALLOW_ORIGIN` in `.env.prod.local`. If the backup
 follows a security incident, do **not** reuse the old secrets: create new ones
 (`incident-response.md`, section 4.3 D).
 
@@ -293,7 +294,7 @@ Checklist:
   SELECT MAX(created_at) FROM `order`;
   ```
 - [ ] Unpack `uploads.tar.gz`; open three images, one of them uploaded recently.
-- [ ] Unpack `secrets.tar.gz`; `config/jwt/private.pem`, `config/jwt/public.pem` and `.env.local` are there.
+- [ ] Unpack `secrets.tar.gz`; `config/jwt/private.pem`, `config/jwt/public.pem`, `.env.local` and `.env.prod.local` are there.
 - [ ] If possible, start the backend against the restored database and check `/health` and a login. In the test copy, first set `MAILER_DSN=null://null` in `.env.local` and do **not** start the worker, so no e-mail reaches real customers.
 - [ ] Measure the time from "start" to "login works"; compare it with the RTO.
 - [ ] Destroy the test machine and every decrypted file.

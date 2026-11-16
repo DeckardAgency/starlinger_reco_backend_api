@@ -222,24 +222,4 @@ class PriceCalculator implements ResetInterface
 
         return $items;
     }
-
-    /**
-     * Format item list for email display
-     */
-    public function formatItemListHtml(array $items, bool $showCustomPriceInfo = true): string
-    {
-        $itemsList = '';
-        foreach ($items as $item) {
-            $itemsList .= sprintf(
-                '%s x %d @ %s%s = %s<br>',
-                htmlspecialchars($item['name']),
-                $item['quantity'],
-                number_format($item['unitPrice'], 2),
-                ($showCustomPriceInfo && $item['isCustomPrice']) ? ' (Custom Price)' : '',
-                number_format($item['subtotal'], 2)
-            );
-        }
-
-        return $itemsList;
-    }
 }

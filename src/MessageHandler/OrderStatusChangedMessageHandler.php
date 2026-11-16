@@ -154,16 +154,12 @@ class OrderStatusChangedMessageHandler
                 }
             }
 
-            $orderHistory = $this->orderLogService->getOrderHistory($order);
-
             $templateParams = [
                 'order' => $order,
                 'status' => $newStatus,
                 'previousStatus' => $previousStatus,
                 'items' => $items,
                 'totalAmount' => $totalAmount,
-                'orderHistory' => $orderHistory,
-                'statusChangeCount' => count($orderHistory),
                 'base_url' => $this->getBaseUrl(),
                 'modifiedBy' => $modifiedBy,
                 'modifiedByName' => $this->getModifiedByName($modifiedBy),
@@ -241,7 +237,6 @@ class OrderStatusChangedMessageHandler
                 'items' => $items,
                 'totalAmount' => $totalAmount,
                 'base_url' => $this->getBaseUrl(),
-                'isFirstTimeCustomer' => $this->isFirstTimeCustomer($user),
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
             ];
@@ -301,23 +296,6 @@ class OrderStatusChangedMessageHandler
         // Configured customer-app URL (not $_SERVER['HTTP_HOST'], which is unset in
         // the async worker and host-header-poisonable if run synchronously).
         return rtrim($this->clientAppUrl, '/');
-    }
-
-    /**
-     * Check if this is the customer's first order
-     */
-    private function isFirstTimeCustomer($user): bool
-    {
-        $orderCount = $this->orderRepository->count([
-            'user' => $user,
-            'status' => [
-                Order::STATUS_DELIVERED,
-                Order::STATUS_SHIPPED,
-                Order::STATUS_IN_PROCESS
-            ]
-        ]);
-
-        return $orderCount === 0;
     }
 
     /**

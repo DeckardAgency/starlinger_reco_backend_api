@@ -70,7 +70,7 @@ class LoadTestDataCommand extends Command
 
             $productGroups = $this->loadProductGroups($io);
 
-            $client = $this->loadTestClient($io, $countries);
+            $client = $this->loadTestClient($io);
 
             $user = $this->loadTestUser($io, $client);
 
@@ -419,7 +419,7 @@ class LoadTestDataCommand extends Command
         return $groups;
     }
 
-    private function loadTestClient(SymfonyStyle $io, array $countries): Client
+    private function loadTestClient(SymfonyStyle $io): Client
     {
         $io->section('Loading Test Client');
 

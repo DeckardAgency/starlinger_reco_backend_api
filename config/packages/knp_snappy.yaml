@@ -3,7 +3,6 @@ knp_snappy:
         enabled:    true
         binary:     '%env(WKHTMLTOPDF_PATH)%'
         options:    []
+    # Only PDFs are generated (order export).
     image:
-        enabled:    true
-        binary:     '%env(WKHTMLTOIMAGE_PATH)%'
-        options:    []
+        enabled:    false

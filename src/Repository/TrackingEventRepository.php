@@ -98,23 +98,4 @@ class TrackingEventRepository extends ServiceEntityRepository
 
         return $keys;
     }
-
-    /**
-     * Has an event with this status + occurredAt already been recorded for the order?
-     */
-    public function existsForOrder(Order $order, string $status, \DateTimeInterface $occurredAt): bool
-    {
-        $count = (int) $this->createQueryBuilder('te')
-            ->select('COUNT(te.id)')
-            ->where('te.orderRef = :order')
-            ->andWhere('te.status = :status')
-            ->andWhere('te.occurredAt = :occurredAt')
-            ->setParameter('order', $order)
-            ->setParameter('status', $status)
-            ->setParameter('occurredAt', $occurredAt)
-            ->getQuery()
-            ->getSingleScalarResult();
-
-        return $count > 0;
-    }
 }

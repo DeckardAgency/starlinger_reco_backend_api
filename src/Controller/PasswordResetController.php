@@ -3,7 +3,6 @@
 namespace App\Controller;
 
 use App\Entity\User;
-use App\Repository\PasswordResetTokenRepository;
 use App\Repository\UserRepository;
 use App\Service\PasswordResetService;
 use App\Validator\PasswordPolicy;
@@ -28,7 +27,6 @@ class PasswordResetController extends AbstractController
     public function __construct(
         private readonly PasswordResetService $passwordResetService,
         private readonly UserRepository $userRepository,
-        private readonly PasswordResetTokenRepository $passwordResetTokenRepository,
         private readonly Security $security,
         private readonly ValidatorInterface $validator,
         private readonly EntityManagerInterface $entityManager,

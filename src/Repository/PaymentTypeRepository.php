@@ -22,60 +22,10 @@ class PaymentTypeRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find payment type by legacy ID (for migration)
-     */
-    public function findByLegacyId(int $legacyId): ?PaymentType
-    {
-        return $this->findOneBy(['legacyId' => $legacyId]);
-    }
-
-    /**
-     * Find payment type by provider code
-     */
-    public function findByProviderCode(string $providerCode): ?PaymentType
-    {
-        return $this->findOneBy(['providerCode' => $providerCode]);
-    }
-
-    /**
      * Find the default payment type
      */
     public function findDefault(): ?PaymentType
     {
         return $this->findOneBy(['useAsDefault' => true, 'isActive' => true]);
-    }
-
-    /**
-     * Find all active payment types
-     *
-     * @return PaymentType[]
-     */
-    public function findAllActive(): array
-    {
-        return $this->findBy(['isActive' => true], ['sortOrder' => 'ASC']);
-    }
-
-    /**
-     * Save a payment type to the database
-     */
-    public function save(PaymentType $paymentType, bool $flush = true): void
-    {
-        $this->getEntityManager()->persist($paymentType);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
-    }
-
-    /**
-     * Remove a payment type from the database
-     */
-    public function remove(PaymentType $paymentType, bool $flush = true): void
-    {
-        $this->getEntityManager()->remove($paymentType);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
     }
 }

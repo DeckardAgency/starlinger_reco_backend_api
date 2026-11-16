@@ -18,14 +18,6 @@ class PasswordResetTokenRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find a token by its value
-     */
-    public function findByToken(string $token): ?PasswordResetToken
-    {
-        return $this->findOneBy(['token' => $token]);
-    }
-
-    /**
      * Find a valid (pending and not expired) token by its value
      */
     public function findValidToken(string $token): ?PasswordResetToken
@@ -95,22 +87,6 @@ class PasswordResetTokenRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find all expired tokens (for cleanup)
-     *
-     * @return PasswordResetToken[]
-     */
-    public function findExpired(): array
-    {
-        return $this->createQueryBuilder('prt')
-            ->where('prt.expiresAt < :now')
-            ->andWhere('prt.status = :status')
-            ->setParameter('now', new \DateTime())
-            ->setParameter('status', PasswordResetToken::STATUS_PENDING)
-            ->getQuery()
-            ->getResult();
-    }
-
-    /**
      * Mark expired tokens as expired
      */
     public function markExpiredTokens(): int
@@ -146,44 +122,5 @@ class PasswordResetTokenRepository extends ServiceEntityRepository
             ->setParameter('threshold', $threshold)
             ->getQuery()
             ->execute();
-    }
-
-    /**
-     * Get statistics about password reset tokens
-     */
-    public function getStatistics(): array
-    {
-        $total = $this->count([]);
-        $pending = $this->count(['status' => PasswordResetToken::STATUS_PENDING]);
-        $used = $this->count(['status' => PasswordResetToken::STATUS_USED]);
-        $expired = $this->count(['status' => PasswordResetToken::STATUS_EXPIRED]);
-        $revoked = $this->count(['status' => PasswordResetToken::STATUS_REVOKED]);
-
-        return [
-            'total' => $total,
-            'pending' => $pending,
-            'used' => $used,
-            'expired' => $expired,
-            'revoked' => $revoked,
-            'usage_rate' => $total > 0 ? round(($used / $total) * 100, 2) : 0,
-        ];
-    }
-
-    /**
-     * Get all password reset tokens for a user with history
-     *
-     * @return PasswordResetToken[]
-     */
-    public function findByUser(User $user, int $limit = 20): array
-    {
-        return $this->createQueryBuilder('prt')
-            ->leftJoin('prt.createdBy', 'cb')
-            ->addSelect('cb')
-            ->where('prt.user = :user')
-            ->setParameter('user', $user)
-            ->orderBy('prt.createdAt', 'DESC')
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
     }
 }

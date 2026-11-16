@@ -20,28 +20,4 @@ class DiscountRepository extends ServiceEntityRepository
     {
         parent::__construct($registry, Discount::class);
     }
-
-    /**
-     * Save a discount to the database
-     */
-    public function save(Discount $discount, bool $flush = true): void
-    {
-        $this->getEntityManager()->persist($discount);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
-    }
-
-    /**
-     * Remove a discount from the database
-     */
-    public function remove(Discount $discount, bool $flush = true): void
-    {
-        $this->getEntityManager()->remove($discount);
-
-        if ($flush) {
-            $this->getEntityManager()->flush();
-        }
-    }
 }
