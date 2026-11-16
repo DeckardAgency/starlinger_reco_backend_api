@@ -25,6 +25,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['address:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['address:read']],
             denormalizationContext: ['groups' => ['address:write']],
             processor: \App\State\Processor\AddressClientProcessor::class
@@ -33,16 +34,18 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['address:read']]
         ),
         new Put(
+            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['address:read']],
             denormalizationContext: ['groups' => ['address:write']],
             processor: \App\State\Processor\AddressClientProcessor::class
         ),
         new Patch(
+            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['address:read']],
             denormalizationContext: ['groups' => ['address:write']],
             processor: \App\State\Processor\AddressClientProcessor::class
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['address:read']],
     denormalizationContext: ['groups' => ['address:write']]
@@ -54,6 +57,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['address:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['address:read']],
             denormalizationContext: ['groups' => ['address:write']],
             processor: \App\State\Processor\AddressClientProcessor::class

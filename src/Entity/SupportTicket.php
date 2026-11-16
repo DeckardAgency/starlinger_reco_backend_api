@@ -29,6 +29,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['support_ticket:read', 'media_item:read', 'user:read']],
         ),
         new Post(
+            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')",
             inputFormats: ['multipart' => ['multipart/form-data']],
             normalizationContext: ['groups' => ['support_ticket:read', 'media_item:read', 'user:read']],
             denormalizationContext: ['groups' => ['support_ticket:write']],
@@ -36,6 +37,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             processor: \App\State\SupportTicketProcessor::class
         ),
         new Patch(
+            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['support_ticket:read', 'media_item:read', 'user:read']],
             denormalizationContext: ['groups' => ['support_ticket:update']],
         ),

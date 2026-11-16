@@ -103,20 +103,27 @@ use Symfony\Component\Validator\Constraints as Assert;
             denormalizationContext: ['groups' => ['order:write']],
             processor: 'App\State\Processor\OrderPriceProcessor'
         ),
+        // Writes on an existing order: the role gate plus tenant ownership
+        // (OrderAccessVoter — on top of OrderClientExtension, which already 404s
+        // foreign orders). WHAT a non-admin may change is enforced in
+        // OrderPriceProcessor::assertCustomerUpdateAllowed (drafts only; past draft
+        // only the archive flag).
         new Put(
-            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')",
+            security: "(is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')) and is_granted('OWN_ORDER', object)",
             normalizationContext: ['groups' => ['order:read', 'order:item']],
             denormalizationContext: ['groups' => ['order:write']],
             processor: 'App\State\Processor\OrderPriceProcessor'
         ),
         new Patch(
-            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')",
+            security: "(is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')) and is_granted('OWN_ORDER', object)",
             normalizationContext: ['groups' => ['order:read', 'order:item']],
             denormalizationContext: ['groups' => ['order:write']],
             processor: 'App\State\Processor\OrderPriceProcessor'
         ),
+        // Only drafts can be deleted by non-admins: a submitted order is a business
+        // record Starlinger is processing (and it is debited on the purchase limit).
         new Delete(
-            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_ADMIN') or ((is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN')) and is_granted('OWN_ORDER', object) and object.isDraft())"
         ),
 
         // Multi-client checkout: one order per (managed) client, all-or-nothing.

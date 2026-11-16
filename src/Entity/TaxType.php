@@ -30,6 +30,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             cacheHeaders: ['max_age' => 3600]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['tax_type:read']],
             denormalizationContext: ['groups' => ['tax_type:write']]
         ),
@@ -38,14 +39,16 @@ use Symfony\Component\Validator\Constraints as Assert;
             cacheHeaders: ['max_age' => 3600]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['tax_type:read']],
             denormalizationContext: ['groups' => ['tax_type:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['tax_type:read']],
             denormalizationContext: ['groups' => ['tax_type:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['tax_type:read']],
     denormalizationContext: ['groups' => ['tax_type:write']]

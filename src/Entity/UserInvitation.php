@@ -22,6 +22,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['user_invitation:read']],
         ),
         new Post(
+            security: "is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['user_invitation:read']],
             denormalizationContext: ['groups' => ['user_invitation:create']],
             processor: InvitationCreatedProcessor::class
@@ -30,7 +31,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             security: "is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['user_invitation:read']],
         ),
-        new Delete(),
+        new Delete(security: "is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN')"),
     ],
     normalizationContext: ['groups' => ['user_invitation:read']],
     denormalizationContext: ['groups' => ['user_invitation:create']],

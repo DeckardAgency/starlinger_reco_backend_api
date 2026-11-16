@@ -30,6 +30,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['warehouse:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['warehouse:read']],
             denormalizationContext: ['groups' => ['warehouse:write']]
         ),
@@ -37,14 +38,16 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['warehouse:read']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['warehouse:read']],
             denormalizationContext: ['groups' => ['warehouse:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['warehouse:read']],
             denormalizationContext: ['groups' => ['warehouse:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['warehouse:read']],
     denormalizationContext: ['groups' => ['warehouse:write']]

@@ -14,11 +14,13 @@ use App\Service\DiscountResolver;
 use App\Service\PriceAdjuster;
 use App\Service\PriceCalculator;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\PersistentCollection;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Component\Workflow\Exception\TransitionException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 /**
@@ -93,6 +95,18 @@ final class OrderPriceProcessor implements ProcessorInterface
             }
         } else {
             $isNewOrder = true;
+        }
+
+        // Non-admins may only do to an existing order what the webshop offers.
+        if (!$isNewOrder && !$this->security->isGranted('ROLE_ADMIN')) {
+            $this->assertCustomerUpdateAllowed($data, $originalOrder ?? []);
+
+            // Past draft, the only thing left to change is the archive flag: persist
+            // it as-is. Running the pricing pipeline here would re-price a submitted
+            // order at today's prices on every (un)archive.
+            if (($originalOrder['status'] ?? null) !== Order::STATUS_DRAFT) {
+                return $this->persistProcessor->process($data, $operation, $uriVariables, $context);
+            }
         }
 
         $this->logger->info('Processing order for price calculation', [
@@ -516,6 +530,107 @@ final class OrderPriceProcessor implements ProcessorInterface
                 $this->creditSpending($entry['client'], $entry['amount']);
             }
         }
+    }
+
+    /**
+     * What a non-admin may change on an EXISTING order — exactly what the webshop does:
+     *
+     *  - a draft: edit it (items, addresses, references …) and submit it, i.e. the
+     *    status may stay `draft` or become `new`; nothing else;
+     *  - any order past draft: only (un)archive it (`isArchived`). Status, items,
+     *    prices, addresses and every other field are frozen — status changes, payment
+     *    registration, shipping and cancellation are Starlinger's (admin) actions.
+     *
+     * The owning user can never be reassigned.
+     *
+     * @param array<string, mixed> $originalOrder the order's persisted state
+     */
+    private function assertCustomerUpdateAllowed(Order $order, array $originalOrder): void
+    {
+        $oldStatus = $originalOrder['status'] ?? null;
+        $newStatus = $order->getStatus();
+
+        if (array_key_exists('user', $originalOrder) && $originalOrder['user'] !== $order->getUser()) {
+            throw new AccessDeniedHttpException('You are not allowed to reassign an order to another user.');
+        }
+
+        if ($oldStatus === Order::STATUS_DRAFT) {
+            if (!in_array($newStatus, [Order::STATUS_DRAFT, Order::STATUS_NEW], true)) {
+                throw new AccessDeniedHttpException(sprintf(
+                    'You are not allowed to change the order status from "%s" to "%s".',
+                    (string) $oldStatus,
+                    $newStatus
+                ));
+            }
+
+            return;
+        }
+
+        if ($newStatus !== $oldStatus) {
+            throw new AccessDeniedHttpException(sprintf(
+                'You are not allowed to change the order status from "%s" to "%s".',
+                (string) $oldStatus,
+                $newStatus
+            ));
+        }
+
+        $changed = array_diff($this->changedFields($order), ['isArchived']);
+        $items = $order->getItems();
+        if (!$items instanceof PersistentCollection || $items->isDirty()) {
+            $changed[] = 'items';
+        } elseif ($items->isInitialized()) {
+            foreach ($items as $item) {
+                if ($this->changedFields($item) !== []) {
+                    $changed[] = 'items';
+                    break;
+                }
+            }
+        }
+
+        if ($changed !== []) {
+            throw new AccessDeniedHttpException(sprintf(
+                'This order has already been submitted and can no longer be changed (%s).',
+                implode(', ', array_unique($changed))
+            ));
+        }
+    }
+
+    /**
+     * Mapped fields and to-one associations of a managed entity whose current value
+     * differs from the persisted one.
+     *
+     * @return string[]
+     */
+    private function changedFields(object $entity): array
+    {
+        $original = $this->entityManager->getUnitOfWork()->getOriginalEntityData($entity);
+        if ($original === []) {
+            return ['*']; // not loaded from the database: a new object
+        }
+
+        $metadata = $this->entityManager->getClassMetadata($entity::class);
+        $fields = $metadata->getFieldNames();
+        foreach ($metadata->getAssociationNames() as $association) {
+            if ($metadata->isSingleValuedAssociation($association)) {
+                $fields[] = $association;
+            }
+        }
+
+        $changed = [];
+        foreach ($fields as $field) {
+            if (!array_key_exists($field, $original)) {
+                continue;
+            }
+            $before = $original[$field];
+            $after = $metadata->getFieldValue($entity, $field);
+            $same = $before === $after
+                || ($before instanceof \DateTimeInterface && $after instanceof \DateTimeInterface && $before == $after);
+            if (!$same) {
+                $changed[] = $field;
+            }
+        }
+
+        return $changed;
     }
 
     /**

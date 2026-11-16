@@ -31,6 +31,7 @@ use Gedmo\Mapping\Annotation as Gedmo;
             normalizationContext: ['groups' => ['product_link:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product_link:read']],
             denormalizationContext: ['groups' => ['product_link:write']]
         ),
@@ -38,14 +39,16 @@ use Gedmo\Mapping\Annotation as Gedmo;
             normalizationContext: ['groups' => ['product_link:read']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product_link:read']],
             denormalizationContext: ['groups' => ['product_link:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product_link:read']],
             denormalizationContext: ['groups' => ['product_link:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['product_link:read']],
     denormalizationContext: ['groups' => ['product_link:write']],

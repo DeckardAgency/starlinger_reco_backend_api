@@ -65,6 +65,13 @@ class OrderDraftProcessor implements ProcessorInterface
         }
 
         // Determine the operation (save-draft or submit)
+        // Both endpoints act on DRAFTS. Without this, "save-draft" turned any own
+        // order — even a shipped one — back into an editable, deletable draft, and
+        // "submit" re-priced an order that was already submitted.
+        if (!$order->isDraft() && !$this->security->isGranted('ROLE_ADMIN')) {
+            throw new AccessDeniedHttpException('This order has already been submitted and can no longer be changed.');
+        }
+
         $path = $operation->getUriTemplate();
 
         if (str_contains($path, '/save-draft')) {

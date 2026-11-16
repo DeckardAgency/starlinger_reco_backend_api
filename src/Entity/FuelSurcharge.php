@@ -26,6 +26,7 @@ use Gedmo\Mapping\Annotation as Gedmo;
             normalizationContext: ['groups' => ['fuel_surcharge:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['fuel_surcharge:read']],
             denormalizationContext: ['groups' => ['fuel_surcharge:write']]
         ),
@@ -33,14 +34,16 @@ use Gedmo\Mapping\Annotation as Gedmo;
             normalizationContext: ['groups' => ['fuel_surcharge:read']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['fuel_surcharge:read']],
             denormalizationContext: ['groups' => ['fuel_surcharge:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['fuel_surcharge:read']],
             denormalizationContext: ['groups' => ['fuel_surcharge:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['fuel_surcharge:read']],
     denormalizationContext: ['groups' => ['fuel_surcharge:write']]

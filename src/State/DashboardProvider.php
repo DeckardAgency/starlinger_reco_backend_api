@@ -5,6 +5,7 @@ namespace App\State;
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProviderInterface;
 use App\ApiResource\DashboardResource;
+use App\Security\DashboardScope;
 use App\Service\DashboardService;
 use Symfony\Component\HttpFoundation\RequestStack;
 
@@ -12,11 +13,16 @@ class DashboardProvider implements ProviderInterface
 {
     public function __construct(
         private DashboardService $dashboardService,
-        private RequestStack $requestStack
+        private RequestStack $requestStack,
+        private DashboardScope $dashboardScope
     ) {}
 
     public function provide(Operation $operation, array $uriVariables = [], array $context = []): object|array|null
     {
+        // Tenant scope first: admins see all clients, everyone else only their own
+        // client's figures, and a non-admin without a client gets a 403.
+        $clientId = $this->dashboardScope->clientIdForCurrentUser();
+
         $request = $this->requestStack->getCurrentRequest();
 
         // Get date range from query parameters
@@ -32,7 +38,7 @@ class DashboardProvider implements ProviderInterface
             $endDate = new \DateTime($endDate);
         }
 
-        $data = $this->dashboardService->getPerformanceOverview($startDate, $endDate);
+        $data = $this->dashboardService->getPerformanceOverview($startDate, $endDate, $clientId);
 
         $resource = new DashboardResource();
         $resource->period = $data['period'];

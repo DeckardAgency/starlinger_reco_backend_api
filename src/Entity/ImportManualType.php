@@ -24,6 +24,7 @@ use Gedmo\Mapping\Annotation as Gedmo;
             normalizationContext: ['groups' => ['import_manual_type:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['import_manual_type:read']],
             denormalizationContext: ['groups' => ['import_manual_type:write']]
         ),
@@ -31,14 +32,16 @@ use Gedmo\Mapping\Annotation as Gedmo;
             normalizationContext: ['groups' => ['import_manual_type:read']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['import_manual_type:read']],
             denormalizationContext: ['groups' => ['import_manual_type:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['import_manual_type:read']],
             denormalizationContext: ['groups' => ['import_manual_type:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['import_manual_type:read']],
     denormalizationContext: ['groups' => ['import_manual_type:write']]

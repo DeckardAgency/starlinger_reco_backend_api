@@ -34,6 +34,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             paginationEnabled: false
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['country:read']],
             denormalizationContext: ['groups' => ['country:write']]
         ),
@@ -42,14 +43,16 @@ use Symfony\Component\Validator\Constraints as Assert;
             cacheHeaders: ['max_age' => 3600]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['country:read']],
             denormalizationContext: ['groups' => ['country:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['country:read']],
             denormalizationContext: ['groups' => ['country:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['country:read']],
     denormalizationContext: ['groups' => ['country:write']]

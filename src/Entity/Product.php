@@ -119,18 +119,21 @@ use ApiPlatform\OpenApi\Model;
             name: 'export_excel'
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product:read', 'product:item', 'media_item:read']],
             denormalizationContext: ['groups' => ['product:write', 'media_item:write']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product:read', 'product:item', 'media_item:read']],
             denormalizationContext: ['groups' => ['product:write', 'media_item:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product:read', 'product:item', 'media_item:read']],
             denormalizationContext: ['groups' => ['product:write', 'media_item:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['product:read', 'media_item:read']],
     denormalizationContext: ['groups' => ['product:write', 'media_item:write']]

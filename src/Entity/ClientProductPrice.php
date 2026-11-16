@@ -24,6 +24,7 @@ use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
             normalizationContext: ['groups' => ['client_product_price:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['client_product_price:read']],
             denormalizationContext: ['groups' => ['client_product_price:write']]
         ),
@@ -31,14 +32,16 @@ use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
             normalizationContext: ['groups' => ['client_product_price:read']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['client_product_price:read']],
             denormalizationContext: ['groups' => ['client_product_price:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['client_product_price:read']],
             denormalizationContext: ['groups' => ['client_product_price:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['client_product_price:read']],
     denormalizationContext: ['groups' => ['client_product_price:write']]

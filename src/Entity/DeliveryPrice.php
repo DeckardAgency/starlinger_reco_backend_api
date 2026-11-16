@@ -26,6 +26,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['delivery_price:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['delivery_price:read']],
             denormalizationContext: ['groups' => ['delivery_price:write']]
         ),
@@ -33,14 +34,16 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['delivery_price:read']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['delivery_price:read']],
             denormalizationContext: ['groups' => ['delivery_price:write']]
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['delivery_price:read']],
             denormalizationContext: ['groups' => ['delivery_price:write']]
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['delivery_price:read']],
     denormalizationContext: ['groups' => ['delivery_price:write']]

@@ -31,21 +31,24 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Get(normalizationContext: ['groups' => ['documentation:read', 'documentation:item']]),
         new GetCollection(normalizationContext: ['groups' => ['documentation:read']]),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['documentation:read', 'documentation:item']],
             denormalizationContext: ['groups' => ['documentation:write']],
             processor: DocumentationRevisionProcessor::class
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['documentation:read', 'documentation:item']],
             denormalizationContext: ['groups' => ['documentation:write']],
             processor: DocumentationRevisionProcessor::class
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['documentation:read', 'documentation:item']],
             denormalizationContext: ['groups' => ['documentation:write']],
             processor: DocumentationRevisionProcessor::class
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['documentation:read']],
     denormalizationContext: ['groups' => ['documentation:write']],

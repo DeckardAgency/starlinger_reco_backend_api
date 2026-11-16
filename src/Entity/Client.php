@@ -33,6 +33,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['client:read']]
         ),
         new Post(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['client:read']],
             denormalizationContext: ['groups' => ['client:write']]
         ),
@@ -41,16 +42,18 @@ use Symfony\Component\Validator\Constraints as Assert;
             normalizationContext: ['groups' => ['client:read', 'client:read:details']]
         ),
         new Put(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['client:read']],
             denormalizationContext: ['groups' => ['client:write']],
             processor: ClientUsersProcessor::class
         ),
         new Patch(
+            security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['client:read']],
             denormalizationContext: ['groups' => ['client:write']],
             processor: ClientUsersProcessor::class
         ),
-        new Delete()
+        new Delete(security: "is_granted('ROLE_ADMIN')")
     ],
     normalizationContext: ['groups' => ['client:read']],
     denormalizationContext: ['groups' => ['client:write']]

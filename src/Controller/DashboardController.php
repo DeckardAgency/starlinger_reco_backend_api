@@ -2,10 +2,9 @@
 
 namespace App\Controller;
 
-use App\Entity\User;
+use App\Security\DashboardScope;
 use App\Service\DashboardService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Annotation\Route;
@@ -15,7 +14,7 @@ class DashboardController extends AbstractController
 {
     public function __construct(
         private DashboardService $dashboardService,
-        private Security $security
+        private DashboardScope $dashboardScope
     ) {}
 
     #[Route('/dashboard/performance-overview', name: 'api_dashboard_performance_overview', methods: ['GET'])]
@@ -48,17 +47,7 @@ class DashboardController extends AbstractController
 
     private function getClientIdForCurrentUser(): ?int
     {
-        $user = $this->security->getUser();
-
-        if (!$user instanceof User) {
-            return null;
-        }
-
-        // Admins see all data
-        if (in_array('ROLE_ADMIN', $user->getRoles(), true)) {
-            return null;
-        }
-
-        return $user->getClient()?->getId();
+        // Admins: all clients (null). Others: own client. No client: 403 (fail closed).
+        return $this->dashboardScope->clientIdForCurrentUser();
     }
 }
