@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Functional;
+
+use App\Entity\Country;
+use App\Entity\DeliveryPrice;
+use App\Entity\DeliveryType;
+use App\Entity\FuelSurcharge;
+use App\Entity\PackagingPrice;
+use App\Entity\User;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+
+/**
+ * GET /api/v1/delivery-cost/calculate: price by DHL zone of the country and weight
+ * band, step pricing above the band, the latest fuel surcharge of the delivery
+ * type, and packaging by weight.
+ *
+ * The country gets a zone number no other row uses and every request names the
+ * test's own delivery type, so rows already in the database cannot match.
+ */
+final class OrderMoneyDeliveryCostApiTest extends WebTestCase
+{
+    use OrderLifecycleFixtures;
+
+    private const URL = '/api/v1/delivery-cost/calculate';
+
+    private User $customer;
+    private Country $country;
+    private Country $countryWithoutZone;
+    private DeliveryType $withFuel;
+    private DeliveryType $withoutFuel;
+    private int $zone;
+
+    protected function setUp(): void
+    {
+        $this->bootFixtures('omd');
+
+        $this->customer = $this->makeUser('customer', ['ROLE_CLIENT'], $this->makeClient('CO'));
+        $this->zone = random_int(1_000_000, 2_000_000_000);
+        $this->country = $this->makeCountry('ZONED', '20.00', $this->zone);
+        $this->countryWithoutZone = $this->makeCountry('NOZONE', '20.00', null);
+
+        $this->withFuel = $this->makeDeliveryType('Express');
+        $this->withoutFuel = $this->makeDeliveryType('Economy');
+
+        foreach ([$this->withFuel, $this->withoutFuel] as $type) {
+            // Up to 10 kg: flat 20.00, 3 days.
+            $this->makeDeliveryPrice($type, '0.0000', '10.0000', '20.00', 3);
+            // Above 10 kg: 30.00 plus 4.50 for every started 5 kg over 10 kg, 5 days.
+            $this->makeDeliveryPrice($type, '10.0001', null, '30.00', 5)
+                ->setStepStartsAt('10.0000')
+                ->setForEveryNextSize('5.0000')
+                ->setPriceBaseStep('4.50');
+        }
+
+        $this->makeFuelSurcharge($this->withFuel, '-10 days', '1.1000');
+        $this->makeFuelSurcharge($this->withFuel, '-1 day', '1.2500');
+        $this->makeFuelSurcharge($this->withFuel, '+5 days', '2.0000');
+        $this->em->flush();
+    }
+
+    protected function tearDown(): void
+    {
+        try {
+            $this->removeFixtures();
+        } finally {
+            parent::tearDown();
+        }
+    }
+
+    /** @return iterable<string, array{string, float, float, int}> */
+    public static function weights(): iterable
+    {
+        yield 'light parcel' => ['0.5', 20.0, 5.0, 3];
+        yield 'upper edge of the flat band' => ['10', 20.0, 5.0, 3];
+        yield 'one started step' => ['12', 34.5, 8.63, 5];
+        yield 'exactly one full step' => ['15', 34.5, 8.63, 5];
+        yield 'three started steps' => ['22', 43.5, 10.88, 5];
+    }
+
+    #[DataProvider('weights')]
+    public function testDeliveryCostByWeightWithFuelSurcharge(string $weight, float $deliveryCost, float $fuelCost, int $days): void
+    {
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => $weight, 'deliveryTypeId' => $this->withFuel->getId()]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        self::assertEquals($deliveryCost, $r['body']['deliveryCost']);
+        self::assertEquals(1.25, $r['body']['fuelSurchargeMultiplier'], 'The latest surcharge that is already in effect.');
+        self::assertEquals($fuelCost, $r['body']['fuelSurchargeCost']);
+        self::assertSame($days, $r['body']['deliveryDays']);
+        self::assertSame($this->zone, $r['body']['dhlZone']);
+        self::assertEquals((float) $weight, $r['body']['weight']);
+        self::assertStringContainsString('Express', (string) $r['body']['deliveryTypeName']);
+        self::assertEquals(
+            round(round($deliveryCost * 1.25, 2) + (float) $r['body']['packagingCost'], 2),
+            $r['body']['totalShippingCost'],
+            'Total = delivery with fuel surcharge + packaging.'
+        );
+    }
+
+    public function testDeliveryTypeWithoutFuelSurchargeUsesMultiplierOne(): void
+    {
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => '22', 'deliveryTypeId' => $this->withoutFuel->getId()]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        self::assertEquals(43.5, $r['body']['deliveryCost']);
+        self::assertEquals(1.0, $r['body']['fuelSurchargeMultiplier']);
+        self::assertEquals(0.0, $r['body']['fuelSurchargeCost']);
+        self::assertEquals(round(43.5 + (float) $r['body']['packagingCost'], 2), $r['body']['totalShippingCost']);
+    }
+
+    public function testPackagingCostByWeightIsAddedToTheTotal(): void
+    {
+        // A narrow band around an unusual weight; skip when a row of the shared
+        // database covers it as well (the lookup is global).
+        $weight = '7919.1234';
+        $others = (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM packaging_price WHERE size_from <= :w AND (size_to >= :w OR size_to IS NULL)',
+            ['w' => $weight]
+        );
+        if ($others > 0) {
+            self::markTestSkipped('Another packaging price row covers the probe weight.');
+        }
+        $packaging = (new PackagingPrice())
+            ->setName('Crate -' . $this->suffix)
+            ->setSizeFrom('7919.1230')
+            ->setSizeTo('7919.1240')
+            ->setPriceBase('12.3456');
+        $this->em->persist($packaging);
+        $this->em->flush();
+
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => $weight, 'deliveryTypeId' => $this->withoutFuel->getId()]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        // 30.00 + ceil((7919.1234 - 10) / 5) = 1582 steps x 4.50 = 7149.00
+        self::assertEquals(7149.0, $r['body']['deliveryCost']);
+        self::assertEquals(12.35, $r['body']['packagingCost'], 'Rounded to cents.');
+        self::assertEquals(7161.35, $r['body']['totalShippingCost']);
+    }
+
+    public function testCountryWithoutZoneCostsNothingAndSaysWhy(): void
+    {
+        $r = $this->calculate(['countryId' => $this->countryWithoutZone->getId(), 'weight' => '5', 'deliveryTypeId' => $this->withFuel->getId()]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        self::assertEquals(0, $r['body']['deliveryCost']);
+        self::assertEquals(0, $r['body']['totalShippingCost']);
+        self::assertNull($r['body']['deliveryDays']);
+        self::assertSame('No DHL zone configured for this country', $r['body']['message']);
+    }
+
+    public function testWeightOutsideEveryBandCostsNothingAndSaysWhy(): void
+    {
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => '-1', 'deliveryTypeId' => $this->withFuel->getId()]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        self::assertEquals(0, $r['body']['deliveryCost']);
+        self::assertEquals(0, $r['body']['totalShippingCost']);
+        self::assertSame('No price found for this weight and zone', $r['body']['message']);
+        self::assertSame($this->zone, $r['body']['dhlZone']);
+    }
+
+    public function testMissingWeightIsTreatedAsZero(): void
+    {
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'deliveryTypeId' => $this->withFuel->getId()]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        self::assertEquals(20.0, $r['body']['deliveryCost']);
+        self::assertEquals(0.0, $r['body']['weight']);
+    }
+
+    public function testCountryIsRequiredAndMustExist(): void
+    {
+        $missing = $this->calculate(['weight' => '5']);
+        self::assertSame(400, $missing['status'], json_encode($missing['body']));
+        self::assertSame('countryId is required', $missing['body']['error'] ?? null);
+
+        $zero = $this->calculate(['countryId' => 0, 'weight' => '5']);
+        self::assertSame(400, $zero['status'], json_encode($zero['body']));
+
+        $unknown = $this->calculate(['countryId' => 999999999, 'weight' => '5']);
+        self::assertSame(404, $unknown['status'], json_encode($unknown['body']));
+        self::assertSame('Country not found', $unknown['body']['error'] ?? null);
+    }
+
+    public function testCalculationNeedsAuthentication(): void
+    {
+        $r = $this->request('GET', self::URL . '?' . http_build_query(['countryId' => $this->country->getId(), 'weight' => '5']), null);
+
+        self::assertSame(401, $r['status']);
+    }
+
+    /** @return array{status:int, body:array<mixed>} */
+    private function calculate(array $query): array
+    {
+        return $this->request('GET', self::URL . '?' . http_build_query($query), $this->customer);
+    }
+
+    private function makeDeliveryType(string $tag): DeliveryType
+    {
+        $type = (new DeliveryType())->setName($tag . ' -' . $this->suffix)->setIsActive(true);
+        $this->em->persist($type);
+
+        return $type;
+    }
+
+    private function makeDeliveryPrice(DeliveryType $type, string $sizeFrom, ?string $sizeTo, string $priceBase, int $days): DeliveryPrice
+    {
+        $price = (new DeliveryPrice())
+            ->setName('Band ' . $sizeFrom . ' -' . $this->suffix)
+            ->setDeliveryType($type)
+            ->setDhlZone($this->zone)
+            ->setSizeFrom($sizeFrom)
+            ->setSizeTo($sizeTo)
+            ->setPriceBase($priceBase)
+            ->setDeliveryDays($days);
+        $this->em->persist($price);
+
+        return $price;
+    }
+
+    private function makeFuelSurcharge(DeliveryType $type, string $date, string $multiplier): FuelSurcharge
+    {
+        $surcharge = (new FuelSurcharge())
+            ->setName('Fuel ' . $multiplier . ' -' . $this->suffix)
+            ->setDeliveryType($type)
+            ->setDate(new \DateTime($date))
+            ->setFuelSurcharge($multiplier);
+        $this->em->persist($surcharge);
+
+        return $surcharge;
+    }
+}
