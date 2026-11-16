@@ -14,4 +14,4 @@ Rejects accidental commits of database dumps / credential data:
 
 Bypass for a reviewed false positive: `git commit --no-verify`.
 
-> Background: a full production dump was once committed (see `resources/db-patches/REMEDIATION-RUNBOOK.md`). This hook is a local backstop; a CI check is the stronger guard (tracked in the backlog).
+> Background: a full production dump was once committed (see `resources/db-patches/REMEDIATION-RUNBOOK.md`). This hook is a local backstop; the CI job "No database dumps in git" (`.github/workflows/ci.yml`) enforces the same rule on every push and pull request.

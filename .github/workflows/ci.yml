@@ -1,0 +1,236 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+
+# Least privilege: every job only needs to read the repository. No secrets are used.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PHP_VERSION: '8.3' # same minor as production (PHP-FPM 8.3)
+  PHP_EXTENSIONS: ctype, iconv, intl, pdo_mysql, gd, zip, dom, simplexml, xmlreader, xmlwriter, fileinfo, sodium, openssl
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Dependency advisories + static checks of the Symfony configuration.
+  # ---------------------------------------------------------------------------
+  checks:
+    name: Composer audit and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_ENV: test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Check dependencies for known vulnerabilities
+        run: composer audit --locked
+
+      - name: Lint the service container
+        run: php bin/console lint:container
+
+      - name: Lint YAML configuration
+        run: php bin/console lint:yaml config
+
+      - name: Validate Doctrine mapping
+        # Mapping only. The database sync check is skipped on purpose (no database in this job).
+        run: php bin/console doctrine:schema:validate --skip-sync
+
+  # ---------------------------------------------------------------------------
+  # PHPUnit against a throwaway MySQL 8.0.
+  #
+  # How the database is built — read before changing:
+  #  - config/packages/doctrine.yaml appends "_test" to the database name in the
+  #    test environment, so DATABASE_URL names "starlinger_reco" and the tests
+  #    use "starlinger_reco_test" (created by the service container below).
+  #  - The schema is created from the entity mapping (doctrine:schema:create).
+  #    Do NOT switch this to doctrine:migrations:migrate: the committed migrations
+  #    cannot build the schema from an empty database (Version20260423210006
+  #    fails on a foreign key).
+  #  - The tests create and delete their own fixtures; no seed data is imported.
+  #    app:create-agent-fixtures is loaded because ClientAgentApiTest is skipped
+  #    without it.
+  #  - The second DBAL connection ("legacy", LEGACY_DATABASE_URL) is only used by
+  #    the import commands. No test opens it, so it is left pointing at the
+  #    unreachable default from .env.
+  # ---------------------------------------------------------------------------
+  tests:
+    name: PHPUnit (MySQL 8.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: starlinger_reco_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+    env:
+      APP_ENV: test
+      # Throwaway values for the CI database and keypair — not secrets.
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/starlinger_reco?serverVersion=8.0&charset=utf8mb4
+      JWT_PASSPHRASE: ci-throwaway-passphrase
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Generate a throwaway JWT keypair
+        # config/jwt/*.pem is gitignored; the real keys exist only on the servers.
+        run: php bin/console lexik:jwt:generate-keypair --skip-if-exists
+
+      - name: Create the schema
+        run: |
+          php bin/console doctrine:database:create --if-not-exists
+          php bin/console doctrine:schema:create
+          php bin/console messenger:setup-transports
+
+      - name: Load the client-agent demo fixtures
+        run: php bin/console app:create-agent-fixtures
+
+      - name: Run PHPUnit
+        # 1G: the suite does not fit in PHP's default 128M.
+        run: php -d memory_limit=1G bin/phpunit
+
+  # ---------------------------------------------------------------------------
+  # Secret scanning (gitleaks) over the commits of this pull request / push.
+  # The binary is downloaded from the official release and checked against a
+  # pinned SHA-256; Dependabot cannot update it, so bump both values by hand.
+  # ---------------------------------------------------------------------------
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history, so the whole pushed range can be scanned
+          persist-credentials: false
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan the pushed commits
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          range=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            range="${PUSH_BEFORE}..${PUSH_AFTER}"
+          fi
+
+          if [ -n "$range" ]; then
+            echo "Scanning commits in ${range}"
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose --log-opts="$range" .
+          else
+            # New branch or force-push: the previous tip is unknown, scan everything.
+            echo "Scanning the full history"
+            "$RUNNER_TEMP/gitleaks" git --no-banner --redact --verbose .
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Server-side twin of .githooks/pre-commit: database dumps and credential rows
+  # must never be tracked (see resources/db-patches/REMEDIATION-RUNBOOK.md).
+  # ---------------------------------------------------------------------------
+  no-database-dumps:
+    name: No database dumps in git
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Reject SQL dumps and password hashes in SQL files
+        run: |
+          fail=0
+
+          # 1. File names that look like a dump.
+          dumps=$(git ls-files -- '*dump*.sql')
+          if [ -n "$dumps" ]; then
+            echo "::error::Tracked files look like database dumps:"
+            echo "$dumps"
+            fail=1
+          fi
+
+          # 2. Any tracked *.sql holding INSERT INTO together with a bcrypt or argon2
+          #    password hash, i.e. real user rows. (The hash prefixes are not spelled
+          #    out here on purpose: the local pre-commit hook would block this file.)
+          hashed=$(git grep -I -l -E --all-match -e 'INSERT INTO' -e '\$(2[aby]|argon2)' -- '*.sql' || true)
+          if [ -n "$hashed" ]; then
+            echo "::error::Tracked SQL files contain INSERT INTO together with password hashes:"
+            echo "$hashed"
+            fail=1
+          fi
+
+          if [ "$fail" -ne 0 ]; then
+            echo "Remove the files, purge them from history and rotate what they exposed."
+            echo "See resources/db-patches/REMEDIATION-RUNBOOK.md."
+            exit 1
+          fi
+          echo "No database dumps or credential rows tracked."
