@@ -92,7 +92,7 @@ final class AuthHardeningApiTest extends WebTestCase
         self::assertContains($this->login($user->getEmail(), self::PASSWORD)['status'], [200, 204]);
     }
 
-    public function testLockedUserIsRejectedOnTheJwtFirewall(): void
+    public function testLockoutDoesNotEndAnExistingSession(): void
     {
         $user = $this->makeUser('locked-jwt', ['ROLE_CLIENT'], $this->companyA);
         self::assertSame(200, $this->request('GET', '/api/me', $user)['status']);
@@ -100,7 +100,10 @@ final class AuthHardeningApiTest extends WebTestCase
         $this->reload($user)->setLockedUntil(new \DateTime('+10 minutes'));
         $this->em->flush();
 
-        self::assertSame(401, $this->request('GET', '/api/me', $user)['status']);
+        // The lock blocks new logins only — otherwise five wrong passwords from a
+        // stranger would log the real user out.
+        self::assertSame(200, $this->request('GET', '/api/me', $user)['status']);
+        self::assertSame(401, $this->login($user->getEmail(), self::PASSWORD)['status']);
     }
 
     public function testFailedLoginByUsernameCountsTowardsTheLockout(): void

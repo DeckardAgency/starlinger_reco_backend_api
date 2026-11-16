@@ -53,7 +53,7 @@ class ClientExcelController extends AbstractController
             $sheet->setCellValue('E' . $row, $client->getPhoneNumber());
             $sheet->setCellValue('F' . $row, $client->getAddress());
             $sheet->setCellValue('G' . $row, $client->getVatNumber());
-            $sheet->setCellValue('H' . $row, $client->getAccountType());
+            $sheet->setCellValue('H' . $row, $client->getIsClientAgent() ? 'Agent' : 'Customer');
             $sheet->setCellValue('I' . $row, $client->getIsActive() ? 'Yes' : 'No');
             $sheet->setCellValue('J' . $row, $client->getIsArchived() ? 'Yes' : 'No');
             $sheet->setCellValue('K' . $row, $client->getIsLegalEntity() ? 'Yes' : 'No');

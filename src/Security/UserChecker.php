@@ -8,24 +8,21 @@ use Symfony\Component\Security\Core\User\UserCheckerInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
- * Rejects locked and deactivated accounts on every firewall that authenticates
- * users (login, JWT api, refresh) — wired via `user_checker` in security.yaml.
+ * Rejects deactivated accounts on the firewalls that carry an existing session
+ * (JWT api, refresh) — wired via `user_checker` in security.yaml.
  *
- * Runs in checkPreAuth, i.e. BEFORE the password is verified: a locked account
- * stays locked until `lockedUntil` passes, even when the correct password is sent.
+ * The lockout is deliberately NOT checked here: it is a brute-force brake on the
+ * login form (see LoginUserChecker). Enforcing it on live sessions would let anyone
+ * who knows an e-mail address end that user's session with five wrong passwords.
  *
- * The message is deliberately the same generic text a wrong password yields, so
- * the response never tells a caller whether an account is locked or deactivated.
+ * The message is the same generic text a wrong password yields, so the response
+ * never tells a caller why the account was refused.
  */
-final class UserChecker implements UserCheckerInterface
+class UserChecker implements UserCheckerInterface
 {
     public function checkPreAuth(UserInterface $user): void
     {
-        if (!$user instanceof User) {
-            return;
-        }
-
-        if ($user->isLocked() || !$user->getIsActive()) {
+        if ($user instanceof User && !$user->getIsActive()) {
             throw new CustomUserMessageAccountStatusException('Invalid credentials.');
         }
     }
