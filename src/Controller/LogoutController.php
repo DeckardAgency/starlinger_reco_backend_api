@@ -12,6 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
  * Stateless-JWT logout: clears the HttpOnly access + refresh cookies and revokes the
@@ -34,6 +35,7 @@ class LogoutController extends AbstractController
     }
 
     #[Route('/api/logout', name: 'api_logout', methods: ['POST'])]
+    #[IsGranted('ROLE_USER')]
     public function logout(): JsonResponse
     {
         $user = $this->security->getUser();

@@ -65,11 +65,6 @@ services:
         arguments:
             $invitationExpirationDays: '%app.invitation_expiration_days%'
 
-    App\Security\JwtAuthenticationSuccessHandler:
-        decorates: lexik_jwt_authentication.handler.authentication_success
-        decoration_priority: 10
-        public: false
-
     App\State\Processor\OrderPriceProcessor:
         arguments:
             $persistProcessor: '@api_platform.doctrine.orm.state.persist_processor'

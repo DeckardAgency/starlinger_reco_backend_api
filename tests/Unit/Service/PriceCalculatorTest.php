@@ -59,13 +59,6 @@ final class PriceCalculatorTest extends TestCase
         // 15 % off 9.99 is 8.4915; a price is expected in whole cents.
         $custom = (new ClientProductPrice())->setPrice(9.99)->setDiscountPercentage(15.0);
 
-        if ($custom->getEffectivePrice() !== 8.49) {
-            self::markTestIncomplete(sprintf(
-                'ClientProductPrice::getEffectivePrice() is not rounded to cents: 15 %% off 9.99 gives %s instead of 8.49.',
-                json_encode($custom->getEffectivePrice())
-            ));
-        }
-
         self::assertSame(8.49, $custom->getEffectivePrice());
     }
 

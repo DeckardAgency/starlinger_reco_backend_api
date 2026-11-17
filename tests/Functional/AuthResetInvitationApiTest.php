@@ -510,6 +510,50 @@ final class AuthResetInvitationApiTest extends WebTestCase
         self::assertNull($this->invitation('overflow'));
     }
 
+    public function testInvitationCannotBeCompletedOnceTheCompanyIsFull(): void
+    {
+        $company = $this->makeClient('A');
+        $company->setMaxActiveUsers(1);
+        $this->em->flush();
+        // Invited while there was room; the seat was taken before the invitee answered.
+        $token = $this->makeInvitation('late', UserInvitation::STATUS_PENDING, '+7 days', ['ROLE_USER', 'ROLE_CLIENT'], $company->getId());
+        $this->makeUser('seated', ['ROLE_CLIENT'], $company);
+
+        $answer = $this->complete($token, 'Brand-New-Pass-7');
+
+        self::assertSame(409, $answer['status'], json_encode($answer['body']));
+        self::assertStringContainsString('maximum number of active users', (string) ($answer['body']['error'] ?? ''));
+        self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $this->email('late')]));
+        self::assertSame(UserInvitation::STATUS_PENDING, $this->invitation('late')->getStatus());
+    }
+
+    public function testNewUserForACompanyAtItsUserLimitIsRefused(): void
+    {
+        $company = $this->makeClient('A');
+        $company->setMaxActiveUsers(1);
+        $this->em->flush();
+        $this->makeUser('seated', ['ROLE_CLIENT'], $company);
+        $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
+
+        $payload = [
+            'email' => $this->email('extra'),
+            'plainPassword' => 'Brand-New-Pass-7',
+            'firstName' => 'Extra',
+            'lastName' => 'Person',
+            'roles' => ['ROLE_CLIENT'],
+            'client' => '/api/v1/clients/' . $company->getId(),
+        ];
+        $answer = $this->asUser($admin, 'POST', '/api/v1/users', $payload);
+
+        self::assertSame(422, $answer['status'], json_encode($answer['body']));
+        self::assertStringContainsString('maximum limit of 1 active users', (string) json_encode($answer['body']));
+        self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $this->email('extra')]));
+
+        // An inactive account takes no seat.
+        $inactive = $this->asUser($admin, 'POST', '/api/v1/users', ['isActive' => false] + $payload);
+        self::assertSame(201, $inactive['status'], json_encode($inactive['body']));
+    }
+
     // --- invitations: verify ------------------------------------------------------
 
     public function testPendingInvitationIsVerifiedWithoutLeakingMoreThanTheName(): void

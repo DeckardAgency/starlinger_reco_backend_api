@@ -182,14 +182,39 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame(201, $r['status'], json_encode($r['body']));
 
         $unitPrice = $r['body']['items'][0]['unitPrice'];
-        if ((float) $unitPrice !== 8.49) {
-            self::markTestIncomplete(sprintf(
-                'A client price with a discount percentage is stored unrounded: unit price %s instead of 8.49.',
-                json_encode($unitPrice)
-            ));
-        }
 
         self::assertSame(8.49, (float) $unitPrice);
+    }
+
+    public function testQuantityAboveTheProductOrderLimitIsRejected(): void
+    {
+        $limited = $this->makeProduct('LIMIT', 10.0)->setQuoteItemLimit(5);
+        $this->em->flush();
+
+        $over = $this->order($this->customer, $limited, 6);
+        self::assertSame(422, $over['status'], json_encode($over['body']));
+        self::assertSame(['items[0].quantity'], array_column($over['body']['violations'] ?? [], 'propertyPath'));
+        self::assertSame(0, $this->orderCountOf($this->customer));
+        self::assertSame(0.0, $this->amountSpent($this->company));
+
+        $atLimit = $this->order($this->customer, $limited, 5);
+        self::assertSame(201, $atLimit['status'], json_encode($atLimit['body']));
+        self::assertSame(5, $atLimit['body']['items'][0]['quantity']);
+    }
+
+    public function testQuantityIsRoundedUpToTheOrderStepButNotPastTheLimit(): void
+    {
+        $stepped = $this->makeProduct('STEP', 10.0)->setQtyStep(5)->setQuoteItemLimit(12);
+        $this->em->flush();
+
+        $rounded = $this->order($this->customer, $stepped, 7);
+        self::assertSame(201, $rounded['status'], json_encode($rounded['body']));
+        self::assertSame(10, $rounded['body']['items'][0]['quantity']);
+
+        // 11 would round to 15; the webshop stops at the limit and so does the API.
+        $clamped = $this->order($this->customer, $stepped, 11);
+        self::assertSame(201, $clamped['status'], json_encode($clamped['body']));
+        self::assertSame(12, $clamped['body']['items'][0]['quantity']);
     }
 
     public function testOrderTotalIsAnAmountInCents(): void
@@ -201,12 +226,6 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame(201, $r['status'], json_encode($r['body']));
 
         $total = $r['body']['totalAmount'];
-        if ((float) $total !== 0.3) {
-            self::markTestIncomplete(sprintf(
-                'Order totals are not rounded to cents: 3 x 0.10 is reported as %s instead of 0.3.',
-                json_encode($total)
-            ));
-        }
 
         self::assertSame(0.3, (float) $total);
     }
@@ -618,14 +637,6 @@ final class OrderMoneyPricingApiTest extends WebTestCase
                 'items' => [['product' => $this->iri($this->product), 'quantity' => 2]],
             ]],
         ]);
-
-        if ($r['status'] === 201) {
-            self::markTestIncomplete(sprintf(
-                'POST /orders/checkout does not enforce its operation security: a ROLE_FINANCE user placed an order (%d stored, client debited %.2f).',
-                $this->orderCountOf($finance),
-                $this->amountSpent($this->company)
-            ));
-        }
 
         self::assertSame(403, $r['status'], json_encode($r['body']));
         self::assertSame(0, $this->orderCountOf($finance));

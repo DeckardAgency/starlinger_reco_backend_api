@@ -97,7 +97,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             name: 'order_export_pdf'
         ),
         new Post(
-            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')",
+            security: "is_granted('CAN_SHOP')",
             normalizationContext: ['groups' => ['order:read', 'order:item']],
             denormalizationContext: ['groups' => ['order:write']],
             processor: 'App\State\Processor\OrderPriceProcessor'
@@ -108,13 +108,13 @@ use Symfony\Component\Validator\Constraints as Assert;
         // OrderPriceProcessor::assertCustomerUpdateAllowed (drafts only; past draft
         // only the archive flag).
         new Put(
-            security: "(is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')) and is_granted('OWN_ORDER', object)",
+            security: "is_granted('CAN_SHOP') and is_granted('OWN_ORDER', object)",
             normalizationContext: ['groups' => ['order:read', 'order:item']],
             denormalizationContext: ['groups' => ['order:write']],
             processor: 'App\State\Processor\OrderPriceProcessor'
         ),
         new Patch(
-            security: "(is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')) and is_granted('OWN_ORDER', object)",
+            security: "is_granted('CAN_SHOP') and is_granted('OWN_ORDER', object)",
             normalizationContext: ['groups' => ['order:read', 'order:item']],
             denormalizationContext: ['groups' => ['order:write']],
             processor: 'App\State\Processor\OrderPriceProcessor'
@@ -132,7 +132,7 @@ use Symfony\Component\Validator\Constraints as Assert;
             uriTemplate: '/orders/checkout',
             name: 'order_checkout',
             controller: OrderCheckoutController::class,
-            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')",
+            security: "is_granted('CAN_SHOP')",
             inputFormats: ['jsonld' => ['application/ld+json'], 'json' => ['application/json']],
             outputFormats: ['jsonld' => ['application/ld+json'], 'json' => ['application/json']],
             read: false,
@@ -189,7 +189,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                 summary: 'Saves an order as draft',
                 description: 'Saves or updates the order as a draft'
             ),
-            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')",
+            security: "is_granted('CAN_SHOP')",
             denormalizationContext: ['groups' => ['order:write']],
             read: false,
             processor: OrderDraftProcessor::class
@@ -200,7 +200,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                 summary: 'Submits an order from draft',
                 description: 'Converts a draft order to a pending order'
             ),
-            security: "is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_ADMIN') or is_granted('ROLE_USER_CLIENT_AGENT')",
+            security: "is_granted('CAN_SHOP')",
             denormalizationContext: ['groups' => ['order:write']],
             read: false,
             processor: OrderDraftProcessor::class
@@ -380,6 +380,7 @@ class Order
     #[ORM\OneToMany(targetEntity: OrderItem::class, mappedBy: 'orderRef', cascade: ['persist', 'remove'], orphanRemoval: true, fetch: 'EXTRA_LAZY')]
     #[Groups(['order:item', 'order:write'])]
     #[ApiProperty(readableLink: true, writableLink: true)]
+    #[Assert\Valid]
     private Collection $items;
 
     #[ORM\ManyToOne(targetEntity: User::class, inversedBy: 'orders')]
@@ -565,10 +566,11 @@ class Order
             $totalTax += $item->getTaxAmount();
         }
 
-        $this->totalAmount = $total;
-        $this->subtotalBeforeDiscount = $subtotalBeforeDiscount;
-        $this->totalDiscount = max(0, $subtotalBeforeDiscount - $total);
-        $this->totalTax = $totalTax;
+        // Sums of cent amounts are rounded again: float addition drifts (3 x 0.10).
+        $this->totalAmount = round($total, 2);
+        $this->subtotalBeforeDiscount = round($subtotalBeforeDiscount, 2);
+        $this->totalDiscount = round(max(0, $subtotalBeforeDiscount - $total), 2);
+        $this->totalTax = round($totalTax, 2);
 
         return $this;
     }

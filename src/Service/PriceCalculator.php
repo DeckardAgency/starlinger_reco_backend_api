@@ -161,10 +161,10 @@ class PriceCalculator implements ResetInterface
                 }
             }
 
-            $totalAmount += ($unitPrice * $quantity);
+            $totalAmount += round($unitPrice * $quantity, 2);
         }
 
-        return $totalAmount;
+        return round($totalAmount, 2);
     }
 
     /**
@@ -209,7 +209,7 @@ class PriceCalculator implements ResetInterface
                 $isCustomPrice = false;
             }
 
-            $subtotal = $unitPrice * $item->getQuantity();
+            $subtotal = round($unitPrice * $item->getQuantity(), 2);
 
             $items[] = [
                 'name' => $product->getName(),

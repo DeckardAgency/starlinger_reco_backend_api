@@ -74,9 +74,10 @@ final class ActiveUserLimitValidatorTest extends ConstraintValidatorTestCase
     public function testUserThatWasAlreadyActiveIsNotCountedAgain(): void
     {
         $this->em->expects(self::never())->method('getRepository');
-        $this->originalData = ['isActive' => true, 'firstName' => 'Jane'];
+        $user = $this->user(1);
+        $this->originalData = ['isActive' => true, 'firstName' => 'Jane', 'client' => $user->getClient()];
 
-        $this->validator->validate($this->user(1), new ActiveUserLimit());
+        $this->validator->validate($user, new ActiveUserLimit());
 
         $this->assertNoViolation();
     }

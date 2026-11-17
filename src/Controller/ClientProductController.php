@@ -14,6 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Annotation\Route;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[Route('/api/v1')]
 class ClientProductController extends AbstractController
@@ -29,6 +30,8 @@ class ClientProductController extends AbstractController
     ) {}
 
     #[Route('/client/{clientId}/products', name: 'api_client_products', methods: ['GET'])]
+    // Own client only for non-admins, see assertClientAccess().
+    #[IsGranted('ROLE_USER')]
     public function getClientProducts(string $clientId, Request $request): JsonResponse
     {
         $this->assertClientAccess($clientId);
@@ -58,6 +61,7 @@ class ClientProductController extends AbstractController
     }
 
     #[Route('/client/products', name: 'api_current_client_products', methods: ['GET'])]
+    #[IsGranted('ROLE_USER')]
     public function getCurrentClientProducts(Request $request): JsonResponse
     {
         $user = $this->getUser();
@@ -70,6 +74,7 @@ class ClientProductController extends AbstractController
     }
 
     #[Route('/client/{clientId}/products/{productId}/price', name: 'api_set_client_product_price', methods: ['POST'])]
+    #[IsGranted('ROLE_ADMIN')]
     public function setClientProductPrice(string $clientId, string $productId, Request $request): JsonResponse
     {
         // Authorization runs outside the try so denials surface as 401/403, not a masked 500.

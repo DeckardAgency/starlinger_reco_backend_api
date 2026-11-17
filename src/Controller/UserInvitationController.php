@@ -6,6 +6,7 @@ use App\Entity\User;
 use App\Repository\UserInvitationRepository;
 use App\Repository\UserRepository;
 use App\Service\AuditLogger;
+use App\Validator\ActiveUserLimit;
 use App\Validator\PasswordPolicy;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
@@ -110,6 +111,14 @@ class UserInvitationController extends AbstractController
             $user->setClient($invitation->getClient());
         }
         $user->setPassword($this->passwordHasher->hashPassword($user, (string) $data['password']));
+
+        // The invited user takes an active seat of the client like any other new user.
+        $limitViolations = $this->validator->validate($user, new ActiveUserLimit());
+        if (count($limitViolations) > 0) {
+            return $this->json([
+                'error' => 'This company has reached its maximum number of active users. Please contact your administrator.',
+            ], Response::HTTP_CONFLICT);
+        }
 
         $invitation->markAsCompleted();
 

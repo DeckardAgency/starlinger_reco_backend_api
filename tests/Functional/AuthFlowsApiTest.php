@@ -296,10 +296,7 @@ final class AuthFlowsApiTest extends WebTestCase
         $refreshed = $this->call('POST', '/api/token/refresh', null, ['refresh_token' => $token]);
         self::assertContains($refreshed['status'], [200, 204]);
 
-        if (!isset($refreshed['cookies']['BEARER']) || isset($refreshed['body']['token'])) {
-            self::markTestIncomplete('Token refresh returns the access token in the body and sets no BEARER cookie, so a browser session is never renewed.');
-        }
-
+        self::assertArrayHasKey('BEARER', $refreshed['cookies']);
         $bearer = $refreshed['cookies']['BEARER'];
         self::assertTrue($bearer->isHttpOnly());
         self::assertSame('/', $bearer->getPath());
@@ -334,9 +331,9 @@ final class AuthFlowsApiTest extends WebTestCase
             self::assertArrayNotHasKey('BEARER', $response['cookies'], $name);
         }
 
-        // Without any token the refresh authenticator does not engage at all.
+        // Without any token the refresh is refused like any other failed refresh.
         $missing = $this->call('POST', '/api/token/refresh');
-        self::assertContains($missing['status'], [401, 404]);
+        self::assertSame(401, $missing['status']);
         self::assertArrayNotHasKey('BEARER', $missing['cookies']);
         self::assertSame(1, $this->countRefreshTokens($user), 'a refused refresh consumes nothing');
     }

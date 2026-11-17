@@ -19,6 +19,7 @@ use Symfony\Component\Workflow\Event\GuardEvent;
 use Symfony\Component\Workflow\Marking;
 use Symfony\Component\Workflow\Transition;
 use Symfony\Component\Workflow\WorkflowInterface;
+use Symfony\Component\Yaml\Yaml;
 
 final class OrderWorkflowSubscriberTest extends TestCase
 {
@@ -122,17 +123,6 @@ final class OrderWorkflowSubscriberTest extends TestCase
         self::assertSame([], $this->dispatched);
     }
 
-    public function testDispatchGuardBlocksAnOrderWithoutShippingAddress(): void
-    {
-        $order = (new Order())->setId(77);
-        $blocked = $this->guard($order, 'dispatch');
-        self::assertTrue($blocked->isBlocked());
-        self::assertSame('Cannot dispatch order without shipping address', $blocked->getTransitionBlockerList()->getIterator()->current()->getMessage());
-
-        $order->setShippingAddress('Main Street 1, Vienna');
-        self::assertFalse($this->guard($order, 'dispatch')->isBlocked());
-    }
-
     public function testOtherTransitionsAreNotGuarded(): void
     {
         $order = (new Order())->setId(77);
@@ -148,11 +138,36 @@ final class OrderWorkflowSubscriberTest extends TestCase
         $order->setStatus(Order::STATUS_READY_FOR_SHIPMENT);
 
         $event = $this->guard($order, 'ship');
-
-        if (!$event->isBlocked()) {
-            self::markTestIncomplete('The shipping-address guard listens for a "dispatch" transition; the workflow calls it "ship", so the guard never applies.');
-        }
         self::assertTrue($event->isBlocked());
+        self::assertSame(
+            'An order cannot be shipped without a shipping address.',
+            $event->getTransitionBlockerList()->getIterator()->current()->getMessage()
+        );
+
+        $order->setShippingAddress('Main Street 1, Vienna');
+        self::assertFalse($this->guard($order, 'ship')->isBlocked());
+    }
+
+    public function testEveryGuardedTransitionExistsInTheWorkflow(): void
+    {
+        $config = Yaml::parseFile(dirname(__DIR__, 3) . '/config/packages/workflow.yaml');
+        $transitions = array_keys($config['framework']['workflows']['order']['transitions']);
+
+        self::assertNotSame([], OrderWorkflowSubscriber::GUARDED_TRANSITIONS);
+        self::assertSame(
+            [],
+            array_values(array_diff(OrderWorkflowSubscriber::GUARDED_TRANSITIONS, $transitions)),
+            'onGuard() names a transition the order workflow does not define, so that guard never runs.'
+        );
+
+        // The guard really acts on each transition it declares.
+        foreach (OrderWorkflowSubscriber::GUARDED_TRANSITIONS as $transition) {
+            self::assertTrue($this->guard((new Order())->setId(77), $transition)->isBlocked(), $transition);
+        }
+        // And on nothing the declaration leaves out.
+        foreach (array_diff($transitions, OrderWorkflowSubscriber::GUARDED_TRANSITIONS) as $transition) {
+            self::assertFalse($this->guard((new Order())->setId(77), $transition)->isBlocked(), $transition);
+        }
     }
 
     /** @param string|string[] $from */

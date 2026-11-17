@@ -16,6 +16,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Mime\MimeTypes;
 use ApiPlatform\Metadata\Operation;
 use Symfony\Component\Serializer\SerializerInterface;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[AsController]
 final class CreateMediaItemAction extends AbstractController implements ProcessorInterface
@@ -29,6 +30,8 @@ final class CreateMediaItemAction extends AbstractController implements Processo
         $this->uploadDirectory = $uploadDirectory;
     }
 
+    // The operation's `security` is not evaluated for a custom controller.
+    #[IsGranted('ROLE_ADMIN')]
     public function __invoke(Request $request): Response
     {
         $mediaItem = $this->handleUpload($request);

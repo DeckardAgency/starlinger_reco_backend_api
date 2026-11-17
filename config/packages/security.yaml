@@ -18,7 +18,7 @@ security:
             pattern: ^/(_(profiler|wdt)|css|images|js)/
             security: false
         login:
-            pattern: ^/api/login_check
+            pattern: ^/api/login_check$
             stateless: true
             provider: app_user_provider
             # Deactivated accounts are rejected on every authenticating firewall
@@ -38,7 +38,8 @@ security:
         # access_control is consulted. Password reset and invitation completion
         # would fail for any browser still carrying an old cookie.
         public_auth:
-            pattern: ^/api/(auth/(forgot-password|reset-password|validate-reset-token)|user_invitations/(verify|complete))
+            # Anchored: only these exact endpoints leave the authenticated firewall.
+            pattern: ^/api/(auth/(forgot-password|reset-password)|user_invitations/complete|(auth/validate-reset-token|user_invitations/verify)/[^/]+)$
             stateless: true
             security: false
 
@@ -48,7 +49,7 @@ security:
         # than PUBLIC_ACCESS because a stale BEARER cookie would otherwise be
         # rejected (401) before access_control is consulted (see public_auth above).
         api_docs:
-            pattern: ^/api/v1/docs
+            pattern: ^/api/v1/docs(\.[a-z]+)?$
             stateless: true
             security: false
 
@@ -64,10 +65,13 @@ security:
         # change authenticator priority), so refresh lives on a firewall that has
         # no jwt authenticator at all.
         refresh:
-            pattern: ^/api/token/refresh
+            pattern: ^/api/token/refresh$
             stateless: true
             user_checker: App\Security\UserChecker
-            refresh_jwt: ~
+            # With a check path a refresh call without a token is rejected (401)
+            # instead of falling through to a route that has no controller (404).
+            refresh_jwt:
+                check_path: /api/token/refresh
 
         api:
             pattern: ^/api
@@ -86,26 +90,26 @@ security:
 
     access_control:
         # Public endpoints - these must be listed first
-        - { path: ^/api/login_check, roles: PUBLIC_ACCESS }
-        - { path: ^/api/token/refresh, roles: PUBLIC_ACCESS }
-        # /api/v1/docs is public and handled by the `api_docs` firewall above.
-        - { path: ^/api/user_invitations/verify, roles: PUBLIC_ACCESS }
-        - { path: ^/api/user_invitations/complete, roles: PUBLIC_ACCESS }
-        - { path: ^/api/auth/forgot-password, roles: PUBLIC_ACCESS }
-        - { path: ^/api/auth/validate-reset-token, roles: PUBLIC_ACCESS }
-        - { path: ^/api/auth/reset-password, roles: PUBLIC_ACCESS }
+        # Paths are anchored so nothing else becomes public by sharing a prefix.
+        - { path: ^/api/login_check$, roles: PUBLIC_ACCESS }
+        - { path: ^/api/token/refresh$, roles: PUBLIC_ACCESS }
+        # /api/v1/docs, password reset and invitation completion are public through
+        # their `security: false` firewalls above.
+        #
+        # The resource rules below end in ([/.]|$): the collection itself, anything
+        # below it and its format-suffixed form (/media_items.jsonld) all match.
         # Master-data & pricing writes are admin-only. Reads stay open to any
         # authenticated user (the shop/admin apps need them). Order/User/Address/
         # SupportTicket carry their own per-resource security with ownership rules.
-        - { path: '^/api/(v1/)?(client_product_prices|client|clients|countries|delivery_prices|delivery_types|discounts|documentations|documentation_revisions|documentation_media|fuel_surcharges|import_manual_statuses|import_manual_types|import_manuals|media_items|packaging_prices|payment_types|product_discounts|product_groups|product_product_links|products|tax_types|warehouses)(/|$)', methods: [POST, PUT, PATCH, DELETE], roles: ROLE_ADMIN }
+        - { path: '^/api/(v1/)?(client_product_prices|client|clients|countries|delivery_prices|delivery_types|discounts|documentations|documentation_revisions|documentation_media|fuel_surcharges|import_manual_statuses|import_manual_types|import_manuals|media_items|packaging_prices|payment_types|product_discounts|product_groups|product_product_links|products|tax_types|warehouses)([/.]|$)', methods: [POST, PUT, PATCH, DELETE], roles: ROLE_ADMIN }
         # Customer-writable resources: require a webshop role. Per-object ownership
         # (own client only) is enforced by ClientOwnershipExtension (addresses,
         # support_tickets), OrderClientExtension + OrderAccessVoter (order_items),
         # and AddressClientProcessor (address.client on write).
-        - { path: '^/api/(v1/)?(addresses|support_tickets|order_items)(/|$)', methods: [POST, PUT, PATCH, DELETE], roles: [ROLE_CLIENT, ROLE_CLIENT_ADMIN, ROLE_ADMIN] }
-        # Invitations are created by client admins / admins (verify & complete are public, matched above)
-        - { path: '^/api/(v1/)?user_invitations(/|$)', methods: [POST, PUT, PATCH, DELETE], roles: [ROLE_CLIENT_ADMIN, ROLE_ADMIN] }
-        # Admin-only Excel exports of users/clients (orders export is self-scoped in its controller)
-        - { path: '^/api/(users|clients)/export', roles: ROLE_ADMIN }
+        - { path: '^/api/(v1/)?(addresses|support_tickets|order_items)([/.]|$)', methods: [POST, PUT, PATCH, DELETE], roles: [ROLE_CLIENT, ROLE_CLIENT_ADMIN, ROLE_ADMIN] }
+        # Invitations are created by client admins / admins (verify & complete are public, on the public_auth firewall)
+        - { path: '^/api/(v1/)?user_invitations([/.]|$)', methods: [POST, PUT, PATCH, DELETE], roles: [ROLE_CLIENT_ADMIN, ROLE_ADMIN] }
+        # Admin-only Excel exports of users/clients/products (orders export is self-scoped in its controller)
+        - { path: '^/api/(v1/)?(users|clients|products)/export([/.]|$)', roles: ROLE_ADMIN }
         # All other API routes require authentication
         - { path: ^/api, roles: ROLE_USER }

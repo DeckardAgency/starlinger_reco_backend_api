@@ -11,6 +11,7 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Annotation\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 class DeliveryCostController extends AbstractController
 {
@@ -23,6 +24,7 @@ class DeliveryCostController extends AbstractController
     ) {}
 
     #[Route('/api/v1/delivery-cost/calculate', name: 'delivery_cost_calculate', methods: ['GET'])]
+    #[IsGranted('ROLE_USER')]
     public function calculate(Request $request): JsonResponse
     {
         $countryId = $request->query->getInt('countryId');

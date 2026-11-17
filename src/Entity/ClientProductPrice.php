@@ -223,10 +223,10 @@ class ClientProductPrice
     public function getEffectivePrice(): float
     {
         if ($this->discountPercentage === null || $this->discountPercentage <= 0) {
-            return $this->price;
+            return round((float) $this->price, 2);
         }
 
-        $discount = ($this->price * $this->discountPercentage) / 100;
-        return $this->price - $discount;
+        // Money is rounded to cents where the price is derived, like PriceAdjuster.
+        return round($this->price * (1 - $this->discountPercentage / 100), 2);
     }
 }

@@ -27,6 +27,20 @@ final class Roles
         self::ADMIN,
     ];
 
+    /** Roles that may place orders (the webshop shows the cart to exactly these). */
+    public const SHOP = [
+        self::CLIENT,
+        self::CLIENT_ADMIN,
+        self::CLIENT_AGENT,
+        self::ADMIN,
+    ];
+
+    /** @param string[] $roles */
+    public static function canShop(array $roles): bool
+    {
+        return array_intersect($roles, self::SHOP) !== [];
+    }
+
     /** @param string[] $roles */
     public static function hasFunctional(array $roles): bool
     {

@@ -18,6 +18,7 @@ use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\String\Slugger\SluggerInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Mime\MimeTypes;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[AsController]
 #[Route('/api/v1/documentations')]
@@ -35,6 +36,7 @@ class DocumentationMediaController extends AbstractController
      * Upload an image for a specific documentation
      */
     #[Route('/{id}/media', name: 'documentation_upload_media', methods: ['POST'])]
+    #[IsGranted('ROLE_ADMIN')]
     public function uploadMedia(string $id, Request $request): Response
     {
         $documentation = $this->documentationRepository->find($id);
@@ -127,6 +129,7 @@ class DocumentationMediaController extends AbstractController
      * Get all media for a specific documentation
      */
     #[Route('/{id}/media', name: 'documentation_get_media', methods: ['GET'])]
+    #[IsGranted('ROLE_USER')]
     public function getMedia(string $id): Response
     {
         $documentation = $this->documentationRepository->find($id);
@@ -146,6 +149,7 @@ class DocumentationMediaController extends AbstractController
      * Delete a media item from documentation
      */
     #[Route('/{docId}/media/{mediaId}', name: 'documentation_delete_media', methods: ['DELETE'])]
+    #[IsGranted('ROLE_ADMIN')]
     public function deleteMedia(string $docId, string $mediaId): Response
     {
         $documentation = $this->documentationRepository->find($docId);

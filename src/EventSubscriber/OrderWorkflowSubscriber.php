@@ -14,6 +14,11 @@ use Symfony\Component\Workflow\Event\GuardEvent;
 
 class OrderWorkflowSubscriber implements EventSubscriberInterface
 {
+    /** Transitions onGuard() has a rule for; each must exist in config/packages/workflow.yaml. */
+    public const GUARDED_TRANSITIONS = [self::TRANSITION_SHIP];
+
+    private const TRANSITION_SHIP = 'ship';
+
     public function __construct(
         private readonly MessageBusInterface $messageBus,
         private readonly LoggerInterface $logger,
@@ -106,13 +111,14 @@ class OrderWorkflowSubscriber implements EventSubscriberInterface
         $transition = $event->getTransition()->getName();
 
         switch ($transition) {
-            case 'dispatch':
-                // An order cannot be dispatched without a shipping address.
+            case self::TRANSITION_SHIP:
+                // An order cannot be shipped without a shipping address.
                 if (empty($order->getShippingAddress())) {
-                    $event->setBlocked(true, 'Cannot dispatch order without shipping address');
+                    $event->setBlocked(true, 'An order cannot be shipped without a shipping address.');
 
-                    $this->logger->warning('Order dispatch blocked - missing shipping address', [
-                        'order_id' => $order->getId()                    ]);
+                    $this->logger->warning('Order shipment blocked: missing shipping address', [
+                        'order_id' => $order->getId(),
+                    ]);
                 }
                 break;
         }

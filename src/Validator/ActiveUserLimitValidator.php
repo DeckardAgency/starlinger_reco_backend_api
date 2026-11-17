@@ -46,24 +46,27 @@ class ActiveUserLimitValidator extends ConstraintValidator
         $uow = $this->entityManager->getUnitOfWork();
         $originalData = $uow->getOriginalEntityData($value);
 
-        // If this is an update and the user was already active, no need to count again
-        if (!empty($originalData) && isset($originalData['isActive']) && $originalData['isActive'] === true) {
+        // An update of a user who already holds an active seat of this client
+        // takes no new seat.
+        if (($originalData['isActive'] ?? false) === true && ($originalData['client'] ?? null) === $client) {
             return;
         }
 
-        // Count current active users for this client, excluding this user
-        $currentActiveCount = $this->entityManager
+        $query = $this->entityManager
             ->getRepository(User::class)
             ->createQueryBuilder('u')
             ->select('COUNT(u.id)')
             ->where('u.client = :client')
             ->andWhere('u.isActive = :active')
-            ->andWhere('u.id != :userId')
             ->setParameter('client', $client)
-            ->setParameter('active', true)
-            ->setParameter('userId', $value->getId())
-            ->getQuery()
-            ->getSingleScalarResult();
+            ->setParameter('active', true);
+
+        // An unsaved user has no id; comparing with NULL would match no row at all.
+        if ($value->getId() !== null) {
+            $query->andWhere('u.id != :userId')->setParameter('userId', $value->getId());
+        }
+
+        $currentActiveCount = (int) $query->getQuery()->getSingleScalarResult();
 
         if ($currentActiveCount >= $maxActiveUsers) {
             $this->context->buildViolation($constraint->message)

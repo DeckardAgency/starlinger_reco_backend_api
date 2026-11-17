@@ -134,9 +134,6 @@ final class MessagingDispatchApiTest extends WebTestCase
         self::assertSame('new', $submit['body']['status'] ?? null);
 
         $created = $this->queuedFor(OrderCreatedMessage::class, $orderId);
-        if ($created === []) {
-            self::markTestIncomplete('A draft submitted with PATCH isDraft=false queues no OrderCreatedMessage: no confirmation e-mail, no admin notification, no order log.');
-        }
 
         self::assertCount(1, $created);
         self::assertSame([], $this->queuedFor(OrderStatusChangedMessage::class, $orderId));

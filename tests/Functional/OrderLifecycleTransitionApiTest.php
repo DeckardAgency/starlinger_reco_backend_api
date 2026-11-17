@@ -99,6 +99,21 @@ final class OrderLifecycleTransitionApiTest extends WebTestCase
         self::assertSame($sort($defined), $sort(self::TRANSITIONS), 'Every workflow transition needs an entry in TRANSITIONS.');
     }
 
+    public function testOrderWithoutAShippingAddressCannotBeShipped(): void
+    {
+        $owner = $this->makeUser('owner', ['ROLE_CLIENT'], $this->company);
+        $order = $this->makeOrder($owner, $this->product, 'ready_for_shipment')->setShippingAddress(null);
+        $this->em->flush();
+        $orderId = (int) $order->getId();
+
+        // Not even an admin: the guard is a business rule, not a missing transition.
+        $r = $this->patchStatus($orderId, 'shipped', $this->admin);
+
+        self::assertSame(400, $r['status'], json_encode($r['body']));
+        self::assertStringContainsString('shipping address', (string) ($r['body']['detail'] ?? ''));
+        self::assertSame('ready_for_shipment', $this->orderRow($orderId)['status']);
+    }
+
     public function testEveryStatusIsAWorkflowPlace(): void
     {
         $places = array_values(self::getContainer()->get('state_machine.order')->getDefinition()->getPlaces());
@@ -322,13 +337,6 @@ final class OrderLifecycleTransitionApiTest extends WebTestCase
         $r = $this->patchStatus($orderId, 'new', $this->admin);
         self::assertSame(200, $r['status'], json_encode($r['body']));
         self::assertSame('new', $this->orderRow($orderId)['status']);
-
-        if ($this->amountSpent($this->company) !== 200.0) {
-            self::markTestIncomplete(sprintf(
-                'An admin moving a canceled order back to "new" does not debit the budget again: the order is an open payment of 200.00 but amountSpent is %.2f.',
-                $this->amountSpent($this->company)
-            ));
-        }
 
         self::assertSame(200.0, $this->amountSpent($this->company));
     }

@@ -95,9 +95,6 @@ final class ActiveUserLimitValidatorDatabaseTest extends DatabaseTestCase
 
         $messages = $this->messages($this->newUser('third', $this->company));
 
-        if ($messages === []) {
-            self::markTestIncomplete('ActiveUserLimit compares u.id with the NULL id of an unsaved user, so the count is always 0 and new users bypass the limit.');
-        }
         self::assertCount(1, $messages);
         self::assertStringContainsString('maximum limit of 2 active users', $messages[0]);
     }

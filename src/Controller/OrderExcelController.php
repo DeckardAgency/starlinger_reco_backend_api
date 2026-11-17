@@ -15,6 +15,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\Routing\Annotation\Route;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 class OrderExcelController extends AbstractController
 {
@@ -25,6 +26,8 @@ class OrderExcelController extends AbstractController
     ) {}
 
     #[Route('/api/orders/export/excel', name: 'orders_export_excel', methods: ['GET'])]
+    // Any authenticated user; the rows are scoped to the orders the caller may see.
+    #[IsGranted('ROLE_USER')]
     public function exportToExcel(
         OrderRepository $orderRepository,
         Request $request

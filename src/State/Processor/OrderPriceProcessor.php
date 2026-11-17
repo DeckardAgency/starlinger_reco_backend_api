@@ -4,6 +4,7 @@ namespace App\State\Processor;
 
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
+use ApiPlatform\Validator\Exception\ValidationException;
 use App\Entity\Order;
 use App\Entity\OrderItem;
 use App\Entity\User;
@@ -18,10 +19,13 @@ use Doctrine\ORM\PersistentCollection;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Workflow\TransitionBlocker;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Component\Workflow\Exception\TransitionException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationList;
 
 /**
  * Custom processor that ensures client-specific prices are applied to order items
@@ -35,6 +39,9 @@ final class OrderPriceProcessor implements ProcessorInterface
      * transaction and dispatch the messages themselves once it has committed.
      */
     public const CONTEXT_DEFER_MESSAGES = 'defer_order_messages';
+
+    /** Statuses that end an order early; such an order is not an open payment. */
+    private const CLOSED_STATUSES = [Order::STATUS_CANCELED, Order::STATUS_REVERSAL];
 
     public function __construct(
         private ProcessorInterface $persistProcessor,
@@ -154,9 +161,12 @@ final class OrderPriceProcessor implements ProcessorInterface
             throw new BadRequestHttpException('Cannot create an order with no items.');
         }
 
-        // The order leaves the draft stage with this request (created as new, or a
-        // draft being submitted): the rules that only matter for real orders.
+        // The order becomes a real order with this request: created as new, a
+        // draft submitted through /submit, or a draft whose isDraft/status is
+        // patched. Availability rules, the budget debit and the "order created"
+        // notification all hang on this one flag.
         $becomesSubmitted = !$data->isDraft()
+            && !in_array($data->getStatus(), self::CLOSED_STATUSES, true)
             && ($isNewOrder || $isDraftSubmission || ($originalOrder['status'] ?? null) === Order::STATUS_DRAFT);
         if ($becomesSubmitted && !$this->security->isGranted('ROLE_ADMIN')) {
             if ($authenticatedUser instanceof User) {
@@ -167,6 +177,12 @@ final class OrderPriceProcessor implements ProcessorInterface
 
         // Ensure all order items have the correct client-specific prices
         $this->updateOrderItemPrices($data);
+
+        // Order limits bind carts and submissions; an order already in processing
+        // keeps the quantities it was accepted with.
+        if ($data->isDraft() || $becomesSubmitted) {
+            $this->assertQuantitiesWithinLimits($data);
+        }
 
         $data->calculateTotalAmount();
 
@@ -215,14 +231,16 @@ final class OrderPriceProcessor implements ProcessorInterface
         }
 
         // Purchase limit enforcement + client spending ledger (amountSpent).
-        $this->enforcePurchaseLimitAndTrackSpending($data, $originalOrder, $isNewOrder, $isDraftSubmission);
+        $this->enforcePurchaseLimitAndTrackSpending($data, $originalOrder, $isNewOrder, $becomesSubmitted);
 
         $result = $this->persistProcessor->process($data, $operation, $uriVariables, $context);
 
         // Dispatch messages after persistence, unless a batch caller (checkout)
         // asked to defer it until its surrounding transaction commits.
         if (empty($context[self::CONTEXT_DEFER_MESSAGES])) {
-            $this->handleMessageDispatching($data, $operation, $isNewOrder, $isDraftSubmission, $modifiedBy);
+            if ($becomesSubmitted) {
+                $this->dispatchOrderCreated($data, $modifiedBy, $isNewOrder ? 'create' : 'draft_submission');
+            }
         } else {
             $this->logger->info('Order message dispatch deferred to the caller', [
                 'order_id' => $data->getId(),
@@ -234,72 +252,54 @@ final class OrderPriceProcessor implements ProcessorInterface
     }
 
     /**
-     * Handle message dispatching based on the operation and order state
+     * Queues the "order created" notification (confirmation, admin and finance
+     * e-mails, order log). Called once per order, when it becomes a real order;
+     * status changes of existing orders are announced by OrderWorkflowSubscriber.
+     * A dispatch failure is logged, not raised: the order is already stored.
+     *
+     * @param array<string, mixed>|null $modifiedBy
      */
-    private function handleMessageDispatching(
-        Order $order,
-        Operation $operation,
-        bool $isNewOrder,
-        bool $isDraftSubmission,
-        ?array $modifiedBy
-    ): void
+    public function dispatchOrderCreated(Order $order, ?array $modifiedBy, string $operation): void
     {
-        if ($order->isDraft()) {
-            $this->logger->info('Skipping message dispatch for draft order', [
+        try {
+            $message = new OrderCreatedMessage((int) $order->getId());
+            $message->addMetadata('modifiedBy', $modifiedBy);
+            $message->addMetadata('operation', $operation);
+
+            $this->messageBus->dispatch($message);
+        } catch (\Throwable $e) {
+            $this->logger->error('Failed to dispatch OrderCreatedMessage', [
                 'order_id' => $order->getId(),
-                'status' => $order->getStatus()
+                'operation' => $operation,
+                'error' => $e->getMessage(),
             ]);
-            return;
         }
+    }
 
-        // For draft submission, always dispatch OrderCreatedMessage
-        if ($isDraftSubmission && !$order->isDraft()) {
-            try {
-                $this->logger->info('Dispatching OrderCreatedMessage for draft submission', [
-                    'order_id' => $order->getId(),
-                    'status' => $order->getStatus(),
-                    'modified_by' => $modifiedBy
-                ]);
-
-                $message = new OrderCreatedMessage($order->getId());
-                $message->addMetadata('modifiedBy', $modifiedBy);
-                $message->addMetadata('operation', 'draft_submission');
-
-                $this->messageBus->dispatch($message);
-                return; // Exit early to prevent duplicate messages
-            } catch (\Exception $e) {
-                $this->logger->error('Failed to dispatch OrderCreatedMessage for draft submission', [
-                    'error' => $e->getMessage()
-                ]);
-            }
-            return;
-        }
-
-        // For new orders that are not drafts, dispatch OrderCreatedMessage
-        if ($isNewOrder && $operation->getMethod() === 'POST') {
-            try {
-                $this->logger->info('Dispatching OrderCreatedMessage for new order', [
-                    'order_id' => $order->getId(),
-                    'status' => $order->getStatus(),
-                    'modified_by' => $modifiedBy
-                ]);
-
-                $message = new OrderCreatedMessage($order->getId());
-                $message->addMetadata('modifiedBy', $modifiedBy);
-                $message->addMetadata('operation', 'create');
-
-                $this->messageBus->dispatch($message);
-            } catch (\Exception $e) {
-                $this->logger->error('Failed to dispatch OrderCreatedMessage', [
-                    'error' => $e->getMessage(),
-                    'trace' => $e->getTraceAsString()
-                ]);
+    /**
+     * A line may not exceed its product's order limit (Product.quoteItemLimit).
+     * The general ceiling is a constraint on OrderItem.quantity.
+     */
+    private function assertQuantitiesWithinLimits(Order $order): void
+    {
+        $violations = new ConstraintViolationList();
+        foreach ($order->getItems()->getValues() as $index => $item) {
+            $limit = $item->getProduct()?->getQuoteItemLimit();
+            if ($limit !== null && $limit > 0 && $item->getQuantity() > $limit) {
+                $violations->add(new ConstraintViolation(
+                    sprintf('The maximum order quantity for %s is %d.', $item->getProduct()->getPartNo() ?: $item->getProduct()->getName(), $limit),
+                    null,
+                    [],
+                    $order,
+                    sprintf('items[%d].quantity', $index),
+                    $item->getQuantity()
+                ));
             }
         }
 
-        // For existing orders, status-change messages are dispatched by
-        // OrderWorkflowSubscriber (workflow.order.completed), so nothing is
-        // dispatched here.
+        if (count($violations) > 0) {
+            throw new ValidationException($violations);
+        }
     }
 
     /**
@@ -359,6 +359,11 @@ final class OrderPriceProcessor implements ProcessorInterface
                 $remainder = $currentQty % $qtyStep;
                 if ($remainder !== 0) {
                     $adjustedQty = $currentQty + ($qtyStep - $remainder);
+                    // Like the webshop: never round past the product's order limit.
+                    $limit = $product->getQuoteItemLimit();
+                    if ($limit !== null && $limit > 0 && $currentQty <= $limit) {
+                        $adjustedQty = min($adjustedQty, $limit);
+                    }
                     $item->setQuantity($adjustedQty);
                     $this->logger->info('Rounded order item quantity up to match qtyStep', [
                         'product' => $product->getPartNo(),
@@ -475,7 +480,7 @@ final class OrderPriceProcessor implements ProcessorInterface
         Order $order,
         ?array $originalOrder,
         bool $isNewOrder,
-        bool $isDraftSubmission
+        bool $becomesSubmitted
     ): void {
         // Resolve which client(s) this order's spend is charged to. For an agent
         // "on behalf of" order the spend belongs to the MANAGED client(s), matching
@@ -488,25 +493,28 @@ final class OrderPriceProcessor implements ProcessorInterface
 
         $oldStatus = $originalOrder['status'] ?? null;
         $newStatus = $order->getStatus();
-        $finalStates = [Order::STATUS_CANCELED, Order::STATUS_REVERSAL];
+        $finalStates = self::CLOSED_STATUSES;
         // Was the payment already registered before this request? A paid order no
         // longer counts against the budget, so neither paying it "again" nor
         // cancelling/reversing it afterwards may credit anything.
         $wasPaid = ($originalOrder['paidAt'] ?? null) !== null;
 
-        $isSubmission = $isDraftSubmission
-            || ($isNewOrder && !$order->isDraft())
-            || (!$isNewOrder && $oldStatus === Order::STATUS_DRAFT
-                && !in_array($newStatus, array_merge($finalStates, [Order::STATUS_DRAFT]), true));
-
-        if ($isSubmission) {
+        if ($becomesSubmitted) {
             $this->debitPurchaseLimits($amountsByClient, $order);
             return;
         }
 
-        if ($isNewOrder || $wasPaid || $oldStatus === null || $oldStatus === Order::STATUS_DRAFT
-            || in_array($oldStatus, $finalStates, true)
-        ) {
+        if ($isNewOrder || $wasPaid || $oldStatus === null || $oldStatus === Order::STATUS_DRAFT) {
+            return;
+        }
+
+        if (in_array($oldStatus, $finalStates, true)) {
+            // A canceled or reversed order was credited back. Reopened as an unpaid
+            // active order it is an open payment again.
+            $reopened = !in_array($newStatus, [...$finalStates, Order::STATUS_DRAFT], true);
+            if ($reopened && $order->getPaidAt() === null) {
+                $this->debitPurchaseLimits($amountsByClient, $order);
+            }
             return;
         }
 
@@ -687,7 +695,7 @@ final class OrderPriceProcessor implements ProcessorInterface
             if (!isset($amounts[$clientId])) {
                 $amounts[$clientId] = ['client' => $itemClient, 'amount' => 0.0];
             }
-            $amounts[$clientId]['amount'] += (float) $item->getSubtotal();
+            $amounts[$clientId]['amount'] = round($amounts[$clientId]['amount'] + (float) $item->getSubtotal(), 2);
         }
 
         return $amounts;
@@ -834,6 +842,16 @@ final class OrderPriceProcessor implements ProcessorInterface
                     'final_status' => $order->getStatus()
                 ]);
             } else {
+                // A transition that exists but is refused by a guard is a business
+                // rule, not a missing path: it must not be bypassed by a force-set.
+                if ($transition) {
+                    foreach ($this->orderStateMachine->buildTransitionBlockerList($order, $transition) as $blocker) {
+                        if ($blocker->getCode() !== TransitionBlocker::BLOCKED_BY_MARKING) {
+                            throw new BadRequestHttpException($blocker->getMessage());
+                        }
+                    }
+                }
+
                 // No direct workflow transition available. Only admins may force an
                 // arbitrary status; non-admins must go through a valid transition.
                 if (!$this->security->isGranted('ROLE_ADMIN')) {

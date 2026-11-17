@@ -50,8 +50,8 @@ use Symfony\Component\Routing\RouterInterface;
  *
  * MATRIX is the single place to read who may call what. Each row names a route of
  * the router, the request to send and the expected status per actor, in the order
- * of ACTORS. Write operations whose route accepts a format suffix are sent a second
- * time with ".jsonld" and must answer the same.
+ * of ACTORS. Write operations and restricted reads whose route accepts a format
+ * suffix are sent a second time with ".jsonld" and must answer the same.
  *
  * The actors:
  *  - anonymous:   no credentials;
@@ -410,13 +410,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             'agent' => self::CATEGORIES_SHADOWED,
             'admin' => self::CATEGORIES_SHADOWED,
         ],
-        '_api_/media_items{._format}_post' => [
-            'client' => self::UPLOAD_OPEN,
-            'clientAdmin' => self::UPLOAD_OPEN,
-            'finance' => self::UPLOAD_OPEN,
-            'agent' => self::UPLOAD_OPEN,
-        ],
-        'order_checkout' => ['finance' => 'A finance user can place an order through /orders/checkout: the security expression of the operation is not applied to its controller.'],
         '_api_/order_info_requests{._format}_post' => ['admin' => 'Creating an information request answers 500: nothing sets createdBy (NOT NULL).'],
         '_api_/order_info_requests/{id}{._format}_patch' => ['finance' => 'A finance user (notification-only role) can change an information request.'],
         '_api_/order_info_messages{._format}_post' => [
@@ -438,7 +431,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
     private const PUT_ADMIN = ['admin' => self::PUT_BROKEN];
     private const PUT_OWNER = ['client' => self::PUT_BROKEN, 'clientAdmin' => self::PUT_BROKEN, 'admin' => self::PUT_BROKEN];
     private const CATEGORIES_SHADOWED = '/documentations/categories is shadowed by /documentations/{id} and always answers 404.';
-    private const UPLOAD_OPEN = 'POST /media_items.jsonld reaches the upload action for non-admins: access_control does not match the suffix and the security expression of the operation is not applied to its controller.';
     private const MESSAGE_BROKEN = 'Posting an information message answers 500 for every caller: nothing sets the sender (NOT NULL).';
 
     /** Routes under /api that carry no business operation (error and schema plumbing of API Platform). */
@@ -586,7 +578,9 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         $this->resetApiLimiter();
 
         $formats = [''];
-        if ($method !== 'GET' && str_contains($route->getPath(), '{_format}')) {
+        // Restricted reads too: a suffix must not dodge a path-based rule.
+        $restricted = $method !== 'GET' || !in_array($expected, [self::READ_ANY_USER, self::PUBLIC_200], true);
+        if ($restricted && str_contains($route->getPath(), '{_format}')) {
             $formats[] = '.jsonld';
         }
 
@@ -658,8 +652,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
     }
 
     /**
-     * The matrix sends the media upload without a file. This sends a real one, to
-     * show what the missing access check on the ".jsonld" form of the route means.
+     * The matrix sends the media upload without a file. This sends a real one
+     * through the ".jsonld" form of the route.
      */
     public function testFormatSuffixDoesNotOpenTheMediaUploadToNonAdmins(): void
     {
@@ -696,10 +690,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             foreach (glob($uploadDirectory . '/am-' . self::$suffix . '-*') ?: [] as $leftover) {
                 @unlink($leftover);
             }
-        }
-
-        if ($stored !== []) {
-            self::markTestIncomplete(sprintf('A file uploaded as %s was stored. %s', implode(', ', $stored), self::UPLOAD_OPEN));
         }
     }
 

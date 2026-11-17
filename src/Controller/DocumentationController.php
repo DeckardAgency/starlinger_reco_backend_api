@@ -78,6 +78,7 @@ class DocumentationController extends AbstractController
     }
 
     #[Route('/documentations/categories', name: 'api_documentation_categories', methods: ['GET'])]
+    #[IsGranted('ROLE_USER')]
     public function getCategories(): JsonResponse
     {
         $categories = $this->documentationRepository->findAllCategories();

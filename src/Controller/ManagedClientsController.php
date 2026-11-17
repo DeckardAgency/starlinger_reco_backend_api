@@ -9,6 +9,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\Routing\Annotation\Route;
 use Symfony\Component\Serializer\SerializerInterface;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 class ManagedClientsController extends AbstractController
 {
@@ -19,6 +20,7 @@ class ManagedClientsController extends AbstractController
     }
 
     #[Route('/api/v1/agent/managed-clients', name: 'agent_managed_clients', methods: ['GET'])]
+    #[IsGranted('ROLE_USER_CLIENT_AGENT')]
     public function __invoke(): JsonResponse
     {
         $user = $this->getUser();

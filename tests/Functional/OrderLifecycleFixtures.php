@@ -224,6 +224,8 @@ trait OrderLifecycleFixtures
         $order = (new Order())
             ->setUser($this->attached($owner))
             ->setStatus($status)
+            // Shipping is refused for an order without a shipping address.
+            ->setShippingAddress('Lifecycle Street 1, 1010 Vienna')
             ->setOnBehalfOfClient($onBehalfOf !== null ? $this->attached($onBehalfOf) : null);
         if ($paid) {
             $order->setPaidAt(new \DateTime('-1 hour'));

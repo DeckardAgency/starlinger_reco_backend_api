@@ -56,10 +56,14 @@ use Symfony\Component\Validator\Constraints as Assert;
         new GetCollection(
             normalizationContext: ['groups' => ['address:read']]
         ),
+        // read: false, otherwise the {clientId} link loads an existing address of
+        // the client and the request body overwrites it. The processor attaches
+        // the new address to the client named in the URL.
         new Post(
             security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['address:read']],
             denormalizationContext: ['groups' => ['address:write']],
+            read: false,
             processor: \App\State\Processor\AddressClientProcessor::class
         )
     ],

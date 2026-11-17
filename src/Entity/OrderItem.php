@@ -11,6 +11,7 @@ use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
+use Symfony\Component\Validator\Constraints as Assert;
 use Gedmo\Mapping\Annotation as Gedmo;
 use ApiPlatform\Metadata\ApiProperty;
 
@@ -34,6 +35,9 @@ use ApiPlatform\Metadata\ApiProperty;
 )]
 class OrderItem
 {
+    /** Ceiling per line when the product defines no order limit (the webshop uses the same). */
+    public const MAX_QUANTITY = 999999;
+
     public const INFO_STATUS_NONE = 'none';
     public const INFO_STATUS_CLEAR = 'clear';
     public const INFO_STATUS_PENDING_INFO = 'pending_info';
@@ -54,6 +58,7 @@ class OrderItem
     #[ORM\JoinColumn(nullable: false)]
     #[Groups(['order_item:read', 'order_item:write', 'order:read', 'order:write'])]
     #[ApiProperty(readableLink: true, writableLink: false)]
+    #[Assert\NotNull(message: 'A product is required.')]
     private ?Product $product = null;
 
     /**
@@ -69,6 +74,8 @@ class OrderItem
 
     #[ORM\Column(type: "integer")]
     #[Groups(['order_item:read', 'order_item:write', 'order:read', 'order:write'])]
+    #[Assert\Positive(message: 'The quantity must be at least 1.')]
+    #[Assert\LessThanOrEqual(value: self::MAX_QUANTITY, message: 'The quantity must not exceed {{ compared_value }}.')]
     private int $quantity = 1;
 
     #[ORM\Column(type: "float")]
@@ -197,7 +204,7 @@ class OrderItem
 
     private function calculateSubtotal(): void
     {
-        $this->subtotal = $this->unitPrice * $this->quantity;
+        $this->subtotal = round($this->unitPrice * $this->quantity, 2);
         $this->taxAmount = round($this->subtotal * ($this->taxPercent / 100), 2);
     }
 

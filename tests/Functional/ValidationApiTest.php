@@ -707,9 +707,6 @@ final class ValidationApiTest extends WebTestCase
 
         $this->em->clear();
         $existing = $this->em->find(Address::class, $this->ids['address']);
-        if (($response['body']['id'] ?? null) === $this->ids['address'] || $existing->getCity() !== 'Weissenbach') {
-            self::markTestIncomplete(self::KNOWN_DEFECTS['client address: street missing']);
-        }
 
         self::assertNotSame($this->ids['address'], $response['body']['id'] ?? null, 'a new address is created');
         self::assertSame('Weissenbach', $existing->getCity(), 'the existing address is untouched');

@@ -2,12 +2,14 @@
 
 namespace App\Controller;
 
+use App\Security\Voter\ShopVoter;
 use App\Service\OrderCheckoutService;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
  * POST /api/v1/orders/checkout: one order per (managed) client, all-or-nothing.
@@ -99,6 +101,8 @@ final class OrderCheckoutController
     {
     }
 
+    // The operation's `security` is not evaluated for a custom controller.
+    #[IsGranted(ShopVoter::CAN_SHOP)]
     public function __invoke(Request $request): JsonResponse
     {
         $content = (string) $request->getContent();

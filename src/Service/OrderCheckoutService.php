@@ -13,7 +13,6 @@ use App\Entity\OrderItem;
 use App\Entity\PaymentType;
 use App\Entity\Product;
 use App\Entity\User;
-use App\Message\OrderCreatedMessage;
 use App\Security\ClientAgentAuthorization;
 use App\State\Processor\OrderPriceProcessor;
 use Doctrine\ORM\EntityManagerInterface;
@@ -21,7 +20,6 @@ use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
-use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
@@ -61,7 +59,6 @@ final class OrderCheckoutService
         private readonly OrderPriceProcessor $orderPriceProcessor,
         private readonly ValidatorInterface $validator,
         private readonly NormalizerInterface $normalizer,
-        private readonly MessageBusInterface $messageBus,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -154,7 +151,7 @@ final class OrderCheckoutService
 
         $this->persistAtomically($orders, $user);
 
-        $this->dispatchCreatedMessages($orders, $user, $checkoutReference);
+        $this->dispatchCreatedMessages($orders, $user);
 
         return [
             'checkoutReference' => $checkoutReference,
@@ -210,13 +207,12 @@ final class OrderCheckoutService
     }
 
     /**
-     * Same message/metadata OrderPriceProcessor would have sent per order, but
-     * only now that every order is committed. Dispatch failures are logged, not
-     * raised: the orders exist, and failing here would invite a duplicate retry.
+     * The notification OrderPriceProcessor would have queued per order, sent
+     * only now that every order is committed.
      *
      * @param Order[] $orders
      */
-    private function dispatchCreatedMessages(array $orders, User $user, string $checkoutReference): void
+    private function dispatchCreatedMessages(array $orders, User $user): void
     {
         $modifiedBy = [
             'id' => $user->getId(),
@@ -230,18 +226,7 @@ final class OrderCheckoutService
             if ($order->isDraft()) {
                 continue; // drafts never notify (same as the processor)
             }
-            try {
-                $message = new OrderCreatedMessage((int) $order->getId());
-                $message->addMetadata('modifiedBy', $modifiedBy);
-                $message->addMetadata('operation', 'checkout');
-                $this->messageBus->dispatch($message);
-            } catch (\Throwable $e) {
-                $this->logger->error('Failed to dispatch OrderCreatedMessage after checkout', [
-                    'order_id' => $order->getId(),
-                    'checkout_reference' => $checkoutReference,
-                    'error' => $e->getMessage(),
-                ]);
-            }
+            $this->orderPriceProcessor->dispatchOrderCreated($order, $modifiedBy, 'checkout');
         }
     }
 
