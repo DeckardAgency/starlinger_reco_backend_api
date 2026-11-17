@@ -294,7 +294,10 @@ final class AuthFlowsApiTest extends WebTestCase
         $token = $this->makeRefreshToken($user);
 
         $refreshed = $this->call('POST', '/api/token/refresh', null, ['refresh_token' => $token]);
-        self::assertContains($refreshed['status'], [200, 204]);
+        // Like the login: both tokens travel in cookies, the body is empty.
+        self::assertSame(204, $refreshed['status']);
+        self::assertSame([], $refreshed['body']);
+        self::assertArrayHasKey('refresh_token', $refreshed['cookies']);
 
         self::assertArrayHasKey('BEARER', $refreshed['cookies']);
         $bearer = $refreshed['cookies']['BEARER'];
@@ -444,7 +447,7 @@ final class AuthFlowsApiTest extends WebTestCase
         }
 
         self::assertSame(
-            ['id', 'name', 'code', 'isActive', 'isArchived', 'hasActiveDeliveryAddress', 'isClientAgent', 'purchaseLimit', 'amountSpent'],
+            ['id', 'name', 'code', 'isActive', 'isArchived', 'hasActiveDeliveryAddress', 'isClientAgent', 'purchaseLimit', 'amountSpent', 'maxActiveUsers', 'activeUsersCount'],
             array_keys($me['body']['client'])
         );
         self::assertSame($company->getId(), $me['body']['client']['id']);
@@ -455,6 +458,26 @@ final class AuthFlowsApiTest extends WebTestCase
         self::assertSame($isAgent, $me['body']['client']['isClientAgent']);
         self::assertEquals(1500.0, $me['body']['client']['purchaseLimit']);
         self::assertEquals(250.5, $me['body']['client']['amountSpent']);
+        self::assertNull($me['body']['client']['maxActiveUsers'], 'no limit set');
+        self::assertSame(1, $me['body']['client']['activeUsersCount']);
+    }
+
+    public function testProfileCarriesTheUserLimitAndTheSeatsTaken(): void
+    {
+        $company = $this->makeClient('A');
+        $company->setMaxActiveUsers(3);
+        $this->em->flush();
+        $user = $this->makeUser('me', ['ROLE_CLIENT_ADMIN'], $company);
+        $this->makeUser('colleague', ['ROLE_CLIENT'], $company);
+        $this->makeUser('former', ['ROLE_CLIENT'], $company)->setIsActive(false);
+        $this->makeUser('stranger', ['ROLE_CLIENT'], $this->makeClient('B'));
+        $this->em->flush();
+
+        $me = $this->asUser($user, 'GET', '/api/me');
+
+        self::assertSame(200, $me['status']);
+        self::assertSame(3, $me['body']['client']['maxActiveUsers']);
+        self::assertSame(2, $me['body']['client']['activeUsersCount'], 'active users of the own company only');
     }
 
     public function testProfileNeedsAValidSession(): void

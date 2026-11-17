@@ -91,6 +91,57 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         }
     }
 
+    public function testArchivedFilterSeparatesArchivedOrdersWithinTheOwnCompany(): void
+    {
+        $archivedA = $this->makeOrder($this->userA)->setIsArchived(true);
+        $archivedB = $this->makeOrder($this->userB)->setIsArchived(true);
+        $this->em->flush();
+
+        foreach ($this->companyAUsers() as $label => $user) {
+            $archived = $this->ids($this->get('/api/v1/orders?isArchived=true&itemsPerPage=100', $user));
+            self::assertContains($archivedA->getId(), $archived, $label);
+            self::assertNotContains($this->orderA->getId(), $archived, $label);
+            self::assertNotContains($archivedB->getId(), $archived, $label);
+
+            $current = $this->ids($this->get('/api/v1/orders?isArchived=false&isDraft=false&itemsPerPage=100', $user));
+            self::assertContains($this->orderA->getId(), $current, $label);
+            self::assertNotContains($archivedA->getId(), $current, $label);
+            self::assertNotContains($this->draftA->getId(), $current, $label);
+            self::assertNotContains($this->orderB->getId(), $current, $label);
+        }
+    }
+
+    public function testSearchFindsOrdersByNumberReferenceAndCompanyNameWithinTheOwnCompany(): void
+    {
+        $this->orderA->setCustomerReference('PO-A-' . $this->key);
+        $this->orderB->setCustomerReference('PO-B-' . $this->key);
+        $this->em->flush();
+
+        $terms = [
+            'order number' => [$this->orderA->getOrderNumber(), $this->orderB->getOrderNumber()],
+            'customer reference' => ['PO-A-' . $this->key, 'PO-B-' . $this->key],
+            'company name' => ['Isolation A ' . $this->key, 'Isolation B ' . $this->key],
+        ];
+
+        foreach ($terms as $what => [$own, $foreign]) {
+            foreach ($this->companyAUsers() as $label => $user) {
+                $found = $this->ids($this->get('/api/v1/orders?isDraft=false&search=' . urlencode($own), $user));
+                self::assertSame([$this->orderA->getId()], $found, "$what as $label");
+
+                $hidden = $this->get('/api/v1/orders?search=' . urlencode($foreign), $user);
+                self::assertSame(0, $hidden['body']['totalItems'] ?? null, "$what as $label must not reach B's orders");
+            }
+
+            // Control: the admin finds B's order with the same term.
+            $admin = $this->ids($this->get('/api/v1/orders?isDraft=false&search=' . urlencode($foreign), $this->admin));
+            self::assertSame([$this->orderB->getId()], $admin, $what);
+        }
+
+        // A term shared by both companies stays inside the caller's company.
+        $shared = $this->ids($this->get('/api/v1/orders?isDraft=false&search=' . urlencode($this->key), $this->userA));
+        self::assertSame([$this->orderA->getId()], $shared);
+    }
+
     public function testOrderItemOfAnotherCompanyIsNotFound(): void
     {
         foreach ($this->companyAUsers() as $label => $user) {
@@ -337,21 +388,32 @@ final class IsolationOrdersApiTest extends IsolationTestCase
 
     // --- documents ----------------------------------------------------------------
 
-    public function testPdfOfAnotherCompanysOrderIsRefused(): void
+    public function testPdfIsReadableByExactlyThoseWhoMayReadTheOrder(): void
     {
+        $pdfB = $this->iri('orders', $this->orderB) . '/export/pdf';
+        $pdfA = $this->iri('orders', $this->orderA) . '/export/pdf';
+
         foreach ($this->companyAUsers() as $label => $user) {
-            $response = $this->get($this->iri('orders', $this->orderB) . '/export/pdf', $user);
-            self::assertContains($response['status'], [403, 404], $label);
-            self::assertStringNotContainsString($this->orderB->getOrderNumber(), $response['raw'], $label);
+            // Another company's order: the same answer as for the order itself.
+            $foreign = $this->get($pdfB, $user);
+            self::assertSame($this->get($this->iri('orders', $this->orderB), $user)['status'], $foreign['status'], $label);
+            self::assertSame(404, $foreign['status'], $label);
+            self::assertStringNotContainsString($this->orderB->getOrderNumber(), $foreign['raw'], $label);
+
+            // The own company's order: everyone who reads it as JSON passes the access
+            // check. The PDF itself needs the wkhtmltopdf binary, which is not
+            // installed on every machine.
+            self::assertSame(200, $this->get($this->iri('orders', $this->orderA), $user)['status'], $label);
+            $own = $this->get($pdfA, $user);
+            self::assertNotContains($own['status'], [401, 403, 404], $label);
+            if ($own['status'] === 200) {
+                self::assertStringStartsWith('%PDF', $own['raw'], $label);
+            }
         }
 
-        // Control: the owner passes the access check. The PDF itself needs the
-        // wkhtmltopdf binary, which is not installed on every machine.
-        $own = $this->get($this->iri('orders', $this->orderA) . '/export/pdf', $this->userA);
-        self::assertNotContains($own['status'], [401, 403, 404]);
-        if ($own['status'] === 200) {
-            self::assertStringStartsWith('%PDF', $own['raw']);
-        }
+        self::assertSame(401, $this->get($pdfA, null)['status']);
+        self::assertNotContains($this->get($pdfB, $this->admin)['status'], [401, 403, 404]);
+        self::assertSame(404, $this->get('/api/v1/orders/2147483000/export/pdf', $this->admin)['status']);
     }
 
     public function testExcelExportContainsOnlyOwnOrders(): void
@@ -374,6 +436,15 @@ final class IsolationOrdersApiTest extends IsolationTestCase
             }
         }
 
+        // Like the list: colleagues see the orders of their own company.
+        foreach (['client admin' => $this->adminA, 'finance' => $this->financeA] as $label => $user) {
+            self::assertStringContainsString(
+                $this->orderA->getOrderNumber(),
+                $this->spreadsheetText($this->get('/api/orders/export/excel', $user)['raw']),
+                $label
+            );
+        }
+
         // Controls: the owner finds the own order, the admin finds B's.
         $own = $this->spreadsheetText($this->get('/api/orders/export/excel', $this->userA)['raw']);
         self::assertStringContainsString($this->orderA->getOrderNumber(), $own);
@@ -381,6 +452,35 @@ final class IsolationOrdersApiTest extends IsolationTestCase
             $this->get('/api/orders/export/excel?orderNumber=' . $this->orderB->getOrderNumber(), $this->admin)['raw']
         );
         self::assertStringContainsString($this->orderB->getOrderNumber(), $all);
+    }
+
+    public function testExcelExportHonoursTheArchivedAndDraftFilters(): void
+    {
+        $archived = $this->makeOrder($this->userA)->setIsArchived(true);
+        $this->em->flush();
+        $export = fn (string $query): string => $this->spreadsheetText($this->get('/api/v1/orders/export/excel' . $query, $this->userA)['raw']);
+
+        // Without filters: submitted orders, archived or not, and no drafts.
+        $all = $export('');
+        self::assertStringContainsString($this->orderA->getOrderNumber(), $all);
+        self::assertStringContainsString($archived->getOrderNumber(), $all);
+        self::assertStringNotContainsString($this->draftA->getOrderNumber(), $all);
+
+        $current = $export('?isArchived=false');
+        self::assertStringContainsString($this->orderA->getOrderNumber(), $current);
+        self::assertStringNotContainsString($archived->getOrderNumber(), $current);
+
+        $old = $export('?isArchived=true');
+        self::assertStringContainsString($archived->getOrderNumber(), $old);
+        self::assertStringNotContainsString($this->orderA->getOrderNumber(), $old);
+
+        $drafts = $export('?isDraft=true');
+        self::assertStringContainsString($this->draftA->getOrderNumber(), $drafts);
+        self::assertStringNotContainsString($this->orderA->getOrderNumber(), $drafts);
+        self::assertStringNotContainsString($this->draftB->getOrderNumber(), $drafts);
+
+        self::assertSame(400, $this->get('/api/v1/orders/export/excel?isArchived=perhaps', $this->userA)['status']);
+        self::assertSame(400, $this->get('/api/v1/orders/export/excel?isDraft[]=true', $this->userA)['status']);
     }
 
     // --- helpers ------------------------------------------------------------------

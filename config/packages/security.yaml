@@ -98,9 +98,11 @@ security:
         #
         # The resource rules below end in ([/.]|$): the collection itself, anything
         # below it and its format-suffixed form (/media_items.jsonld) all match.
-        # Master-data & pricing writes are admin-only. Reads stay open to any
-        # authenticated user (the shop/admin apps need them). Order/User/Address/
-        # SupportTicket carry their own per-resource security with ownership rules.
+        # Master-data & pricing writes are admin-only. Reads are decided per
+        # resource: what the webshop needs is open to any authenticated user,
+        # pricing rules and import records are admin-only on their operations.
+        # Order/User/Address/SupportTicket carry their own per-resource security
+        # with ownership rules.
         - { path: '^/api/(v1/)?(client_product_prices|client|clients|countries|delivery_prices|delivery_types|discounts|documentations|documentation_revisions|documentation_media|fuel_surcharges|import_manual_statuses|import_manual_types|import_manuals|media_items|packaging_prices|payment_types|product_discounts|product_groups|product_product_links|products|tax_types|warehouses)([/.]|$)', methods: [POST, PUT, PATCH, DELETE], roles: ROLE_ADMIN }
         # Customer-writable resources: require a webshop role. Per-object ownership
         # (own client only) is enforced by ClientOwnershipExtension (addresses,

@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Repository\UserRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -16,8 +17,10 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  */
 class MeController extends AbstractController
 {
-    public function __construct(private readonly Security $security)
-    {
+    public function __construct(
+        private readonly Security $security,
+        private readonly UserRepository $userRepository,
+    ) {
     }
 
     #[Route('/api/me', name: 'api_me', methods: ['GET'])]
@@ -49,6 +52,9 @@ class MeController extends AbstractController
                 // Budget strip: limit (null/0 = unlimited) and open payments (unpaid orders).
                 'purchaseLimit' => $client->getPurchaseLimit() === null ? null : (float) $client->getPurchaseLimit(),
                 'amountSpent' => (float) ($client->getAmountSpent() ?? 0),
+                // User limit (null = unlimited) and the seats taken.
+                'maxActiveUsers' => $client->getMaxActiveUsers(),
+                'activeUsersCount' => $this->userRepository->count(['client' => $client, 'isActive' => true]),
             ],
         ]);
     }

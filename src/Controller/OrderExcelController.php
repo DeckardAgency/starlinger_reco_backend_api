@@ -2,7 +2,11 @@
 
 namespace App\Controller;
 
+use App\Entity\User;
+use App\Service\RequestInput;
 use App\Service\SpreadsheetExport;
+use Doctrine\ORM\QueryBuilder;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use App\Repository\OrderRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -58,28 +62,33 @@ class OrderExcelController extends AbstractController
 
             $this->writeHeaders($ordersSheet, $orderHeaders);
 
-            // Determine if user-scoped export is needed
             $currentUser = $this->security->getUser();
-            $isAdmin = $currentUser && in_array('ROLE_ADMIN', $currentUser->getRoles(), true);
+            $isAdmin = $this->isGranted('ROLE_ADMIN');
 
-            $orderNumberFilter = $request->query->get('orderNumber');
-            $statusFilters = $request->query->all('status');
-            $clientCodeFilter = $request->query->get('user_client_code') ?? $request->query->get('user.client.code');
+            $orderNumberFilter = RequestInput::query($request, 'orderNumber');
+            $statusFilters = array_filter($request->query->all('status'), 'is_string');
+            $clientCodeFilter = RequestInput::query($request, 'user_client_code') ?? RequestInput::query($request, 'user.client.code');
+            $archivedFilter = $this->booleanQuery($request, 'isArchived');
+            // Drafts are left out unless they are asked for, as before.
+            $draftFilter = $this->booleanQuery($request, 'isDraft') ?? false;
 
-            // Fetch orders with user data and items (excluding draft orders)
             $qb = $orderRepository->createQueryBuilder('o')
                 ->leftJoin('o.user', 'u')
                 ->leftJoin('o.items', 'i')
                 ->leftJoin('i.product', 'p')
                 ->select('o', 'u', 'i', 'p')
-                ->where('o.status != :draftStatus')
-                ->setParameter('draftStatus', 'draft')
+                ->where('o.isDraft = :isDraft')
+                ->setParameter('isDraft', $draftFilter)
                 ->orderBy('o.orderNumber', 'ASC')
                 ->addOrderBy('i.id', 'ASC');
 
-            if (!$isAdmin && $currentUser) {
-                $qb->andWhere('u.id = :currentUserId')
-                   ->setParameter('currentUserId', $currentUser->getId());
+            if (!$isAdmin) {
+                $this->scopeToCaller($qb, $currentUser);
+            }
+
+            if ($archivedFilter !== null) {
+                $qb->andWhere('o.isArchived = :isArchived')
+                   ->setParameter('isArchived', $archivedFilter);
             }
 
             if ($orderNumberFilter) {
@@ -236,6 +245,43 @@ class OrderExcelController extends AbstractController
         }
     }
 
+    /**
+     * The same scope as the order list (OrderClientExtension): the orders of the
+     * caller's company, or the caller's own orders when the account has no company.
+     */
+    private function scopeToCaller(QueryBuilder $qb, mixed $user): void
+    {
+        if (!$user instanceof User) {
+            $qb->andWhere('1 = 0');
+
+            return;
+        }
+
+        if ($user->getClient() !== null) {
+            $qb->andWhere('IDENTITY(u.client) = :scopeClientId')
+               ->setParameter('scopeClientId', $user->getClient()->getId());
+        } else {
+            $qb->andWhere('u.id = :scopeUserId')
+               ->setParameter('scopeUserId', $user->getId());
+        }
+    }
+
+    /** A "true"/"false" query parameter; null when absent. */
+    private function booleanQuery(Request $request, string $name): ?bool
+    {
+        $value = RequestInput::query($request, $name);
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $boolean = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        if ($boolean === null) {
+            throw new BadRequestHttpException(sprintf('Query parameter "%s" must be true or false.', $name));
+        }
+
+        return $boolean;
+    }
+
     private function writeOrderRow($sheet, $order, $user, $item, int $row): void
     {
         $sheet->setCellValue('A' . $row, $order->getId());
@@ -297,7 +343,7 @@ class OrderExcelController extends AbstractController
             ->setParameter('draftStatus', 'draft');
 
         if ($filterUser) {
-            $totalQb->andWhere('u.id = :userId')->setParameter('userId', $filterUser->getId());
+            $this->scopeToCaller($totalQb, $filterUser);
         }
 
         $totalOrders = $totalQb->getQuery()->getSingleScalarResult();
@@ -311,7 +357,7 @@ class OrderExcelController extends AbstractController
             ->groupBy('o.status');
 
         if ($filterUser) {
-            $statusQb->andWhere('u.id = :userId')->setParameter('userId', $filterUser->getId());
+            $this->scopeToCaller($statusQb, $filterUser);
         }
 
         $statusStats = $statusQb->getQuery()->getResult();

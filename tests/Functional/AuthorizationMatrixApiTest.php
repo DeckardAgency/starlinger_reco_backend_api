@@ -130,16 +130,17 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'api_current_client_products' => ['GET', '/api/v1/client/products', null, [401, 200, 200, 200, 200, 403]],
         'api_set_client_product_price' => ['POST', '/api/v1/client/{clientA}/products/{product}/price', ['price' => 7.5], self::UPDATE_ADMIN],
 
-        // --- master data: any authenticated user reads, only admins write ---------------
+        // --- master data: only admins write. The webshop reads countries, delivery and
+        // payment types and tax types; pricing rules and import records are admin only.
         '_api_/countries{._format}_get_collection' => ['GET', '/api/v1/countries', null, self::READ_ANY_USER],
         '_api_/countries{._format}_post' => ['POST', '/api/v1/countries', 'country', self::CREATE_ADMIN],
         '_api_/countries/{id}{._format}_get' => ['GET', '/api/v1/countries/{country}', null, self::READ_ANY_USER],
         '_api_/countries/{id}{._format}_patch' => ['PATCH', '/api/v1/countries/{country}', ['name' => 'Matrix Land'], self::UPDATE_ADMIN],
         '_api_/countries/{id}{._format}_delete' => ['DELETE', '/api/v1/countries/{+country}', null, self::DELETE_ADMIN],
 
-        '_api_/delivery_prices{._format}_get_collection' => ['GET', '/api/v1/delivery_prices', null, self::READ_ANY_USER],
+        '_api_/delivery_prices{._format}_get_collection' => ['GET', '/api/v1/delivery_prices', null, self::READ_ADMIN],
         '_api_/delivery_prices{._format}_post' => ['POST', '/api/v1/delivery_prices', 'deliveryPrice', self::CREATE_ADMIN],
-        '_api_/delivery_prices/{id}{._format}_get' => ['GET', '/api/v1/delivery_prices/{deliveryPrice}', null, self::READ_ANY_USER],
+        '_api_/delivery_prices/{id}{._format}_get' => ['GET', '/api/v1/delivery_prices/{deliveryPrice}', null, self::READ_ADMIN],
         '_api_/delivery_prices/{id}{._format}_patch' => ['PATCH', '/api/v1/delivery_prices/{deliveryPrice}', ['priceBase' => '2.00'], self::UPDATE_ADMIN],
         '_api_/delivery_prices/{id}{._format}_delete' => ['DELETE', '/api/v1/delivery_prices/{+deliveryPrice}', null, self::DELETE_ADMIN],
 
@@ -150,39 +151,39 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/delivery_types/{id}{._format}_delete' => ['DELETE', '/api/v1/delivery_types/{+deliveryType}', null, self::DELETE_ADMIN],
         'delivery_cost_calculate' => ['GET', '/api/v1/delivery-cost/calculate?countryId={country}&weight=1', null, self::READ_ANY_USER],
 
-        '_api_/discounts{._format}_get_collection' => ['GET', '/api/v1/discounts', null, self::READ_ANY_USER],
+        '_api_/discounts{._format}_get_collection' => ['GET', '/api/v1/discounts', null, self::READ_ADMIN],
         '_api_/discounts{._format}_post' => ['POST', '/api/v1/discounts', 'discount', self::CREATE_ADMIN],
-        '_api_/discounts/{id}{._format}_get' => ['GET', '/api/v1/discounts/{discount}', null, self::READ_ANY_USER],
+        '_api_/discounts/{id}{._format}_get' => ['GET', '/api/v1/discounts/{discount}', null, self::READ_ADMIN],
         '_api_/discounts/{id}{._format}_patch' => ['PATCH', '/api/v1/discounts/{discount}', ['adjustmentPercent' => '-6.00'], self::UPDATE_ADMIN],
         '_api_/discounts/{id}{._format}_delete' => ['DELETE', '/api/v1/discounts/{+discount}', null, self::DELETE_ADMIN],
 
-        '_api_/fuel_surcharges{._format}_get_collection' => ['GET', '/api/v1/fuel_surcharges', null, self::READ_ANY_USER],
+        '_api_/fuel_surcharges{._format}_get_collection' => ['GET', '/api/v1/fuel_surcharges', null, self::READ_ADMIN],
         '_api_/fuel_surcharges{._format}_post' => ['POST', '/api/v1/fuel_surcharges', 'named', self::CREATE_ADMIN],
-        '_api_/fuel_surcharges/{id}{._format}_get' => ['GET', '/api/v1/fuel_surcharges/{fuelSurcharge}', null, self::READ_ANY_USER],
+        '_api_/fuel_surcharges/{id}{._format}_get' => ['GET', '/api/v1/fuel_surcharges/{fuelSurcharge}', null, self::READ_ADMIN],
         '_api_/fuel_surcharges/{id}{._format}_patch' => ['PATCH', '/api/v1/fuel_surcharges/{fuelSurcharge}', ['fuelSurcharge' => '1.10'], self::UPDATE_ADMIN],
         '_api_/fuel_surcharges/{id}{._format}_delete' => ['DELETE', '/api/v1/fuel_surcharges/{+fuelSurcharge}', null, self::DELETE_ADMIN],
 
-        '_api_/import_manuals{._format}_get_collection' => ['GET', '/api/v1/import_manuals', null, self::READ_ANY_USER],
+        '_api_/import_manuals{._format}_get_collection' => ['GET', '/api/v1/import_manuals', null, self::READ_ADMIN],
         '_api_/import_manuals{._format}_post' => ['POST', '/api/v1/import_manuals', 'importManual', self::CREATE_ADMIN],
-        '_api_/import_manuals/{id}{._format}_get' => ['GET', '/api/v1/import_manuals/{importManual}', null, self::READ_ANY_USER],
+        '_api_/import_manuals/{id}{._format}_get' => ['GET', '/api/v1/import_manuals/{importManual}', null, self::READ_ADMIN],
         '_api_/import_manuals/{id}{._format}_patch' => ['PATCH', '/api/v1/import_manuals/{importManual}', ['rowsImported' => 3], self::UPDATE_ADMIN],
         '_api_/import_manuals/{id}{._format}_delete' => ['DELETE', '/api/v1/import_manuals/{+importManual}', null, self::DELETE_ADMIN],
 
-        '_api_/import_manual_statuses{._format}_get_collection' => ['GET', '/api/v1/import_manual_statuses', null, self::READ_ANY_USER],
+        '_api_/import_manual_statuses{._format}_get_collection' => ['GET', '/api/v1/import_manual_statuses', null, self::READ_ADMIN],
         '_api_/import_manual_statuses{._format}_post' => ['POST', '/api/v1/import_manual_statuses', 'named', self::CREATE_ADMIN],
-        '_api_/import_manual_statuses/{id}{._format}_get' => ['GET', '/api/v1/import_manual_statuses/{importManualStatus}', null, self::READ_ANY_USER],
+        '_api_/import_manual_statuses/{id}{._format}_get' => ['GET', '/api/v1/import_manual_statuses/{importManualStatus}', null, self::READ_ADMIN],
         '_api_/import_manual_statuses/{id}{._format}_patch' => ['PATCH', '/api/v1/import_manual_statuses/{importManualStatus}', 'named', self::UPDATE_ADMIN],
         '_api_/import_manual_statuses/{id}{._format}_delete' => ['DELETE', '/api/v1/import_manual_statuses/{+importManualStatus}', null, self::DELETE_ADMIN],
 
-        '_api_/import_manual_types{._format}_get_collection' => ['GET', '/api/v1/import_manual_types', null, self::READ_ANY_USER],
+        '_api_/import_manual_types{._format}_get_collection' => ['GET', '/api/v1/import_manual_types', null, self::READ_ADMIN],
         '_api_/import_manual_types{._format}_post' => ['POST', '/api/v1/import_manual_types', 'named', self::CREATE_ADMIN],
-        '_api_/import_manual_types/{id}{._format}_get' => ['GET', '/api/v1/import_manual_types/{importManualType}', null, self::READ_ANY_USER],
+        '_api_/import_manual_types/{id}{._format}_get' => ['GET', '/api/v1/import_manual_types/{importManualType}', null, self::READ_ADMIN],
         '_api_/import_manual_types/{id}{._format}_patch' => ['PATCH', '/api/v1/import_manual_types/{importManualType}', 'named', self::UPDATE_ADMIN],
         '_api_/import_manual_types/{id}{._format}_delete' => ['DELETE', '/api/v1/import_manual_types/{+importManualType}', null, self::DELETE_ADMIN],
 
-        '_api_/packaging_prices{._format}_get_collection' => ['GET', '/api/v1/packaging_prices', null, self::READ_ANY_USER],
+        '_api_/packaging_prices{._format}_get_collection' => ['GET', '/api/v1/packaging_prices', null, self::READ_ADMIN],
         '_api_/packaging_prices{._format}_post' => ['POST', '/api/v1/packaging_prices', 'packagingPrice', self::CREATE_ADMIN],
-        '_api_/packaging_prices/{id}{._format}_get' => ['GET', '/api/v1/packaging_prices/{packagingPrice}', null, self::READ_ANY_USER],
+        '_api_/packaging_prices/{id}{._format}_get' => ['GET', '/api/v1/packaging_prices/{packagingPrice}', null, self::READ_ADMIN],
         '_api_/packaging_prices/{id}{._format}_patch' => ['PATCH', '/api/v1/packaging_prices/{packagingPrice}', ['priceBase' => '2.00'], self::UPDATE_ADMIN],
         '_api_/packaging_prices/{id}{._format}_delete' => ['DELETE', '/api/v1/packaging_prices/{+packagingPrice}', null, self::DELETE_ADMIN],
 
@@ -214,9 +215,9 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/products/{id}{._format}_patch' => ['PATCH', '/api/v1/products/{product}', ['unit' => 'pcs'], self::UPDATE_ADMIN],
         '_api_/products/{id}{._format}_delete' => ['DELETE', '/api/v1/products/{+product}', null, self::DELETE_ADMIN],
 
-        '_api_/product_discounts{._format}_get_collection' => ['GET', '/api/v1/product_discounts', null, self::READ_ANY_USER],
+        '_api_/product_discounts{._format}_get_collection' => ['GET', '/api/v1/product_discounts', null, self::READ_ADMIN],
         '_api_/product_discounts{._format}_post' => ['POST', '/api/v1/product_discounts', 'productDiscount', self::CREATE_ADMIN],
-        '_api_/product_discounts/{id}{._format}_get' => ['GET', '/api/v1/product_discounts/{productDiscount}', null, self::READ_ANY_USER],
+        '_api_/product_discounts/{id}{._format}_get' => ['GET', '/api/v1/product_discounts/{productDiscount}', null, self::READ_ADMIN],
         '_api_/product_discounts/{id}{._format}_patch' => ['PATCH', '/api/v1/product_discounts/{productDiscount}', ['rebate' => '3.00'], self::UPDATE_ADMIN],
         '_api_/product_discounts/{id}{._format}_delete' => ['DELETE', '/api/v1/product_discounts/{+productDiscount}', null, self::DELETE_ADMIN],
 
@@ -262,8 +263,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         // Self-scoped exports: everyone gets a file with the orders they may see.
         '_api_/orders/export/excel_get_collection' => ['GET', '/api/v1/orders/export/excel', null, self::READ_ANY_USER],
         'orders_export_excel' => ['GET', '/api/orders/export/excel', null, self::READ_ANY_USER],
-        // The PDF is for the user who placed the order and for admins (OrderVoter::VIEW).
-        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, self::OK, 403, 403, 403, self::OK]],
+        // The PDF follows the order itself: whoever may read the order may read its PDF.
+        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, self::OK, self::OK, self::OK, 404, self::OK]],
         '_api_/orders{._format}_post' => ['POST', '/api/v1/orders', 'order', [401, 201, 201, 403, 201, 201]],
         '_api_/orders/{id}{._format}_patch' => ['PATCH', '/api/v1/orders/{draft}', ['notes' => 'Matrix'], [401, 200, 200, 403, 404, 200]],
         '_api_/orders/{id}{._format}_delete' => ['DELETE', '/api/v1/orders/{+draft}', null, [401, 204, 204, 403, 404, 204]],

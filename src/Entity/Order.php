@@ -16,6 +16,7 @@ use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model;
 use ApiPlatform\OpenApi\Model\Operation;
+use App\Filter\OrderSearchFilter;
 use App\Controller\OrderCheckoutController;
 use App\Controller\OrderPdfController;
 use App\Repository\OrderRepository;
@@ -212,6 +213,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 ])]
 #[ApiFilter(DateFilter::class, properties: ['createdAt'])]
 #[ApiFilter(BooleanFilter::class, properties: ['isDraft'])]
+#[ApiFilter(OrderSearchFilter::class)]
 class Order
 {
     public const STATUS_DRAFT = 'draft';
