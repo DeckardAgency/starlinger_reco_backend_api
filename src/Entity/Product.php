@@ -25,6 +25,7 @@ use Symfony\Component\Serializer\Annotation\Groups;
 use Symfony\Component\Serializer\Annotation\SerializedName;
 use Gedmo\Mapping\Annotation as Gedmo;
 use ApiPlatform\OpenApi\Model;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: ProductRepository::class)]
 #[ORM\Table]
@@ -160,6 +161,8 @@ class Product
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\NotBlank]
+    #[Assert\Length(max: 255)]
     #[Groups(['product:read', 'product:write', 'order_item:read', 'order:read'])]
     private ?string $name = null;
 
@@ -169,6 +172,7 @@ class Product
     private ?string $slug = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['product:read', 'product:write', 'order_item:read', 'order:read'])]
     private ?string $partNo = null;
 
@@ -177,14 +181,18 @@ class Product
     private ?string $shortDescription = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['product:read', 'product:write'])]
     private ?string $unit = null;
 
     #[ORM\Column(type: "float")]
+    #[Assert\NotNull]
+    #[Assert\PositiveOrZero]
     #[Groups(['product:read', 'product:write', 'order_item:read', 'order:read'])]
     private ?float $price = 0;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['product:read', 'product:write', 'order_item:read', 'order:read'])]
     private ?string $weight = null;
 
@@ -197,6 +205,7 @@ class Product
     private ?string $machineText = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['product:read', 'product:write'])]
     private ?string $statistic = null;
 
@@ -224,23 +233,28 @@ class Product
     private ?string $deepLink = null;
 
     #[ORM\Column(name: 'product_type', length: 10, nullable: true)]
+    #[Assert\Length(max: 10)]
     #[Assert\Choice(choices: ['VT', 'ET'], message: 'Product type must be VT or ET.')]
     #[Groups(['product:read', 'product:write'])]
     private ?string $productType = null;
 
     #[ORM\Column(type: 'integer', nullable: true)]
+    #[Assert\Range(min: 0, max: 2147483647)]
     #[Groups(['product:read', 'product:write'])]
     private ?int $qty = null;
 
     #[ORM\Column(name: 'qty_step', type: 'integer', nullable: true)]
+    #[Assert\Range(min: 0, max: 2147483647)]
     #[Groups(['product:read', 'product:write'])]
     private ?int $qtyStep = null;
 
     #[ORM\Column(name: 'quote_item_limit', type: 'integer', nullable: true)]
+    #[Assert\Range(min: 0, max: 2147483647)]
     #[Groups(['product:read', 'product:write'])]
     private ?int $quoteItemLimit = null;
 
     #[ORM\Column(name: 'fixed_qty', type: 'integer', nullable: true)]
+    #[Assert\Range(min: 0, max: 2147483647)]
     #[Groups(['product:read', 'product:write'])]
     private ?int $fixedQty = null;
 
@@ -249,10 +263,12 @@ class Product
     private ?int $productGroupId = null;
 
     #[ORM\Column(name: 'catalog_code', length: 100, nullable: true)]
+    #[Assert\Length(max: 100)]
     #[Groups(['product:read', 'product:write'])]
     private ?string $catalogCode = null;
 
     #[ORM\Column(length: 10, nullable: true, options: ['default' => 'EUR'])]
+    #[Assert\Length(max: 10)]
     #[Groups(['product:read', 'product:write'])]
     private ?string $currency = 'EUR';
 

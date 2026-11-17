@@ -63,6 +63,7 @@ class DeliveryType
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['delivery_type:read', 'delivery_type:write', 'delivery_price:read', 'order:read'])]
     private ?string $name = null;
@@ -72,27 +73,41 @@ class DeliveryType
     private ?string $shortDescription = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['delivery_type:read', 'delivery_type:write'])]
     private ?string $remoteCode = null;
 
     #[ORM\Column(name: 'carrier_code', length: 20, nullable: true)]
+    #[Assert\Length(max: 20)]
     #[Assert\Choice(choices: ['DHL', 'DPD', 'GLS', 'UPS', 'OTHER'], message: 'Carrier must be one of DHL, DPD, GLS, UPS, OTHER.')]
     #[Groups(['delivery_type:read', 'delivery_type:write', 'order:read'])]
     private ?string $carrierCode = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['delivery_type:read', 'delivery_type:write'])]
     private ?string $remoteId = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['delivery_type:read', 'delivery_type:write'])]
     private ?string $color = null;
 
     #[ORM\Column(type: 'decimal', precision: 10, scale: 2, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['delivery_type:read', 'delivery_type:write'])]
     private ?string $maxWeight = null;
 
     #[ORM\Column(type: 'decimal', precision: 5, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(10),
+    ])]
     #[Groups(['delivery_type:read', 'delivery_type:write'])]
     private ?string $grossFactor = null;
 

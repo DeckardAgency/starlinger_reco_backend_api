@@ -79,16 +79,19 @@ class MediaItem
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank(groups: ['media_item:write', 'media_item:create'])]
     #[Groups(['media_item:read', 'media_item:write', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
     private ?string $filename = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank(groups: ['media_item:write', 'media_item:create'])]
     #[Groups(['media_item:read', 'media_item:write', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
     private ?string $mimeType = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank(groups: ['media_item:write', 'media_item:create'])]
     #[Groups(['media_item:read', 'media_item:write', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
     private ?string $filePath = null;

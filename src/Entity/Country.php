@@ -19,6 +19,7 @@ use Symfony\Component\Serializer\Annotation\SerializedName;
 
 use Gedmo\Mapping\Annotation as Gedmo;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 
 #[ApiResource(
     operations: [
@@ -58,6 +59,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ApiFilter(BooleanFilter::class, properties: ['europeanUnion', 'isActive'])]
 #[ApiFilter(OrderFilter::class, properties: ['name', 'code'])]
 #[ORM\Entity(repositoryClass: CountryRepository::class)]
+#[UniqueEntity('code', message: 'This country code is already used.')]
 #[ORM\Table]
 #[ORM\Index(name: "idx_country_code", columns: ["code"])]
 class Country
@@ -69,6 +71,7 @@ class Country
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['country:read', 'country:write', 'delivery_price:read', 'client:read', 'address:read'])]
     private ?string $name = null;

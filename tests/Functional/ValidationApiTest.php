@@ -33,85 +33,6 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class ValidationApiTest extends WebTestCase
 {
-    private const NO_LENGTH = 'No length constraint: the over-long value reaches the database and the API answers 500 instead of 422.';
-    private const NO_NUMERIC = 'No numeric constraint on a decimal field: the value reaches the database and the API answers 500 instead of 422.';
-    private const NO_REQUIRED = 'No NotBlank/NotNull constraint on a required field: the insert fails and the API answers 500 instead of 422.';
-    private const NO_RANGE = 'No range constraint: a negative value is accepted and stored.';
-    private const NO_GROUP = 'Constraints are bound to a validation group the operation does not validate: the invalid value is accepted.';
-
-    /**
-     * Cases that expose a defect in the application. The assertion stays as it should
-     * be; the case is reported as incomplete until the defect is fixed.
-     *
-     * @var array<string, string>
-     */
-    private const KNOWN_DEFECTS = [
-        'client: code already used' => 'Client.code has no UniqueEntity constraint: a duplicate code answers 500 instead of 422.',
-        'client: name too long' => self::NO_LENGTH,
-        'client: phone number too long' => self::NO_LENGTH,
-        'client: non-numeric purchase limit' => self::NO_NUMERIC,
-        'client: negative purchase limit' => self::NO_RANGE,
-        'user: email too long' => self::NO_LENGTH,
-        'user: phone number too long' => self::NO_LENGTH,
-        'user: username too long' => self::NO_LENGTH,
-        'user patch: invalid email' => self::NO_GROUP,
-        'user patch: first name too short' => self::NO_GROUP,
-        'invitation: email missing' => 'Invitation constraints are not validated: a missing e-mail reaches InvitationCreatedProcessor and raises a TypeError (500).',
-        'invitation: invalid email' => self::NO_GROUP,
-        'invitation: first name too short' => self::NO_GROUP,
-        'invitation: email too long' => self::NO_LENGTH,
-        'invitation: last name too long' => self::NO_LENGTH,
-        'invitation: last name missing' => self::NO_REQUIRED,
-        'invitation: unknown role' => 'Invitation roles are not checked against the known roles: an admin can invite with an arbitrary role.',
-        'address: street too long' => self::NO_LENGTH,
-        'address: phone too long' => self::NO_LENGTH,
-        'address: postal code too long' => self::NO_LENGTH,
-        'address: admin without a client' => self::NO_REQUIRED,
-        'client address: street missing' => 'POST /clients/{id}/addresses loads and overwrites an existing address of the client instead of validating and creating a new one.',
-        'order: negative quantity' => 'OrderItem.quantity has no Positive constraint: a negative quantity is accepted and yields a negative order total.',
-        'order: zero quantity' => 'OrderItem.quantity has no Positive constraint: a zero quantity is accepted.',
-        'order: negative quantity on submit' => 'OrderItem.quantity has no Positive constraint: an order with a negative total can be submitted.',
-        'order: huge quantity' => 'OrderItem.quantity has no upper bound: an out-of-range integer reaches the database and the API answers 500.',
-        'order: item without product' => self::NO_REQUIRED,
-        'order: shipping address too long' => self::NO_LENGTH,
-        'order patch: tracking number too long' => self::NO_LENGTH,
-        'order patch: tracking carrier too long' => self::NO_LENGTH,
-        'product: name missing' => self::NO_REQUIRED,
-        'product: name blank' => 'Product.name has no NotBlank constraint: a product with an empty name and slug is stored.',
-        'product: name too long' => self::NO_LENGTH,
-        'product: part number too long' => self::NO_LENGTH,
-        'product: currency too long' => self::NO_LENGTH,
-        'product: negative price' => self::NO_RANGE,
-        'product patch: negative price' => self::NO_RANGE,
-        'product: negative quantity step' => self::NO_RANGE,
-        'product: invalid product type' => 'The Choice constraint on Product.productType is not applied: an unknown product type is stored.',
-        'product patch: invalid product type' => 'The Choice constraint on Product.productType is not applied: an unknown product type is stored.',
-        'client price: client missing' => self::NO_REQUIRED,
-        'client price: product missing' => self::NO_REQUIRED,
-        'client price: discount above 100' => 'ClientProductPrice.discountPercentage has no range constraint: 250 % is accepted.',
-        'tax type: non-numeric percent' => self::NO_NUMERIC,
-        'tax type: percent out of range' => self::NO_NUMERIC,
-        'delivery type: remote code too long' => self::NO_LENGTH,
-        'delivery price: non-numeric price' => self::NO_NUMERIC,
-        'delivery price: postal code too long' => self::NO_LENGTH,
-        'packaging price: non-numeric price' => self::NO_NUMERIC,
-        'packaging price: name too long' => self::NO_LENGTH,
-        'fuel surcharge: non-numeric surcharge' => self::NO_NUMERIC,
-        'fuel surcharge: negative surcharge' => self::NO_RANGE,
-        'fuel surcharge: name too long' => self::NO_LENGTH,
-        'payment type: name too long' => self::NO_LENGTH,
-        'payment type: non-numeric fee' => self::NO_NUMERIC,
-        'product group: name too long' => self::NO_LENGTH,
-        'warehouse: code too long' => self::NO_LENGTH,
-        'discount: name too long' => self::NO_LENGTH,
-        'product discount: non-numeric rebate' => self::NO_NUMERIC,
-        'documentation: title too long' => self::NO_LENGTH,
-        'documentation: category too long' => self::NO_LENGTH,
-        'import manual: file type too long' => self::NO_LENGTH,
-        'import manual type: name too long' => self::NO_LENGTH,
-        'import manual status: name too long' => self::NO_LENGTH,
-    ];
-
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -280,16 +201,11 @@ final class ValidationApiTest extends WebTestCase
     #[DataProvider('invalidPayloads')]
     public function testInvalidPayloadIsRejected(string $as, string $method, string $url, mixed $payload, array $expected, ?string $path = null): void
     {
-        $case = (string) $this->dataName();
         $response = $this->request($method, $this->fill($url), $this->users[$as], $this->fill($payload));
 
         $paths = array_column($response['body']['violations'] ?? [], 'propertyPath');
         $statusOk = in_array($response['status'], $expected, true);
         $pathOk = $path === null || $response['status'] !== 422 || in_array($path, $paths, true);
-
-        if (isset(self::KNOWN_DEFECTS[$case]) && !($statusOk && $pathOk)) {
-            self::markTestIncomplete(self::KNOWN_DEFECTS[$case]);
-        }
 
         self::assertTrue($statusOk, sprintf(
             '%s %s answered %d, expected %s: %s',

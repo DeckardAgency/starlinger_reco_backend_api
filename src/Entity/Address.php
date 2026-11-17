@@ -89,16 +89,19 @@ class Address
     private ?Client $client = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['address:read', 'address:write', 'client:read', 'client:read:details'])]
     private ?string $street = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['address:read', 'address:write', 'client:read', 'client:read:details'])]
     private ?string $city = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['address:read', 'address:write', 'client:read', 'client:read:details'])]
     private ?string $postalCode = null;
 
@@ -120,14 +123,17 @@ class Address
     private bool $isActive = true;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['address:read', 'address:write', 'client:read', 'client:read:details'])]
     private ?string $name = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['address:read', 'address:write'])]
     private ?string $phone = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Assert\Email]
     #[Groups(['address:read', 'address:write'])]
     private ?string $email = null;

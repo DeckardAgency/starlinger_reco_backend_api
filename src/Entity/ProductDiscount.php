@@ -14,6 +14,7 @@ use App\Repository\ProductDiscountRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
 use Gedmo\Mapping\Annotation as Gedmo;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
     operations: [
@@ -66,10 +67,20 @@ class ProductDiscount
      * Fixed price override for this product: the client pays min(base price, this).
      */
     #[ORM\Column(name: 'discount_price_base', type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['product_discount:read', 'product_discount:write'])]
     private ?string $discountPriceBase = null;
 
     #[ORM\Column(name: 'discount_price_retail', type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['product_discount:read', 'product_discount:write'])]
     private ?string $discountPriceRetail = null;
 
@@ -79,6 +90,10 @@ class ProductDiscount
      * parent's value. Ignored when discountPriceBase is set.
      */
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\Range(min: -100, max: 999),
+    ])]
     #[Groups(['product_discount:read', 'product_discount:write'])]
     private ?string $rebate = null;
 
@@ -87,6 +102,7 @@ class ProductDiscount
     private ?int $type = null;
 
     #[ORM\Column(name: 'applied_to', length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['product_discount:read', 'product_discount:write'])]
     private ?string $appliedTo = null;
 

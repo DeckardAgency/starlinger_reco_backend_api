@@ -63,13 +63,17 @@ class TaxType
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['tax_type:read', 'tax_type:write', 'country:read', 'product:read', 'address:read'])]
     private ?string $name = null;
 
     #[ORM\Column(type: 'decimal', precision: 5, scale: 2)]
     #[Assert\NotNull]
-    #[Assert\PositiveOrZero]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\Range(min: 0, max: 100),
+    ])]
     #[Groups(['tax_type:read', 'tax_type:write', 'country:read', 'product:read', 'address:read'])]
     private ?string $percent = null;
 

@@ -60,6 +60,7 @@ class DeliveryPrice
     private ?int $id = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $name = null;
 
@@ -74,10 +75,12 @@ class DeliveryPrice
     private ?int $dhlZone = null;
 
     #[ORM\Column(length: 20, nullable: true)]
+    #[Assert\Length(max: 20)]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $postalCodeFrom = null;
 
     #[ORM\Column(length: 20, nullable: true)]
+    #[Assert\Length(max: 20)]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $postalCodeTo = null;
 
@@ -86,16 +89,30 @@ class DeliveryPrice
     private ?string $excludePostalCodes = null;
 
     #[ORM\Column(type: 'decimal', precision: 10, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(1000000),
+    ])]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $sizeFrom = null;
 
     #[ORM\Column(type: 'decimal', precision: 10, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(1000000),
+    ])]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $sizeTo = null;
 
     #[ORM\Column(type: 'decimal', precision: 10, scale: 2)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Assert\NotNull]
-    #[Assert\PositiveOrZero]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $priceBase = null;
 
@@ -104,14 +121,29 @@ class DeliveryPrice
     private ?int $deliveryDays = null;
 
     #[ORM\Column(type: 'decimal', precision: 10, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(1000000),
+    ])]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $stepStartsAt = null;
 
     #[ORM\Column(type: 'decimal', precision: 10, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(1000000),
+    ])]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $forEveryNextSize = null;
 
     #[ORM\Column(type: 'decimal', precision: 10, scale: 2, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['delivery_price:read', 'delivery_price:write'])]
     private ?string $priceBaseStep = null;
 

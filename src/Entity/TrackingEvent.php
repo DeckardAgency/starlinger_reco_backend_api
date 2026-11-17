@@ -67,6 +67,7 @@ class TrackingEvent
     private ?Order $orderRef = null;
 
     #[ORM\Column(length: 50)]
+    #[Assert\Length(max: 50)]
     #[Assert\NotBlank]
     #[Assert\Choice(callback: [TrackingStatus::class, 'values'])]
     #[Groups(['tracking_event:read', 'tracking_event:write', 'order:read'])]
@@ -92,6 +93,7 @@ class TrackingEvent
     private ?\DateTimeInterface $recordedAt = null;
 
     #[ORM\Column(length: 20)]
+    #[Assert\Length(max: 20)]
     #[Assert\Choice(choices: [self::SOURCE_MANUAL, self::SOURCE_DHL_API])]
     #[Groups(['tracking_event:read', 'tracking_event:write', 'order:read'])]
     private string $source = self::SOURCE_MANUAL;

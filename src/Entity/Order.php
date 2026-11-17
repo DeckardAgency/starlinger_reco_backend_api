@@ -259,6 +259,7 @@ class Order
     private ?string $orderNumber = null;
 
     #[ORM\Column(length: 50)]
+    #[Assert\Length(max: 50)]
     #[Groups(['order:read', 'order:write'])]
     #[Assert\Choice(callback: 'getValidStatuses', message: 'Invalid order status.')]
     private string $status = self::STATUS_DRAFT;
@@ -335,6 +336,7 @@ class Order
     private ?string $notes = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['order:read', 'order:write'])]
     private ?string $shippingAddress = null;
 
@@ -343,6 +345,7 @@ class Order
     private ?int $shippingAddressId = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['order:read', 'order:write'])]
     private ?string $billingAddress = null;
 
@@ -402,14 +405,17 @@ class Order
 
     // Tracking fields (for dispatched status)
     #[ORM\Column(length: 100, nullable: true)]
+    #[Assert\Length(max: 100)]
     #[Groups(['order:read', 'order:write'])]
     private ?string $trackingNumber = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['order:read', 'order:write'])]
     private ?string $trackingCarrier = null;
 
     #[ORM\Column(length: 500, nullable: true)]
+    #[Assert\Length(max: 500)]
     #[Groups(['order:read', 'order:write'])]
     private ?string $trackingUrl = null;
 

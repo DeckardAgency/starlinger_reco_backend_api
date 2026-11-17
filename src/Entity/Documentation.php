@@ -64,6 +64,7 @@ class Documentation
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Groups(['documentation:read', 'documentation:write'])]
     #[Assert\NotBlank]
     private ?string $title = null;
@@ -79,6 +80,7 @@ class Documentation
     private ?string $content = null;
 
     #[ORM\Column(length: 100, nullable: true)]
+    #[Assert\Length(max: 100)]
     #[Groups(['documentation:read', 'documentation:write'])]
     private ?string $category = null;
 

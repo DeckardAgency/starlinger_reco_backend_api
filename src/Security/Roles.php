@@ -27,6 +27,12 @@ final class Roles
         self::ADMIN,
     ];
 
+    /** Every role an account or an invitation may carry. */
+    public const ASSIGNABLE = [
+        self::USER,
+        ...self::FUNCTIONAL,
+    ];
+
     /** Roles that may place orders (the webshop shows the cart to exactly these). */
     public const SHOP = [
         self::CLIENT,

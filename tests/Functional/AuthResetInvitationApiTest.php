@@ -425,7 +425,23 @@ final class AuthResetInvitationApiTest extends WebTestCase
         yield 'admin' => [['ROLE_ADMIN']];
         yield 'admin next to a customer role' => [['ROLE_CLIENT', 'ROLE_ADMIN']];
         yield 'client agent' => [['ROLE_USER_CLIENT_AGENT']];
-        yield 'unknown role' => [['ROLE_SUPER_ADMIN']];
+    }
+
+    public function testRoleThatDoesNotExistIsRejectedForEveryInviter(): void
+    {
+        $company = $this->makeClient('A');
+        $inviters = [
+            'client admin' => $this->makeUser('cadmin', ['ROLE_CLIENT_ADMIN'], $company),
+            'admin' => $this->makeUser('admin', ['ROLE_ADMIN'], null),
+        ];
+
+        foreach ($inviters as $label => $inviter) {
+            $answer = $this->invite($inviter, 'climber', ['ROLE_CLIENT', 'ROLE_SUPER_ADMIN'], $company->getId());
+
+            self::assertSame(422, $answer['status'], $label . ': ' . json_encode($answer['body']));
+            self::assertSame(['roles'], array_column($answer['body']['violations'] ?? [], 'propertyPath'), $label);
+            self::assertNull($this->invitation('climber'), $label);
+        }
     }
 
     /** @param string[] $roles */

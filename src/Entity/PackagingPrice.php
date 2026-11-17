@@ -58,20 +58,35 @@ class PackagingPrice
     private ?int $id = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['packaging_price:read', 'packaging_price:write'])]
     private ?string $name = null;
 
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['packaging_price:read', 'packaging_price:write'])]
     private ?string $sizeFrom = null;
 
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['packaging_price:read', 'packaging_price:write'])]
     private ?string $sizeTo = null;
 
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Assert\NotNull]
-    #[Assert\PositiveOrZero]
     #[Groups(['packaging_price:read', 'packaging_price:write'])]
     private ?string $priceBase = null;
 

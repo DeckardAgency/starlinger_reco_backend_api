@@ -64,19 +64,23 @@ class Warehouse
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['warehouse:read', 'warehouse:write', 'delivery_type:read'])]
     private ?string $name = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $code = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $address = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $city = null;
 
@@ -86,15 +90,18 @@ class Warehouse
     private ?Country $country = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Assert\Email]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $email = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $phone = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $officeName = null;
 
@@ -103,10 +110,12 @@ class Warehouse
     private ?string $url = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $latitude = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $longitude = null;
 
@@ -176,6 +185,7 @@ class Warehouse
     private ?string $description = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['warehouse:read', 'warehouse:write'])]
     private ?string $contactPerson = null;
 

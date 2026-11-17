@@ -16,6 +16,7 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
 
 use Gedmo\Mapping\Annotation as Gedmo;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
     operations: [
@@ -52,14 +53,17 @@ class ImportManualType
     private ?int $id = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual_type:read', 'import_manual_type:write', 'import_manual:read'])]
     private ?string $name = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual_type:read', 'import_manual_type:write', 'import_manual:read'])]
     private ?string $managerCode = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual_type:read', 'import_manual_type:write', 'import_manual:read'])]
     private ?string $method = null;
 
@@ -68,6 +72,7 @@ class ImportManualType
     private ?int $estimatedDuration = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual_type:read', 'import_manual_type:write', 'import_manual:read'])]
     private ?string $manualTypeCode = null;
 
@@ -76,6 +81,7 @@ class ImportManualType
     private ?bool $sendEmail = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual_type:read', 'import_manual_type:write', 'import_manual:read'])]
     private ?string $emailTemplateCode = null;
 

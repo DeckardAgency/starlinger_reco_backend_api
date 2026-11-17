@@ -59,11 +59,13 @@ class ClientProductPrice
 
     #[ORM\ManyToOne(targetEntity: Client::class, inversedBy: 'productPrices')]
     #[ORM\JoinColumn(nullable: false)]
+    #[Assert\NotNull]
     #[Groups(['client_product_price:read', 'client_product_price:write', 'client_product:read'])]
     private ?Client $client = null;
 
     #[ORM\ManyToOne(targetEntity: Product::class, inversedBy: 'clientProductPrices')]
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
+    #[Assert\NotNull]
     #[Groups(['client_product_price:read', 'client_product_price:write', 'client:read:details', 'client_product:read'])]
     private ?Product $product = null;
 
@@ -74,6 +76,7 @@ class ClientProductPrice
     private float $price = 0;
 
     #[ORM\Column(type: "float", nullable: true)]
+    #[Assert\Range(min: 0, max: 100)]
     #[Groups(['client_product_price:read', 'client_product_price:write', 'client:read:details'])]
     private ?float $discountPercentage = null;
 

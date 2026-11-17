@@ -84,11 +84,13 @@ class SupportTicket
     private ?string $machine = null;
 
     #[ORM\Column(length: 20)]
+    #[Assert\Length(max: 20)]
     #[Assert\Choice(choices: ['low', 'medium', 'high'])]
     #[Groups(['support_ticket:read', 'support_ticket:write'])]
     private string $urgency = 'medium';
 
     #[ORM\Column(length: 20)]
+    #[Assert\Length(max: 20)]
     #[Assert\Choice(choices: ['open', 'in_progress', 'resolved', 'closed'])]
     #[Groups(['support_ticket:read', 'support_ticket:update'])]
     private string $status = 'open';

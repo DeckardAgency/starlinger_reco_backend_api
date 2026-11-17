@@ -25,6 +25,7 @@ use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Gedmo\Mapping\Annotation as Gedmo;
 use Symfony\Component\Validator\Constraints as Assert;
+use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 
 #[ApiResource(
     operations: [
@@ -61,6 +62,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ApiFilter(ClientSearchFilter::class)]
 #[ApiFilter(MissingDeliveryAddressFilter::class)]
 #[ORM\Entity(repositoryClass: ClientRepository::class)]
+#[UniqueEntity('code', message: 'This client code is already used.')]
 #[ORM\Table]
 #[ORM\Index(name: "idx_client_code", columns: ["code"])]
 #[ORM\Index(name: "idx_client_name", columns: ["name"])]
@@ -74,6 +76,7 @@ class Client
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['client:read', 'client:write', 'user:read', 'order:read'])]
     private ?string $name = null;
@@ -89,23 +92,32 @@ class Client
     private ?string $description = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['client:read', 'client:write'])]
     private ?string $address = null;
 
     #[ORM\Column(length: 20, nullable: true)]
+    #[Assert\Length(max: 20)]
     #[Groups(['client:read', 'client:write'])]
     private ?string $phoneNumber = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Assert\Email]
     #[Groups(['client:read', 'client:write'])]
     private ?string $email = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['client:read', 'client:write'])]
     private ?string $vatNumber = null;
 
     #[ORM\Column(type: "decimal", precision: 12, scale: 2, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(10000000000),
+    ])]
     #[Groups(['client:read', 'client:write'])]
     private ?string $purchaseLimit = null;
 
@@ -114,19 +126,23 @@ class Client
     private ?string $amountSpent = null;
 
     #[ORM\Column(length: 20, nullable: true)]
+    #[Assert\Length(max: 20)]
     #[Groups(['client:read', 'client:write'])]
     private ?string $otherPhone = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Assert\Email]
     #[Groups(['client:read', 'client:write'])]
     private ?string $otherEmail = null;
 
     #[ORM\Column(length: 20, nullable: true)]
+    #[Assert\Length(max: 20)]
     #[Groups(['client:read', 'client:write'])]
     private ?string $fax = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['client:read', 'client:write'])]
     private ?string $web = null;
 

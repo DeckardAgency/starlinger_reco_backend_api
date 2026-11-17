@@ -18,6 +18,7 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
 
 use Gedmo\Mapping\Annotation as Gedmo;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
     operations: [
@@ -61,6 +62,7 @@ class FuelSurcharge
     private ?int $id = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['fuel_surcharge:read', 'fuel_surcharge:write'])]
     private ?string $name = null;
 
@@ -74,18 +76,38 @@ class FuelSurcharge
     private ?\DateTimeInterface $date = null;
 
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['fuel_surcharge:read', 'fuel_surcharge:write'])]
     private ?string $fuelSurcharge = null;
 
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['fuel_surcharge:read', 'fuel_surcharge:write'])]
     private ?string $sizeFrom = null;
 
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['fuel_surcharge:read', 'fuel_surcharge:write'])]
     private ?string $sizeTo = null;
 
     #[ORM\Column(type: 'decimal', precision: 12, scale: 4, nullable: true)]
+    #[Assert\Sequentially([
+        new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
+        new Assert\PositiveOrZero(),
+        new Assert\LessThan(100000000),
+    ])]
     #[Groups(['fuel_surcharge:read', 'fuel_surcharge:write'])]
     private ?string $priceBase = null;
 

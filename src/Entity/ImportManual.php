@@ -14,6 +14,7 @@ use ApiPlatform\Metadata\Post;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
 use Gedmo\Mapping\Annotation as Gedmo;
+use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
     operations: [
@@ -59,22 +60,27 @@ class ImportManual
     private ?int $id = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual:read', 'import_manual:write'])]
     private ?string $file = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual:read', 'import_manual:write'])]
     private ?string $filename = null;
 
     #[ORM\Column(length: 5, nullable: true)]
+    #[Assert\Length(max: 5)]
     #[Groups(['import_manual:read', 'import_manual:write'])]
     private ?string $fileType = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual:read', 'import_manual:write'])]
     private ?string $size = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['import_manual:read', 'import_manual:write'])]
     private ?string $fileSource = null;
 

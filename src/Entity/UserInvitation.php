@@ -8,6 +8,7 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Post;
 use App\Repository\UserInvitationRepository;
+use App\Security\Roles;
 use App\State\Processor\InvitationCreatedProcessor;
 use Doctrine\ORM\Mapping as ORM;
 use Gedmo\Mapping\Annotation as Gedmo;
@@ -64,20 +65,21 @@ class UserInvitation
     private ?int $id = null;
 
     #[ORM\Column(length: 180)]
-    #[Assert\NotBlank(groups: ['user_invitation:create'])]
-    #[Assert\Email(groups: ['user_invitation:create'])]
+    #[Assert\Length(max: 180)]
+    #[Assert\NotBlank]
+    #[Assert\Email]
     #[Groups(['user_invitation:read', 'user_invitation:create', 'user_invitation:verify'])]
     private ?string $email = null;
 
     #[ORM\Column(length: 100)]
-    #[Assert\NotBlank(groups: ['user_invitation:create'])]
-    #[Assert\Length(min: 2, max: 100, groups: ['user_invitation:create'])]
+    #[Assert\NotBlank]
+    #[Assert\Length(min: 2, max: 100)]
     #[Groups(['user_invitation:read', 'user_invitation:create', 'user_invitation:verify'])]
     private ?string $firstName = null;
 
     #[ORM\Column(length: 100)]
-    #[Assert\NotBlank(groups: ['user_invitation:create'])]
-    #[Assert\Length(min: 2, max: 100, groups: ['user_invitation:create'])]
+    #[Assert\NotBlank]
+    #[Assert\Length(min: 2, max: 100)]
     #[Groups(['user_invitation:read', 'user_invitation:create', 'user_invitation:verify'])]
     private ?string $lastName = null;
 
@@ -106,6 +108,7 @@ class UserInvitation
     private ?Client $client = null;
 
     #[ORM\Column(type: 'json')]
+    #[Assert\Choice(choices: Roles::ASSIGNABLE, multiple: true, multipleMessage: 'Unknown role.')]
     #[Groups(['user_invitation:read', 'user_invitation:create'])]
     private array $roles = ['ROLE_USER', 'ROLE_CLIENT'];
 

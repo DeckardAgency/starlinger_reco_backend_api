@@ -70,13 +70,15 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     private ?int $id = null;
 
     #[ORM\Column(length: 180, unique: true)]
-    #[Assert\NotBlank(groups: ['user:create'])]
-    #[Assert\Email(groups: ['user:create', 'user:update'])]
+    #[Assert\Length(max: 180)]
+    #[Assert\NotBlank]
+    #[Assert\Email]
     #[Groups(['user:read', 'user:create', 'user:update', 'order:read', 'client:read:details'])]
     private ?string $email = null;
 
     // Unique because it doubles as a login identifier (see UserRepository::loadUserByIdentifier)
     #[ORM\Column(length: 180, nullable: true, unique: true)]
+    #[Assert\Length(max: 180)]
     #[Groups(['user:read', 'user:create', 'user:update'])]
     private ?string $username = null;
 
@@ -106,22 +108,24 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     private ?string $currentPassword = null;
 
     #[ORM\Column(length: 100)]
-    #[Assert\NotBlank(groups: ['user:create'])]
-    #[Assert\Length(min: 2, max: 100, groups: ['user:create', 'user:update'])]
+    #[Assert\NotBlank]
+    #[Assert\Length(min: 2, max: 100)]
     #[Groups(['user:read', 'user:create', 'user:update', 'order:read', 'client:read:details'])]
     private ?string $firstName = null;
 
     #[ORM\Column(length: 100)]
-    #[Assert\NotBlank(groups: ['user:create'])]
-    #[Assert\Length(min: 2, max: 100, groups: ['user:create', 'user:update'])]
+    #[Assert\NotBlank]
+    #[Assert\Length(min: 2, max: 100)]
     #[Groups(['user:read', 'user:create', 'user:update', 'order:read', 'client:read:details'])]
     private ?string $lastName = null;
 
     #[ORM\Column(length: 15, nullable: true)]
+    #[Assert\Length(max: 15)]
     #[Groups(['user:read', 'user:create', 'user:update'])]
     private ?string $phoneNumber = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['user:read', 'user:create', 'user:update'])]
     private ?string $address = null;
 

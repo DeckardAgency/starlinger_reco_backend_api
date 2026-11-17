@@ -73,6 +73,7 @@ class Discount
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['discount:read', 'discount:write'])]
     private ?string $name = null;

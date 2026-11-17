@@ -65,6 +65,7 @@ class ProductGroup
     private ?int $id = null;
 
     #[ORM\Column(length: 255)]
+    #[Assert\Length(max: 255)]
     #[Assert\NotBlank]
     #[Groups(['product_group:read', 'product_group:write', 'product:read'])]
     private ?string $name = null;
@@ -79,6 +80,7 @@ class ProductGroup
     private ?string $description = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['product_group:read', 'product_group:write'])]
     private ?string $productGroupCode = null;
 
@@ -123,6 +125,7 @@ class ProductGroup
 
     // SEO fields
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['product_group:read', 'product_group:write'])]
     private ?string $metaTitle = null;
 
