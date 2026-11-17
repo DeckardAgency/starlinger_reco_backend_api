@@ -10,7 +10,6 @@ use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\ApiProperty;
@@ -119,11 +118,6 @@ use ApiPlatform\OpenApi\Model;
             name: 'export_excel'
         ),
         new Post(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['product:read', 'product:item', 'media_item:read']],
-            denormalizationContext: ['groups' => ['product:write', 'media_item:write']]
-        ),
-        new Put(
             security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['product:read', 'product:item', 'media_item:read']],
             denormalizationContext: ['groups' => ['product:write', 'media_item:write']]

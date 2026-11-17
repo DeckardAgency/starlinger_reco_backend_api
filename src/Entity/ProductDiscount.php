@@ -10,7 +10,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use App\Repository\ProductDiscountRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
@@ -28,11 +27,6 @@ use Gedmo\Mapping\Annotation as Gedmo;
         ),
         new Get(
             normalizationContext: ['groups' => ['product_discount:read']]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['product_discount:read']],
-            denormalizationContext: ['groups' => ['product_discount:write']]
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",

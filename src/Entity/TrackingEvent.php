@@ -68,7 +68,7 @@ class TrackingEvent
 
     #[ORM\Column(length: 50)]
     #[Assert\NotBlank]
-    #[Assert\Choice(callback: [TrackingStatus::class, 'cases'])]
+    #[Assert\Choice(callback: [TrackingStatus::class, 'values'])]
     #[Groups(['tracking_event:read', 'tracking_event:write', 'order:read'])]
     private ?string $status = null;
 
@@ -77,6 +77,7 @@ class TrackingEvent
     private ?string $description = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['tracking_event:read', 'tracking_event:write', 'order:read'])]
     private ?string $location = null;
 

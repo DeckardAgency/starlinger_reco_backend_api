@@ -12,7 +12,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use ApiPlatform\Metadata\ApiProperty;
 use App\Repository\ProductGroupRepository;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -36,11 +35,6 @@ use Symfony\Component\Validator\Constraints as Assert;
         ),
         new Get(
             normalizationContext: ['groups' => ['product_group:read', 'product_group:read:details']]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['product_group:read']],
-            denormalizationContext: ['groups' => ['product_group:write']]
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",

@@ -77,7 +77,9 @@ class DocumentationController extends AbstractController
         ], Response::HTTP_OK);
     }
 
-    #[Route('/documentations/categories', name: 'api_documentation_categories', methods: ['GET'])]
+    // Priority: the API Platform routes load first and /documentations/{id} would
+    // take "categories" for an id.
+    #[Route('/documentations/categories', name: 'api_documentation_categories', methods: ['GET'], priority: 1)]
     #[IsGranted('ROLE_USER')]
     public function getCategories(): JsonResponse
     {

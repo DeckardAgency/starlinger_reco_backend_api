@@ -131,11 +131,7 @@ final class SearchFiltersTest extends KernelTestCase
     public function testArrayValueIsIgnoredInsteadOfFailing(string $filterClass, string $entity): void
     {
         // What ?search[]=a&search[]=b arrives as.
-        try {
-            $qb = $this->apply($filterClass, $entity, ['search' => ['a', 'b']]);
-        } catch (\TypeError $e) {
-            self::markTestIncomplete('The search filter passes an array value (?search[]=a) to trim(), a TypeError that surfaces as a 500.');
-        }
+        $qb = $this->apply($filterClass, $entity, ['search' => ['a', 'b']]);
 
         self::assertSame("SELECT o FROM $entity o", $qb->getDQL());
     }

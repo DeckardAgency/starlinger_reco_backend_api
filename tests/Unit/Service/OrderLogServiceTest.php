@@ -78,6 +78,28 @@ final class OrderLogServiceTest extends TestCase
         self::assertCount(0, $order->getLogs());
     }
 
+    public function testEmailSentIsLoggedAgainstTheCurrentStatus(): void
+    {
+        $order = $this->order(Order::STATUS_SHIPPED);
+
+        $log = $this->service->logEmailSent($order, 'Customer notification email sent', [
+            'email_type' => 'status_notification',
+            'recipient' => 'jane@example.test',
+        ]);
+
+        self::assertSame('shipped', $log->getPreviousStatus());
+        self::assertSame('shipped', $log->getNewStatus());
+        self::assertSame('Customer notification email sent', $log->getComment());
+        self::assertNull($log->getChangedBy(), 'sent by the system, whoever triggered the change');
+        self::assertSame([
+            'email_type' => 'status_notification',
+            'recipient' => 'jane@example.test',
+            'order_number' => 'ORD-UNIT0001',
+        ], $log->getMetadata());
+        self::assertSame([$log], $this->persisted);
+        self::assertTrue($order->getLogs()->contains($log));
+    }
+
     public function testLeavingDraftIsLogged(): void
     {
         $log = $this->service->logStatusChange($this->order(Order::STATUS_NEW), 'draft', 'new');

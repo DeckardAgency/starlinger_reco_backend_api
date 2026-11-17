@@ -62,6 +62,28 @@ class OrderLogService
     }
 
     /**
+     * Records that a notification e-mail went out. Not a status change: the entry
+     * carries the order's current status on both sides and says what was sent.
+     *
+     * @param array<string, mixed> $metadata e.g. email_type, recipient, subject
+     */
+    public function logEmailSent(Order $order, string $comment, array $metadata = []): OrderLog
+    {
+        $log = new OrderLog();
+        $log->setOrder($order);
+        $log->setPreviousStatus($order->getStatus());
+        $log->setNewStatus($order->getStatus());
+        $log->setComment($comment);
+        $log->setMetadata($metadata);
+        $log->addMetadata('order_number', $order->getOrderNumber());
+
+        $this->entityManager->persist($log);
+        $order->addLog($log);
+
+        return $log;
+    }
+
+    /**
      * Log order submission (transition from draft to submitted)
      */
     public function logOrderSubmission(Order $order, ?string $comment = null): ?OrderLog

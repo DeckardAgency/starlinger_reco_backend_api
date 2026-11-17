@@ -2,25 +2,12 @@
 
 namespace App\Entity;
 
-use ApiPlatform\Doctrine\Orm\Filter\DateFilter;
-use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
-use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
-use ApiPlatform\Metadata\ApiFilter;
-use ApiPlatform\Metadata\ApiProperty;
-use ApiPlatform\Metadata\ApiResource;
-use ApiPlatform\Metadata\Delete;
-use ApiPlatform\Metadata\Get;
-use ApiPlatform\Metadata\GetCollection;
-use ApiPlatform\Metadata\Link;
-use ApiPlatform\Metadata\Patch;
-use ApiPlatform\Metadata\Post;
 use App\Repository\OrderInfoRequestRepository;
 use DateTimeInterface;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 use Gedmo\Mapping\Annotation as Gedmo;
-use Symfony\Component\Serializer\Annotation\Groups;
 use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: OrderInfoRequestRepository::class)]
@@ -28,52 +15,9 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Index(name: 'idx_order_info_request_order', columns: ['order_id'])]
 #[ORM\Index(name: 'idx_order_info_request_item', columns: ['order_item_id'])]
 #[ORM\Index(name: 'idx_order_info_request_status', columns: ['status'])]
-#[ApiResource(
-    operations: [
-        new Get(
-            normalizationContext: ['groups' => ['order_info_request:read', 'order_info_request:item', 'order_info_message:read', 'media_item:read', 'user:read']]
-        ),
-        new GetCollection(
-            paginationItemsPerPage: 30,
-            normalizationContext: ['groups' => ['order_info_request:read', 'order_info_message:read', 'media_item:read']]
-        ),
-        new Post(
-            normalizationContext: ['groups' => ['order_info_request:read', 'order_info_request:item', 'order_info_message:read', 'media_item:read']],
-            denormalizationContext: ['groups' => ['order_info_request:write']],
-            security: "is_granted('ROLE_ADMIN')"
-        ),
-        new Patch(
-            security: "is_granted('OWN_ORDER', object)",
-            securityPostDenormalize: "is_granted('OWN_ORDER', object)",
-            normalizationContext: ['groups' => ['order_info_request:read', 'order_info_request:item', 'order_info_message:read', 'media_item:read']],
-            denormalizationContext: ['groups' => ['order_info_request:update']]
-        ),
-        new Delete(security: "is_granted('ROLE_ADMIN')")
-    ],
-    normalizationContext: ['groups' => ['order_info_request:read']],
-    denormalizationContext: ['groups' => ['order_info_request:write']]
-)]
-#[ApiResource(
-    uriTemplate: '/orders/{orderId}/info-requests',
-    operations: [
-        new GetCollection(
-            normalizationContext: ['groups' => ['order_info_request:read', 'order_info_message:read', 'media_item:read']]
-        )
-    ],
-    uriVariables: [
-        'orderId' => new Link(
-            fromProperty: 'infoRequests',
-            fromClass: Order::class
-        )
-    ]
-)]
-#[ApiFilter(SearchFilter::class, properties: [
-    'status' => 'exact',
-    'order.orderNumber' => 'partial',
-    'orderItem.id' => 'exact'
-])]
-#[ApiFilter(DateFilter::class, properties: ['createdAt', 'updatedAt'])]
-#[ApiFilter(OrderFilter::class, properties: ['createdAt', 'updatedAt', 'status'], arguments: ['orderParameterName' => 'order'])]
+/**
+ * Stored only. The tables are kept; the API does not expose this entity.
+ */
 class OrderInfoRequest
 {
     public const STATUS_PENDING = 'pending';
@@ -84,41 +28,31 @@ class OrderInfoRequest
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column(type: 'integer')]
-    #[Groups(['order_info_request:read', 'order:read', 'order_item:read'])]
     private ?int $id = null;
 
     #[ORM\ManyToOne(targetEntity: Order::class, inversedBy: 'infoRequests')]
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
-    #[Groups(['order_info_request:read', 'order_info_request:write'])]
-    #[ApiProperty(readableLink: false, writableLink: false)]
     #[Assert\NotNull]
     private ?Order $order = null;
 
     #[ORM\ManyToOne(targetEntity: OrderItem::class, inversedBy: 'infoRequests')]
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
-    #[Groups(['order_info_request:read', 'order_info_request:write'])]
-    #[ApiProperty(readableLink: true, writableLink: false)]
     #[Assert\NotNull]
     private ?OrderItem $orderItem = null;
 
     #[ORM\Column(length: 50)]
-    #[Groups(['order_info_request:read', 'order_info_request:update', 'order:read', 'order_item:read'])]
     private string $status = self::STATUS_PENDING;
 
     #[ORM\ManyToOne(targetEntity: User::class)]
     #[ORM\JoinColumn(nullable: false)]
-    #[Groups(['order_info_request:read'])]
-    #[ApiProperty(readableLink: true)]
     private ?User $createdBy = null;
 
     #[ORM\Column(type: 'datetime')]
     #[Gedmo\Timestampable(on: 'create')]
-    #[Groups(['order_info_request:read', 'order:read', 'order_item:read'])]
     private ?DateTimeInterface $createdAt = null;
 
     #[ORM\Column(type: 'datetime')]
     #[Gedmo\Timestampable(on: 'update')]
-    #[Groups(['order_info_request:read'])]
     private ?DateTimeInterface $updatedAt = null;
 
     /**
@@ -132,8 +66,6 @@ class OrderInfoRequest
         orphanRemoval: true
     )]
     #[ORM\OrderBy(['createdAt' => 'ASC'])]
-    #[Groups(['order_info_request:item', 'order_info_request:write'])]
-    #[ApiProperty(readableLink: true, writableLink: true)]
     private Collection $messages;
 
     public function __construct()
@@ -259,7 +191,6 @@ class OrderInfoRequest
         return $messages[0];
     }
 
-    #[Groups(['order_info_request:read', 'order:read', 'order_item:read'])]
     public function getMessageCount(): int
     {
         return $this->messages->count();

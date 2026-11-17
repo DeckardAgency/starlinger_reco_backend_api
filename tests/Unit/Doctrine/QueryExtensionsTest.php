@@ -19,8 +19,6 @@ use App\Entity\Client;
 use App\Entity\ClientProductPrice;
 use App\Entity\Country;
 use App\Entity\Order;
-use App\Entity\OrderInfoMessage;
-use App\Entity\OrderInfoRequest;
 use App\Entity\OrderItem;
 use App\Entity\OrderLog;
 use App\Entity\Product;
@@ -98,8 +96,6 @@ final class QueryExtensionsTest extends KernelTestCase
     {
         yield 'order' => [Order::class, 'INNER JOIN o.user oce_u'];
         yield 'order item' => [OrderItem::class, 'INNER JOIN o.orderRef oce_o INNER JOIN oce_o.user oce_u'];
-        yield 'info request' => [OrderInfoRequest::class, 'INNER JOIN o.order oce_o INNER JOIN oce_o.user oce_u'];
-        yield 'info message' => [OrderInfoMessage::class, 'INNER JOIN o.infoRequest oce_ir INNER JOIN oce_ir.order oce_o INNER JOIN oce_o.user oce_u'];
         yield 'order log' => [OrderLog::class, 'INNER JOIN o.order oce_o INNER JOIN oce_o.user oce_u'];
         yield 'tracking event' => [TrackingEvent::class, 'INNER JOIN o.orderRef oce_o INNER JOIN oce_o.user oce_u'];
     }

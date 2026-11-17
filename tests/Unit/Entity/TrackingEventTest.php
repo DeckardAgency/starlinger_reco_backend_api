@@ -31,9 +31,6 @@ final class TrackingEventTest extends TestCase
     {
         $violations = $this->validate($this->event()->setStatus($status));
 
-        if (in_array('status', $this->paths($violations), true)) {
-            self::markTestIncomplete('TrackingEvent.status is checked against TrackingStatus::cases() (enum objects), so every string status is rejected.');
-        }
         self::assertSame([], $this->paths($violations));
     }
 

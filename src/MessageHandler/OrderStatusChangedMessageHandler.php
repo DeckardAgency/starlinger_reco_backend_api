@@ -260,25 +260,17 @@ class OrderStatusChangedMessageHandler
                 'order_number' => $order->getOrderNumber()
             ]);
 
-            // Log email sent in order history (only if not same status)
-            if ($previousStatus !== $newStatus) {
-                $emailLog = $this->orderLogService->logStatusChange(
-                    $order,
-                    $newStatus,
-                    $newStatus, // Same status - just logging email sent
-                    'Customer notification email sent',
-                    [
-                        'email_type' => 'status_notification',
-                        'recipient' => $customerEmail,
-                        'subject' => $subject,
-                        'template' => $templateName
-                    ]
-                );
-
-                if ($emailLog !== null) {
-                    $this->entityManager->flush();
-                }
-            }
+            $this->orderLogService->logEmailSent(
+                $order,
+                'Customer notification email sent',
+                [
+                    'email_type' => 'status_notification',
+                    'recipient' => $customerEmail,
+                    'subject' => $subject,
+                    'template' => $templateName
+                ]
+            );
+            $this->entityManager->flush();
 
         } catch (\Exception $e) {
             $this->logger->error('Failed to send customer status notification', [

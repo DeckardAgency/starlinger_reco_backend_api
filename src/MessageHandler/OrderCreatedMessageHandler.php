@@ -219,10 +219,8 @@ class OrderCreatedMessageHandler
 
             $this->logger->info('Customer email notification sent successfully');
 
-            $this->orderLogService->logStatusChange(
+            $this->orderLogService->logEmailSent(
                 $order,
-                $order->getStatus(),
-                $order->getStatus(), // Same status - just logging email sent
                 'Customer confirmation email sent',
                 [
                     'email_type' => 'order_confirmation',

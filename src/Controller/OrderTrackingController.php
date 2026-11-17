@@ -3,7 +3,9 @@
 namespace App\Controller;
 
 use App\Repository\OrderRepository;
+use App\Service\Carrier\CarrierException;
 use App\Service\TrackingService;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,6 +21,7 @@ class OrderTrackingController extends AbstractController
         private readonly OrderRepository $orderRepository,
         private readonly TrackingService $trackingService,
         private readonly SerializerInterface $serializer,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -35,7 +38,20 @@ class OrderTrackingController extends AbstractController
             throw new NotFoundHttpException('Order not found.');
         }
 
-        $createdCount = $this->trackingService->refreshOrder($order);
+        try {
+            $createdCount = $this->trackingService->refreshOrder($order, true);
+        } catch (CarrierException $e) {
+            $this->logger->error('Tracking refresh failed: the carrier gave no usable answer', [
+                'order_id' => $order->getId(),
+                'error' => $e->getMessage(),
+            ]);
+
+            // The failure is the carrier's, not the caller's and not this API's.
+            return new JsonResponse(
+                ['error' => 'The carrier did not return tracking data. Please try again later.'],
+                Response::HTTP_BAD_GATEWAY
+            );
+        }
         $events = $order->getTrackingEvents()->toArray();
 
         $payload = $this->serializer->normalize($events, 'jsonld', [

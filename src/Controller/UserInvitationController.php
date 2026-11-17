@@ -6,6 +6,7 @@ use App\Entity\User;
 use App\Repository\UserInvitationRepository;
 use App\Repository\UserRepository;
 use App\Service\AuditLogger;
+use App\Service\RequestInput;
 use App\Validator\ActiveUserLimit;
 use App\Validator\PasswordPolicy;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -64,13 +65,15 @@ class UserInvitationController extends AbstractController
     #[Route('/api/user_invitations/complete', name: 'user_invitation_complete', methods: ['POST'])]
     public function complete(Request $request): JsonResponse
     {
-        $data = json_decode($request->getContent(), true);
+        $data = RequestInput::json($request);
+        $token = RequestInput::string($data['token'] ?? null);
+        $password = RequestInput::string($data['password'] ?? null);
 
-        if (!isset($data['token']) || !isset($data['password'])) {
+        if ($token === null || $password === null) {
             return $this->json(['error' => 'Token and password are required.'], Response::HTTP_BAD_REQUEST);
         }
 
-        $invitation = $this->invitationRepository->findOneBy(['token' => (string) $data['token']]);
+        $invitation = $this->invitationRepository->findOneBy(['token' => $token]);
         if (!$invitation || !$invitation->canBeCompleted()) {
             return $this->json([
                 'error' => 'This invitation link is invalid or has expired.',
@@ -78,7 +81,7 @@ class UserInvitationController extends AbstractController
         }
 
         // The shared password policy (App\Validator\PasswordPolicy).
-        $violations = $this->validator->validate((string) $data['password'], [
+        $violations = $this->validator->validate($password, [
             new Assert\NotBlank(['message' => 'Password cannot be blank']),
             new PasswordPolicy(),
         ]);
@@ -110,7 +113,7 @@ class UserInvitationController extends AbstractController
         if ($invitation->getClient() !== null) {
             $user->setClient($invitation->getClient());
         }
-        $user->setPassword($this->passwordHasher->hashPassword($user, (string) $data['password']));
+        $user->setPassword($this->passwordHasher->hashPassword($user, $password));
 
         // The invited user takes an active seat of the client like any other new user.
         $limitViolations = $this->validator->validate($user, new ActiveUserLimit());

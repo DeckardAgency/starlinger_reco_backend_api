@@ -13,7 +13,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use App\Repository\FuelSurchargeRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
@@ -32,11 +31,6 @@ use Gedmo\Mapping\Annotation as Gedmo;
         ),
         new Get(
             normalizationContext: ['groups' => ['fuel_surcharge:read']]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['fuel_surcharge:read']],
-            denormalizationContext: ['groups' => ['fuel_surcharge:write']]
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",

@@ -74,10 +74,12 @@ class SupportTicket
     private ?string $message = null;
 
     #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['support_ticket:read', 'support_ticket:write'])]
     private ?string $orderId = null;
 
     #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
     #[Groups(['support_ticket:read', 'support_ticket:write'])]
     private ?string $machine = null;
 

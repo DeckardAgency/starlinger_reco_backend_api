@@ -12,7 +12,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use App\Repository\TaxTypeRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Annotation\Groups;
@@ -37,11 +36,6 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Get(
             normalizationContext: ['groups' => ['tax_type:read']],
             cacheHeaders: ['max_age' => 3600]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['tax_type:read']],
-            denormalizationContext: ['groups' => ['tax_type:write']]
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",

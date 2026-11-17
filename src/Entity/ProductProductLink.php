@@ -11,7 +11,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use App\Enum\ProductLinkRelationType;
 use App\Repository\ProductProductLinkRepository;
 use Doctrine\ORM\Mapping as ORM;
@@ -37,11 +36,6 @@ use Gedmo\Mapping\Annotation as Gedmo;
         ),
         new Get(
             normalizationContext: ['groups' => ['product_link:read']]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['product_link:read']],
-            denormalizationContext: ['groups' => ['product_link:write']]
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",

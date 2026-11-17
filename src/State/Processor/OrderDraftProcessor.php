@@ -26,8 +26,8 @@ class OrderDraftProcessor implements ProcessorInterface
     public function __construct(
         EntityManagerInterface $entityManager,
         Security               $security,
-        ProcessorInterface     $orderPriceProcessor = null,
-        LoggerInterface        $logger = null
+        ?ProcessorInterface    $orderPriceProcessor = null,
+        ?LoggerInterface       $logger = null
     )
     {
         $this->orderRepository = $entityManager->getRepository(Order::class);

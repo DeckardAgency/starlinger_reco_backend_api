@@ -33,8 +33,6 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class ValidationApiTest extends WebTestCase
 {
-    private const TRACKING_STATUS = 'TrackingEvent.status uses Choice(callback: TrackingStatus::cases), which yields enum cases, not strings: every status is rejected.';
-    private const INFO_REQUEST_CREATOR = 'OrderInfoRequest.createdBy and OrderInfoMessage.sender are never set: creating one fails on a NOT NULL column (500).';
     private const NO_LENGTH = 'No length constraint: the over-long value reaches the database and the API answers 500 instead of 422.';
     private const NO_NUMERIC = 'No numeric constraint on a decimal field: the value reaches the database and the API answers 500 instead of 422.';
     private const NO_REQUIRED = 'No NotBlank/NotNull constraint on a required field: the insert fails and the API answers 500 instead of 422.';
@@ -91,9 +89,6 @@ final class ValidationApiTest extends WebTestCase
         'client price: client missing' => self::NO_REQUIRED,
         'client price: product missing' => self::NO_REQUIRED,
         'client price: discount above 100' => 'ClientProductPrice.discountPercentage has no range constraint: 250 % is accepted.',
-        'client price endpoint: negative price' => 'ClientProductController answers 500 for an invalid price instead of 400.',
-        'client price endpoint: price is a string' => 'ClientProductController answers 500 for an invalid price instead of 400.',
-        'tracking event: location too long' => self::TRACKING_STATUS,
         'tax type: non-numeric percent' => self::NO_NUMERIC,
         'tax type: percent out of range' => self::NO_NUMERIC,
         'delivery type: remote code too long' => self::NO_LENGTH,
@@ -335,7 +330,6 @@ final class ValidationApiTest extends WebTestCase
         yield 'client: unknown managed client' => ['admin', 'POST', '/api/v1/clients', $clientBase + ['managedClients' => ['/api/v1/clients/{missing}']], $badInput];
         yield 'client patch: blank name' => ['admin', 'PATCH', '/api/v1/clients/{client}', ['name' => ''], $invalid, 'name'];
         yield 'client patch: invalid email' => ['admin', 'PATCH', '/api/v1/clients/{client}', ['email' => 'nope'], $invalid, 'email'];
-        yield 'client put: code missing' => ['admin', 'PUT', '/api/v1/clients/{client}', ['name' => 'VL Put {sfx}'], $invalid, 'code'];
 
         // --- users -----------------------------------------------------------------
         $userBase = [
@@ -391,7 +385,6 @@ final class ValidationApiTest extends WebTestCase
         yield 'address: unknown client' => ['admin', 'POST', '/api/v1/addresses', $addressBase + ['client' => '/api/v1/clients/{missing}'], $badInput];
         yield 'address: admin without a client' => ['admin', 'POST', '/api/v1/addresses', $addressBase, $badInput, 'client'];
         yield 'address patch: blank street' => ['customer', 'PATCH', '/api/v1/addresses/{address}', ['street' => ''], $invalid, 'street'];
-        yield 'address put: city missing' => ['customer', 'PUT', '/api/v1/addresses/{address}', ['street' => 'VL Put {sfx}'], $invalid, 'city'];
         yield 'client address: street missing' => ['admin', 'POST', '/api/v1/clients/{client}/addresses', ['city' => 'Vienna'], $invalid, 'street'];
 
         // --- orders ----------------------------------------------------------------
@@ -421,12 +414,6 @@ final class ValidationApiTest extends WebTestCase
         yield 'checkout: empty body' => ['customer', 'POST', '/api/v1/orders/checkout', [], $badInput];
         yield 'checkout: items is a string' => ['customer', 'POST', '/api/v1/orders/checkout', ['items' => 'all'], $badInput];
         yield 'checkout: negative quantity' => ['customer', 'POST', '/api/v1/orders/checkout', ['items' => [['product' => '/api/v1/products/{product}', 'productId' => '{product}', 'quantity' => -1]]], $badInput];
-
-        // --- order information requests and messages ---------------------------------
-        yield 'info request: order item missing' => ['admin', 'POST', '/api/v1/order_info_requests', ['order' => '/api/v1/orders/{order}'], $invalid, 'orderItem'];
-        yield 'info request: unknown order' => ['admin', 'POST', '/api/v1/order_info_requests', ['order' => '/api/v1/orders/{missing}', 'orderItem' => '/api/v1/order_items/{orderItem}'], $badInput];
-        yield 'info message: request missing' => ['admin', 'POST', '/api/v1/order_info_messages', ['messageText' => 'VL {sfx}'], $badInput, 'infoRequest'];
-        yield 'info message: unknown request' => ['admin', 'POST', '/api/v1/order_info_messages', ['infoRequest' => '/api/v1/order_info_requests/{missing}', 'messageText' => 'VL {sfx}'], $badInput];
 
         // --- tracking events ---------------------------------------------------------
         $trackingBase = ['orderRef' => '/api/v1/orders/{order}', 'status' => 'in_transit', 'source' => 'manual', 'occurredAt' => '2026-01-05T10:00:00+00:00', 'description' => 'VL {sfx}'];
@@ -559,13 +546,13 @@ final class ValidationApiTest extends WebTestCase
     public static function jsonWriteEndpoints(): iterable
     {
         $endpoints = [
-            'customer' => ['addresses', 'orders', 'order_info_messages'],
+            'customer' => ['addresses', 'orders'],
             'clientAdmin' => ['user_invitations'],
             'admin' => [
                 'clients', 'users', 'products', 'client_product_prices', 'countries', 'tax_types', 'delivery_types',
                 'delivery_prices', 'packaging_prices', 'fuel_surcharges', 'payment_types', 'product_groups',
                 'warehouses', 'discounts', 'product_discounts', 'product_product_links', 'documentations',
-                'order_info_requests', 'tracking_events', 'import_manuals', 'import_manual_types', 'import_manual_statuses',
+                'tracking_events', 'import_manuals', 'import_manual_types', 'import_manual_statuses',
             ],
         ];
         foreach ($endpoints as $as => $resources) {
@@ -673,25 +660,8 @@ final class ValidationApiTest extends WebTestCase
             'description' => 'VL ' . $this->suffix,
         ]);
 
-        if ($response['status'] === 422) {
-            self::markTestIncomplete(self::TRACKING_STATUS);
-        }
         self::assertSame(201, $response['status'], (string) json_encode($response['body']));
         self::assertSame('in_transit', $response['body']['status'] ?? null);
-    }
-
-    public function testAdminOpensAnOrderInformationRequest(): void
-    {
-        $response = $this->request('POST', '/api/v1/order_info_requests', $this->users['admin'], [
-            'order' => '/api/v1/orders/' . $this->ids['order'],
-            'orderItem' => '/api/v1/order_items/' . $this->ids['orderItem'],
-            'messages' => [['messageText' => 'VL ' . $this->suffix]],
-        ]);
-
-        if ($response['status'] === 500) {
-            self::markTestIncomplete(self::INFO_REQUEST_CREATOR);
-        }
-        self::assertSame(201, $response['status'], (string) json_encode($response['body']));
     }
 
     public function testClientAddressEndpointCreatesANewAddress(): void

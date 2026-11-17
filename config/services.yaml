@@ -19,7 +19,6 @@ services:
 
     App\Controller\CreateMediaItemAction:
         arguments:
-            $uploadDirectory: '%media_directory%'
             $serializer: '@serializer'
 
     # Fills order/product `deepLink` (webshop URL) on load, see src/EventListener/DeepLinkListener.php

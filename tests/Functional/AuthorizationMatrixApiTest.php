@@ -19,8 +19,6 @@ use App\Entity\ImportManualStatus;
 use App\Entity\ImportManualType;
 use App\Entity\MediaItem;
 use App\Entity\Order;
-use App\Entity\OrderInfoMessage;
-use App\Entity\OrderInfoRequest;
 use App\Entity\OrderItem;
 use App\Entity\OrderLog;
 use App\Entity\PackagingPrice;
@@ -107,7 +105,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/addresses{._format}_get_collection' => ['GET', '/api/v1/addresses', null, self::READ_ANY_USER],
         '_api_/addresses{._format}_post' => ['POST', '/api/v1/addresses', 'address', [401, 201, 201, 403, 403, 201]],
         '_api_/addresses/{id}{._format}_get' => ['GET', '/api/v1/addresses/{address}', null, self::READ_ANY_USER],
-        '_api_/addresses/{id}{._format}_put' => ['PUT', '/api/v1/addresses/{address}', 'address', [401, 200, 200, 403, 403, 200]],
         '_api_/addresses/{id}{._format}_patch' => ['PATCH', '/api/v1/addresses/{address}', ['city' => 'Matrix City'], [401, 200, 200, 403, 403, 200]],
         '_api_/addresses/{id}{._format}_delete' => ['DELETE', '/api/v1/addresses/{+address}', null, [401, 204, 204, 403, 403, 204]],
         '_api_/clients/{clientId}/addresses_get_collection' => ['GET', '/api/v1/clients/{clientA}/addresses', null, self::READ_ANY_USER],
@@ -118,7 +115,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/clients{._format}_post' => ['POST', '/api/v1/clients', 'client', self::CREATE_ADMIN],
         // The agent reads its managed clients through /agent/managed-clients, not here.
         '_api_/clients/{id}{._format}_get' => ['GET', '/api/v1/clients/{clientA}', null, [401, 200, 200, 200, 403, 200]],
-        '_api_/clients/{id}{._format}_put' => ['PUT', '/api/v1/clients/{+newClient}', 'client', self::UPDATE_ADMIN],
         '_api_/clients/{id}{._format}_patch' => ['PATCH', '/api/v1/clients/{clientA}', ['description' => 'Matrix'], self::UPDATE_ADMIN],
         '_api_/clients/{id}{._format}_delete' => ['DELETE', '/api/v1/clients/{+newClient}', null, self::DELETE_ADMIN],
         'agent_managed_clients' => ['GET', '/api/v1/agent/managed-clients', null, [401, 403, 403, 403, 200, 403]],
@@ -128,7 +124,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/client_product_prices{._format}_get_collection' => ['GET', '/api/v1/client_product_prices', null, self::READ_ANY_USER],
         '_api_/client_product_prices{._format}_post' => ['POST', '/api/v1/client_product_prices', 'clientProductPrice', self::CREATE_ADMIN],
         '_api_/client_product_prices/{id}{._format}_get' => ['GET', '/api/v1/client_product_prices/{clientProductPrice}', null, [401, 200, 200, 200, 404, 200]],
-        '_api_/client_product_prices/{id}{._format}_put' => ['PUT', '/api/v1/client_product_prices/{clientProductPrice}', 'clientProductPrice', self::UPDATE_ADMIN],
         '_api_/client_product_prices/{id}{._format}_patch' => ['PATCH', '/api/v1/client_product_prices/{clientProductPrice}', ['price' => 6.5], self::UPDATE_ADMIN],
         '_api_/client_product_prices/{id}{._format}_delete' => ['DELETE', '/api/v1/client_product_prices/{+clientProductPrice}', null, self::DELETE_ADMIN],
         'api_client_products' => ['GET', '/api/v1/client/{clientA}/products', null, [401, 200, 200, 200, 403, 200]],
@@ -139,21 +134,18 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/countries{._format}_get_collection' => ['GET', '/api/v1/countries', null, self::READ_ANY_USER],
         '_api_/countries{._format}_post' => ['POST', '/api/v1/countries', 'country', self::CREATE_ADMIN],
         '_api_/countries/{id}{._format}_get' => ['GET', '/api/v1/countries/{country}', null, self::READ_ANY_USER],
-        '_api_/countries/{id}{._format}_put' => ['PUT', '/api/v1/countries/{+country}', 'country', self::UPDATE_ADMIN],
         '_api_/countries/{id}{._format}_patch' => ['PATCH', '/api/v1/countries/{country}', ['name' => 'Matrix Land'], self::UPDATE_ADMIN],
         '_api_/countries/{id}{._format}_delete' => ['DELETE', '/api/v1/countries/{+country}', null, self::DELETE_ADMIN],
 
         '_api_/delivery_prices{._format}_get_collection' => ['GET', '/api/v1/delivery_prices', null, self::READ_ANY_USER],
         '_api_/delivery_prices{._format}_post' => ['POST', '/api/v1/delivery_prices', 'deliveryPrice', self::CREATE_ADMIN],
         '_api_/delivery_prices/{id}{._format}_get' => ['GET', '/api/v1/delivery_prices/{deliveryPrice}', null, self::READ_ANY_USER],
-        '_api_/delivery_prices/{id}{._format}_put' => ['PUT', '/api/v1/delivery_prices/{deliveryPrice}', 'deliveryPrice', self::UPDATE_ADMIN],
         '_api_/delivery_prices/{id}{._format}_patch' => ['PATCH', '/api/v1/delivery_prices/{deliveryPrice}', ['priceBase' => '2.00'], self::UPDATE_ADMIN],
         '_api_/delivery_prices/{id}{._format}_delete' => ['DELETE', '/api/v1/delivery_prices/{+deliveryPrice}', null, self::DELETE_ADMIN],
 
         '_api_/delivery_types{._format}_get_collection' => ['GET', '/api/v1/delivery_types', null, self::READ_ANY_USER],
         '_api_/delivery_types{._format}_post' => ['POST', '/api/v1/delivery_types', 'named', self::CREATE_ADMIN],
         '_api_/delivery_types/{id}{._format}_get' => ['GET', '/api/v1/delivery_types/{deliveryType}', null, self::READ_ANY_USER],
-        '_api_/delivery_types/{id}{._format}_put' => ['PUT', '/api/v1/delivery_types/{deliveryType}', 'named', self::UPDATE_ADMIN],
         '_api_/delivery_types/{id}{._format}_patch' => ['PATCH', '/api/v1/delivery_types/{deliveryType}', ['color' => '#123456'], self::UPDATE_ADMIN],
         '_api_/delivery_types/{id}{._format}_delete' => ['DELETE', '/api/v1/delivery_types/{+deliveryType}', null, self::DELETE_ADMIN],
         'delivery_cost_calculate' => ['GET', '/api/v1/delivery-cost/calculate?countryId={country}&weight=1', null, self::READ_ANY_USER],
@@ -161,63 +153,54 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/discounts{._format}_get_collection' => ['GET', '/api/v1/discounts', null, self::READ_ANY_USER],
         '_api_/discounts{._format}_post' => ['POST', '/api/v1/discounts', 'discount', self::CREATE_ADMIN],
         '_api_/discounts/{id}{._format}_get' => ['GET', '/api/v1/discounts/{discount}', null, self::READ_ANY_USER],
-        '_api_/discounts/{id}{._format}_put' => ['PUT', '/api/v1/discounts/{discount}', 'discount', self::UPDATE_ADMIN],
         '_api_/discounts/{id}{._format}_patch' => ['PATCH', '/api/v1/discounts/{discount}', ['adjustmentPercent' => '-6.00'], self::UPDATE_ADMIN],
         '_api_/discounts/{id}{._format}_delete' => ['DELETE', '/api/v1/discounts/{+discount}', null, self::DELETE_ADMIN],
 
         '_api_/fuel_surcharges{._format}_get_collection' => ['GET', '/api/v1/fuel_surcharges', null, self::READ_ANY_USER],
         '_api_/fuel_surcharges{._format}_post' => ['POST', '/api/v1/fuel_surcharges', 'named', self::CREATE_ADMIN],
         '_api_/fuel_surcharges/{id}{._format}_get' => ['GET', '/api/v1/fuel_surcharges/{fuelSurcharge}', null, self::READ_ANY_USER],
-        '_api_/fuel_surcharges/{id}{._format}_put' => ['PUT', '/api/v1/fuel_surcharges/{fuelSurcharge}', 'named', self::UPDATE_ADMIN],
         '_api_/fuel_surcharges/{id}{._format}_patch' => ['PATCH', '/api/v1/fuel_surcharges/{fuelSurcharge}', ['fuelSurcharge' => '1.10'], self::UPDATE_ADMIN],
         '_api_/fuel_surcharges/{id}{._format}_delete' => ['DELETE', '/api/v1/fuel_surcharges/{+fuelSurcharge}', null, self::DELETE_ADMIN],
 
         '_api_/import_manuals{._format}_get_collection' => ['GET', '/api/v1/import_manuals', null, self::READ_ANY_USER],
         '_api_/import_manuals{._format}_post' => ['POST', '/api/v1/import_manuals', 'importManual', self::CREATE_ADMIN],
         '_api_/import_manuals/{id}{._format}_get' => ['GET', '/api/v1/import_manuals/{importManual}', null, self::READ_ANY_USER],
-        '_api_/import_manuals/{id}{._format}_put' => ['PUT', '/api/v1/import_manuals/{importManual}', 'importManual', self::UPDATE_ADMIN],
         '_api_/import_manuals/{id}{._format}_patch' => ['PATCH', '/api/v1/import_manuals/{importManual}', ['rowsImported' => 3], self::UPDATE_ADMIN],
         '_api_/import_manuals/{id}{._format}_delete' => ['DELETE', '/api/v1/import_manuals/{+importManual}', null, self::DELETE_ADMIN],
 
         '_api_/import_manual_statuses{._format}_get_collection' => ['GET', '/api/v1/import_manual_statuses', null, self::READ_ANY_USER],
         '_api_/import_manual_statuses{._format}_post' => ['POST', '/api/v1/import_manual_statuses', 'named', self::CREATE_ADMIN],
         '_api_/import_manual_statuses/{id}{._format}_get' => ['GET', '/api/v1/import_manual_statuses/{importManualStatus}', null, self::READ_ANY_USER],
-        '_api_/import_manual_statuses/{id}{._format}_put' => ['PUT', '/api/v1/import_manual_statuses/{importManualStatus}', 'named', self::UPDATE_ADMIN],
         '_api_/import_manual_statuses/{id}{._format}_patch' => ['PATCH', '/api/v1/import_manual_statuses/{importManualStatus}', 'named', self::UPDATE_ADMIN],
         '_api_/import_manual_statuses/{id}{._format}_delete' => ['DELETE', '/api/v1/import_manual_statuses/{+importManualStatus}', null, self::DELETE_ADMIN],
 
         '_api_/import_manual_types{._format}_get_collection' => ['GET', '/api/v1/import_manual_types', null, self::READ_ANY_USER],
         '_api_/import_manual_types{._format}_post' => ['POST', '/api/v1/import_manual_types', 'named', self::CREATE_ADMIN],
         '_api_/import_manual_types/{id}{._format}_get' => ['GET', '/api/v1/import_manual_types/{importManualType}', null, self::READ_ANY_USER],
-        '_api_/import_manual_types/{id}{._format}_put' => ['PUT', '/api/v1/import_manual_types/{importManualType}', 'named', self::UPDATE_ADMIN],
         '_api_/import_manual_types/{id}{._format}_patch' => ['PATCH', '/api/v1/import_manual_types/{importManualType}', 'named', self::UPDATE_ADMIN],
         '_api_/import_manual_types/{id}{._format}_delete' => ['DELETE', '/api/v1/import_manual_types/{+importManualType}', null, self::DELETE_ADMIN],
 
         '_api_/packaging_prices{._format}_get_collection' => ['GET', '/api/v1/packaging_prices', null, self::READ_ANY_USER],
         '_api_/packaging_prices{._format}_post' => ['POST', '/api/v1/packaging_prices', 'packagingPrice', self::CREATE_ADMIN],
         '_api_/packaging_prices/{id}{._format}_get' => ['GET', '/api/v1/packaging_prices/{packagingPrice}', null, self::READ_ANY_USER],
-        '_api_/packaging_prices/{id}{._format}_put' => ['PUT', '/api/v1/packaging_prices/{packagingPrice}', 'packagingPrice', self::UPDATE_ADMIN],
         '_api_/packaging_prices/{id}{._format}_patch' => ['PATCH', '/api/v1/packaging_prices/{packagingPrice}', ['priceBase' => '2.00'], self::UPDATE_ADMIN],
         '_api_/packaging_prices/{id}{._format}_delete' => ['DELETE', '/api/v1/packaging_prices/{+packagingPrice}', null, self::DELETE_ADMIN],
 
         '_api_/payment_types{._format}_get_collection' => ['GET', '/api/v1/payment_types', null, self::READ_ANY_USER],
         '_api_/payment_types{._format}_post' => ['POST', '/api/v1/payment_types', 'named', self::CREATE_ADMIN],
         '_api_/payment_types/{id}{._format}_get' => ['GET', '/api/v1/payment_types/{paymentType}', null, self::READ_ANY_USER],
-        '_api_/payment_types/{id}{._format}_put' => ['PUT', '/api/v1/payment_types/{paymentType}', 'named', self::UPDATE_ADMIN],
         '_api_/payment_types/{id}{._format}_patch' => ['PATCH', '/api/v1/payment_types/{paymentType}', ['color' => '#123456'], self::UPDATE_ADMIN],
         '_api_/payment_types/{id}{._format}_delete' => ['DELETE', '/api/v1/payment_types/{+paymentType}', null, self::DELETE_ADMIN],
 
         '_api_/tax_types{._format}_get_collection' => ['GET', '/api/v1/tax_types', null, self::READ_ANY_USER],
         '_api_/tax_types{._format}_post' => ['POST', '/api/v1/tax_types', 'taxType', self::CREATE_ADMIN],
         '_api_/tax_types/{id}{._format}_get' => ['GET', '/api/v1/tax_types/{taxType}', null, self::READ_ANY_USER],
-        '_api_/tax_types/{id}{._format}_put' => ['PUT', '/api/v1/tax_types/{taxType}', 'taxType', self::UPDATE_ADMIN],
         '_api_/tax_types/{id}{._format}_patch' => ['PATCH', '/api/v1/tax_types/{taxType}', ['percent' => '21.00'], self::UPDATE_ADMIN],
         '_api_/tax_types/{id}{._format}_delete' => ['DELETE', '/api/v1/tax_types/{+taxType}', null, self::DELETE_ADMIN],
 
         '_api_/warehouses{._format}_get_collection' => ['GET', '/api/v1/warehouses', null, self::READ_ANY_USER],
         '_api_/warehouses{._format}_post' => ['POST', '/api/v1/warehouses', 'named', self::CREATE_ADMIN],
         '_api_/warehouses/{id}{._format}_get' => ['GET', '/api/v1/warehouses/{warehouse}', null, self::READ_ANY_USER],
-        '_api_/warehouses/{id}{._format}_put' => ['PUT', '/api/v1/warehouses/{warehouse}', 'named', self::UPDATE_ADMIN],
         '_api_/warehouses/{id}{._format}_patch' => ['PATCH', '/api/v1/warehouses/{warehouse}', ['city' => 'Matrix City'], self::UPDATE_ADMIN],
         '_api_/warehouses/{id}{._format}_delete' => ['DELETE', '/api/v1/warehouses/{+warehouse}', null, self::DELETE_ADMIN],
 
@@ -228,28 +211,24 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'api_products_export_excel' => ['GET', '/api/products/export/excel', null, self::READ_ADMIN],
         'products_random' => ['GET', '/api/v1/products/random', null, self::READ_ANY_USER],
         '_api_/products{._format}_post' => ['POST', '/api/v1/products', 'product', self::CREATE_ADMIN],
-        '_api_/products/{id}{._format}_put' => ['PUT', '/api/v1/products/{+product}', 'product', self::UPDATE_ADMIN],
         '_api_/products/{id}{._format}_patch' => ['PATCH', '/api/v1/products/{product}', ['unit' => 'pcs'], self::UPDATE_ADMIN],
         '_api_/products/{id}{._format}_delete' => ['DELETE', '/api/v1/products/{+product}', null, self::DELETE_ADMIN],
 
         '_api_/product_discounts{._format}_get_collection' => ['GET', '/api/v1/product_discounts', null, self::READ_ANY_USER],
         '_api_/product_discounts{._format}_post' => ['POST', '/api/v1/product_discounts', 'productDiscount', self::CREATE_ADMIN],
         '_api_/product_discounts/{id}{._format}_get' => ['GET', '/api/v1/product_discounts/{productDiscount}', null, self::READ_ANY_USER],
-        '_api_/product_discounts/{id}{._format}_put' => ['PUT', '/api/v1/product_discounts/{productDiscount}', 'productDiscount', self::UPDATE_ADMIN],
         '_api_/product_discounts/{id}{._format}_patch' => ['PATCH', '/api/v1/product_discounts/{productDiscount}', ['rebate' => '3.00'], self::UPDATE_ADMIN],
         '_api_/product_discounts/{id}{._format}_delete' => ['DELETE', '/api/v1/product_discounts/{+productDiscount}', null, self::DELETE_ADMIN],
 
         '_api_/product_groups{._format}_get_collection' => ['GET', '/api/v1/product_groups', null, self::READ_ANY_USER],
         '_api_/product_groups{._format}_post' => ['POST', '/api/v1/product_groups', 'named', self::CREATE_ADMIN],
         '_api_/product_groups/{id}{._format}_get' => ['GET', '/api/v1/product_groups/{productGroup}', null, self::READ_ANY_USER],
-        '_api_/product_groups/{id}{._format}_put' => ['PUT', '/api/v1/product_groups/{+productGroup}', 'named', self::UPDATE_ADMIN],
         '_api_/product_groups/{id}{._format}_patch' => ['PATCH', '/api/v1/product_groups/{productGroup}', ['description' => 'Matrix'], self::UPDATE_ADMIN],
         '_api_/product_groups/{id}{._format}_delete' => ['DELETE', '/api/v1/product_groups/{+productGroup}', null, self::DELETE_ADMIN],
 
         '_api_/product_product_links{._format}_get_collection' => ['GET', '/api/v1/product_product_links', null, self::READ_ANY_USER],
         '_api_/product_product_links{._format}_post' => ['POST', '/api/v1/product_product_links', 'productLink', self::CREATE_ADMIN],
         '_api_/product_product_links/{id}{._format}_get' => ['GET', '/api/v1/product_product_links/{productLink}', null, self::READ_ANY_USER],
-        '_api_/product_product_links/{id}{._format}_put' => ['PUT', '/api/v1/product_product_links/{+productLink}', 'productLink', self::UPDATE_ADMIN],
         '_api_/product_product_links/{id}{._format}_patch' => ['PATCH', '/api/v1/product_product_links/{productLink}', ['ord' => 2], self::UPDATE_ADMIN],
         '_api_/product_product_links/{id}{._format}_delete' => ['DELETE', '/api/v1/product_product_links/{+productLink}', null, self::DELETE_ADMIN],
 
@@ -257,7 +236,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/documentations/{id}{._format}_get' => ['GET', '/api/v1/documentations/{documentation}', null, self::READ_ANY_USER],
         '_api_/documentations{._format}_get_collection' => ['GET', '/api/v1/documentations', null, self::READ_ANY_USER],
         '_api_/documentations{._format}_post' => ['POST', '/api/v1/documentations', 'documentation', self::CREATE_ADMIN],
-        '_api_/documentations/{id}{._format}_put' => ['PUT', '/api/v1/documentations/{+documentation}', 'documentation', self::UPDATE_ADMIN],
         '_api_/documentations/{id}{._format}_patch' => ['PATCH', '/api/v1/documentations/{documentation}', ['category' => 'Matrix'], self::UPDATE_ADMIN],
         '_api_/documentations/{id}{._format}_delete' => ['DELETE', '/api/v1/documentations/{+documentation}', null, self::DELETE_ADMIN],
         '_api_/documentation_revisions/{id}{._format}_get' => ['GET', '/api/v1/documentation_revisions/{revision}', null, self::READ_ANY_USER],
@@ -287,7 +265,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         // The PDF is for the user who placed the order and for admins (OrderVoter::VIEW).
         'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, self::OK, 403, 403, 403, self::OK]],
         '_api_/orders{._format}_post' => ['POST', '/api/v1/orders', 'order', [401, 201, 201, 403, 201, 201]],
-        '_api_/orders/{id}{._format}_put' => ['PUT', '/api/v1/orders/{draft}', 'order', [401, 200, 200, 403, 404, 200]],
         '_api_/orders/{id}{._format}_patch' => ['PATCH', '/api/v1/orders/{draft}', ['notes' => 'Matrix'], [401, 200, 200, 403, 404, 200]],
         '_api_/orders/{id}{._format}_delete' => ['DELETE', '/api/v1/orders/{+draft}', null, [401, 204, 204, 403, 404, 204]],
         'order_checkout' => ['POST', '/api/v1/orders/checkout', 'checkout', [401, 201, 201, 403, 201, 201]],
@@ -303,20 +280,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/order_logs/{id}{._format}_get' => ['GET', '/api/v1/order_logs/{orderLog}', null, [401, 200, 200, 200, 404, 200]],
         '_api_/order_logs{._format}_get_collection' => ['GET', '/api/v1/order_logs', null, self::READ_ANY_USER],
 
-        '_api_/order_info_requests/{id}{._format}_get' => ['GET', '/api/v1/order_info_requests/{infoRequest}', null, [401, 200, 200, 200, 404, 200]],
-        '_api_/order_info_requests{._format}_get_collection' => ['GET', '/api/v1/order_info_requests', null, self::READ_ANY_USER],
-        '_api_/order_info_requests{._format}_post' => ['POST', '/api/v1/order_info_requests', 'infoRequest', self::CREATE_ADMIN],
-        '_api_/order_info_requests/{id}{._format}_patch' => ['PATCH', '/api/v1/order_info_requests/{infoRequest}', ['status' => 'responded'], [401, 200, 200, 403, 404, 200]],
-        '_api_/order_info_requests/{id}{._format}_delete' => ['DELETE', '/api/v1/order_info_requests/{+infoRequest}', null, [401, 403, 403, 403, 404, 204]],
-        '_api_/orders/{orderId}/info-requests_get_collection' => ['GET', '/api/v1/orders/{order}/info-requests', null, self::READ_ANY_USER],
 
-        '_api_/order_info_messages/{id}{._format}_get' => ['GET', '/api/v1/order_info_messages/{infoMessage}', null, [401, 200, 200, 200, 404, 200]],
-        '_api_/order_info_messages{._format}_get_collection' => ['GET', '/api/v1/order_info_messages', null, self::READ_ANY_USER],
-        // The agent cannot even reference the information request of another company (400).
-        '_api_/order_info_messages{._format}_post' => ['POST', '/api/v1/order_info_messages', 'infoMessage', [401, 201, 201, 403, 400, 201]],
-        '_api_/order_info_messages/{id}{._format}_delete' => ['DELETE', '/api/v1/order_info_messages/{+infoMessage}', null, [401, 403, 403, 403, 404, 204]],
-        '_api_/order-info-requests/{infoRequestId}/messages_get_collection' => ['GET', '/api/v1/order-info-requests/{infoRequest}/messages', null, self::READ_ANY_USER],
-        '_api_/order-info-requests/{infoRequestId}/messages_post' => ['POST', '/api/v1/order-info-requests/{+infoRequest}/messages', 'infoMessage', [401, 201, 201, 403, 400, 201]],
 
         '_api_/tracking_events{._format}_get_collection' => ['GET', '/api/v1/tracking_events', null, self::READ_ANY_USER],
         '_api_/tracking_events/{id}{._format}_get' => ['GET', '/api/v1/tracking_events/{trackingEvent}', null, [401, 200, 200, 200, 404, 200]],
@@ -335,7 +299,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         // {user} is a colleague of the client-A actors; reading yourself is the next row.
         '_api_/users/{id}{._format}_get' => ['GET', '/api/v1/users/{user}', null, [401, 403, 200, 403, 404, 200]],
         '_api_/users/{id}{._format}_get | self' => ['GET', '/api/v1/users/{self}', null, [401, 200, 200, 200, 200, 200]],
-        '_api_/users/{id}{._format}_put' => ['PUT', '/api/v1/users/{+user}', 'user', [401, 403, 200, 403, 404, 200]],
         '_api_/users/{id}{._format}_patch' => ['PATCH', '/api/v1/users/{user}', ['phoneNumber' => '+43 1 000'], [401, 403, 200, 403, 404, 200]],
         '_api_/users/{id}{._format}_patch | self' => ['PATCH', '/api/v1/users/{self}', ['phoneNumber' => '+43 1 000'], [401, 200, 200, 200, 200, 200]],
         '_api_/users/{id}{._format}_delete' => ['DELETE', '/api/v1/users/{+user}', null, [401, 403, 204, 403, 404, 204]],
@@ -372,67 +335,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'api_jsonld_context' => ['GET', '/api/v1/contexts/Product', null, self::READ_ANY_USER],
     ];
 
-    /**
-     * Cells where the application answers differently from the expectation above.
-     * The expectation stays; the cell is reported as incomplete until it is fixed.
-     * row => [actor => reason].
-     */
-    private const KNOWN_DEFECTS = [
-        // Every PUT operation fails for the callers that are allowed to use it.
-        '_api_/addresses/{id}{._format}_put' => self::PUT_OWNER,
-        '_api_/clients/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/client_product_prices/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/countries/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/delivery_prices/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/delivery_types/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/discounts/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/fuel_surcharges/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/import_manuals/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/import_manual_statuses/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/import_manual_types/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/packaging_prices/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/payment_types/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/tax_types/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/warehouses/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/products/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/product_discounts/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/product_groups/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/product_product_links/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/documentations/{id}{._format}_put' => self::PUT_ADMIN,
-        '_api_/orders/{id}{._format}_put' => self::PUT_OWNER,
-        '_api_/users/{id}{._format}_put' => ['clientAdmin' => self::PUT_BROKEN, 'admin' => self::PUT_BROKEN],
-
-        'clients_export_excel' => ['admin' => 'The client export answers 500: ClientExcelController calls Client::getIsLegalEntity(), which does not exist.'],
-        'api_documentation_categories' => [
-            'client' => self::CATEGORIES_SHADOWED,
-            'clientAdmin' => self::CATEGORIES_SHADOWED,
-            'finance' => self::CATEGORIES_SHADOWED,
-            'agent' => self::CATEGORIES_SHADOWED,
-            'admin' => self::CATEGORIES_SHADOWED,
-        ],
-        '_api_/order_info_requests{._format}_post' => ['admin' => 'Creating an information request answers 500: nothing sets createdBy (NOT NULL).'],
-        '_api_/order_info_requests/{id}{._format}_patch' => ['finance' => 'A finance user (notification-only role) can change an information request.'],
-        '_api_/order_info_messages{._format}_post' => [
-            'client' => self::MESSAGE_BROKEN,
-            'clientAdmin' => self::MESSAGE_BROKEN,
-            'finance' => self::MESSAGE_BROKEN,
-            'admin' => self::MESSAGE_BROKEN,
-        ],
-        '_api_/order-info-requests/{infoRequestId}/messages_post' => [
-            'client' => self::MESSAGE_BROKEN,
-            'clientAdmin' => self::MESSAGE_BROKEN,
-            'finance' => self::MESSAGE_BROKEN,
-            'admin' => self::MESSAGE_BROKEN,
-        ],
-        '_api_/tracking_events{._format}_post' => ['admin' => 'Creating a tracking event answers 422 for every status: the Choice constraint compares the string with TrackingStatus enum cases.'],
-    ];
-
-    private const PUT_BROKEN = 'PUT answers 500: the replacing entity has no createdAt (NOT NULL column, typed property).';
-    private const PUT_ADMIN = ['admin' => self::PUT_BROKEN];
-    private const PUT_OWNER = ['client' => self::PUT_BROKEN, 'clientAdmin' => self::PUT_BROKEN, 'admin' => self::PUT_BROKEN];
-    private const CATEGORIES_SHADOWED = '/documentations/categories is shadowed by /documentations/{id} and always answers 404.';
-    private const MESSAGE_BROKEN = 'Posting an information message answers 500 for every caller: nothing sets the sender (NOT NULL).';
-
     /** Routes under /api that carry no business operation (error and schema plumbing of API Platform). */
     private const FRAMEWORK_ROUTES = [
         'api_genid',
@@ -460,8 +362,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'import_manual_types' => 'import_manual_type_entity',
         'media_items' => 'media_item',
         'orders' => 'order',
-        'order_info_messages' => 'order_info_message',
-        'order_info_requests' => 'order_info_request',
         'packaging_prices' => 'packaging_price',
         'payment_types' => 'payment_type',
         'products' => 'product',
@@ -585,7 +485,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         }
 
         $mismatches = [];
-        $defects = [];
         foreach ($formats as $format) {
             foreach (self::ACTORS as $i => $actor) {
                 $status = $this->call($actor, $method, $url, $body, $format);
@@ -593,12 +492,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
                     ? !in_array($status, [401, 403], true)
                     : $status === $expected[$i];
 
-                if ($matches) {
-                    continue;
-                }
-                if (isset(self::KNOWN_DEFECTS[$row][$actor])) {
-                    $defects[$actor] = self::KNOWN_DEFECTS[$row][$actor];
-                } else {
+                if (!$matches) {
                     $mismatches[] = sprintf(
                         '%s %s%s as %s: expected %s, got %d (%s)',
                         $method,
@@ -614,15 +508,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         }
 
         self::assertSame([], $mismatches, "\n" . implode("\n", $mismatches));
-        self::assertSame(
-            [],
-            array_keys(array_diff_key(self::KNOWN_DEFECTS[$row] ?? [], $defects)),
-            $row . ': these actors now get the expected answer, remove them from KNOWN_DEFECTS.'
-        );
-
-        if ($defects !== []) {
-            self::markTestIncomplete(implode(' ', array_unique($defects)));
-        }
     }
 
     public function testEveryApiRouteHasAMatrixRow(): void
@@ -693,6 +578,23 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         }
     }
 
+    /** The API updates with PATCH only; no resource offers a full replacement. */
+    public function testNoRouteAcceptsPut(): void
+    {
+        $offering = [];
+        foreach (self::getContainer()->get(RouterInterface::class)->getRouteCollection() as $name => $route) {
+            if (str_starts_with($route->getPath(), '/api') && in_array('PUT', $route->getMethods(), true)) {
+                $offering[] = $name;
+            }
+        }
+        self::assertSame([], $offering);
+
+        $this->resetApiLimiter();
+        foreach (['/api/v1/clients/{clientA}', '/api/v1/orders/{draft}', '/api/v1/users/{user}'] as $url) {
+            self::assertSame(405, $this->call('admin', 'PUT', $url, ['name' => 'Matrix'], ''), $url);
+        }
+    }
+
     public function testEveryRowHasOneExpectationPerActor(): void
     {
         foreach (self::MATRIX as $row => $definition) {
@@ -702,10 +604,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             if ($definition[3][0] !== 401) {
                 self::assertCount(1, array_unique($definition[3]), $row . ': an endpoint open to anonymous callers answers everyone alike.');
             }
-        }
-        foreach (self::KNOWN_DEFECTS as $row => $cells) {
-            self::assertArrayHasKey($row, self::MATRIX);
-            self::assertSame([], array_diff(array_keys($cells), self::ACTORS), $row);
         }
     }
 
@@ -844,8 +742,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
                 'billingAddressId' => null,
                 'items' => [['product' => $this->iri('products', 'product'), 'quantity' => 1]],
             ]]],
-            'infoRequest' => ['order' => $this->iri('orders', 'order'), 'orderItem' => $this->iri('order_items', 'orderItem')],
-            'infoMessage' => ['infoRequest' => $this->iri('order_info_requests', 'infoRequest'), 'messageText' => 'AM ' . $tag],
             'trackingEvent' => ['orderRef' => $this->iri('orders', 'order'), 'status' => 'in_transit', 'occurredAt' => '2026-01-05T10:00:00+00:00'],
             'ticket' => ['subject' => 'AM ticket ' . $tag, 'message' => 'Raised by the authorization matrix.', 'urgency' => 'low'],
             'user' => [
@@ -972,11 +868,6 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             'orderItem' => ['order_item', null],
             'orderLog' => ['order_log', (new OrderLog())->setOrder($this->ref(Order::class, 'order'))
                 ->setPreviousStatus(Order::STATUS_DRAFT)->setNewStatus(Order::STATUS_NEW)],
-            'infoRequest' => ['order_info_request', (new OrderInfoRequest())->setOrder($this->ref(Order::class, 'order'))
-                ->setOrderItem($this->ref(OrderItem::class, 'orderItem'))->setCreatedBy($this->ref(User::class, 'admin'))],
-            'infoMessage' => ['order_info_message', (new OrderInfoMessage())
-                ->setInfoRequest($this->ref(OrderInfoRequest::class, 'infoRequest'))
-                ->setSender($this->ref(User::class, 'admin'))->setMessageText('AM message' . $tag)],
             'trackingEvent' => ['tracking_event', (new TrackingEvent())->setOrderRef($this->ref(Order::class, 'order'))
                 ->setStatus('in_transit')->setOccurredAt(new \DateTime('-1 day'))],
             'ticket' => ['support_ticket', (new SupportTicket())->setSubject('AM ticket' . $tag)->setMessage('Raised by the authorization matrix.')

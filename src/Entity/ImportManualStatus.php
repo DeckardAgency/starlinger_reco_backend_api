@@ -10,7 +10,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
@@ -30,11 +29,6 @@ use Gedmo\Mapping\Annotation as Gedmo;
         ),
         new Get(
             normalizationContext: ['groups' => ['import_manual_status:read']]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['import_manual_status:read']],
-            denormalizationContext: ['groups' => ['import_manual_status:write']]
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",

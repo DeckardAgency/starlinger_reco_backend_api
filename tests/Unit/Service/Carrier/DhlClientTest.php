@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Service\Carrier;
 
 use App\Enum\TrackingStatus;
+use App\Service\Carrier\CarrierException;
 use App\Service\Carrier\DhlClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -162,28 +163,40 @@ final class DhlClientTest extends TestCase
     {
         $client = $this->client(new MockResponse($body, ['http_code' => $status]));
 
-        try {
-            $events = $client->fetchTrackingEvents('0034');
-        } catch (\Throwable $e) {
-            self::markTestIncomplete('DhlClient lets ' . $e::class . ' escape on a non-JSON body instead of returning no events.');
-        }
+        self::assertSame([], $client->fetchTrackingEvents('0034'));
+    }
 
-        self::assertSame([], $events);
+    #[DataProvider('malformedBodies')]
+    public function testMalformedBodyIsACarrierFailureForTheStrictCaller(int $status, string $body): void
+    {
+        $client = $this->client(new MockResponse($body, ['http_code' => $status]));
+
+        $this->expectException(CarrierException::class);
+        $client->fetchTrackingEventsOrFail('0034');
     }
 
     public function testUnparsableTimestampDoesNotBreakTheRefresh(): void
     {
         $client = $this->client(new MockResponse(
-            '{"shipments":[{"events":[{"timestamp":"not a date","statusCode":"transit"}]}]}'
+            '{"shipments":[{"events":[{"timestamp":"not a date","statusCode":"transit"},{"timestamp":"2026-03-03T14:30:00+00:00","statusCode":"delivered"}]}]}'
         ));
 
-        try {
-            $events = $client->fetchTrackingEvents('0034');
-        } catch (\Throwable $e) {
-            self::markTestIncomplete('DhlClient lets ' . $e::class . ' escape on an unparsable event timestamp.');
-        }
+        $events = $client->fetchTrackingEvents('0034');
 
-        self::assertContainsOnlyInstancesOf(\App\Service\Carrier\Dto\TrackingEventDto::class, $events);
+        // The unreadable event is skipped, the readable one is kept.
+        self::assertCount(1, $events);
+        self::assertSame(TrackingStatus::DELIVERED, $events[0]->status);
+    }
+
+    public function testEventTimesAreNormalisedToUtc(): void
+    {
+        $client = $this->client(new MockResponse(
+            '{"shipments":[{"events":[{"timestamp":"2026-03-02T09:00:00+01:00","statusCode":"transit"}]}]}'
+        ));
+
+        $events = $client->fetchTrackingEvents('0034');
+
+        self::assertSame('2026-03-02 08:00:00 UTC', $events[0]->occurredAt->format('Y-m-d H:i:s T'));
     }
 
     private function client(MockResponse $response): DhlClient

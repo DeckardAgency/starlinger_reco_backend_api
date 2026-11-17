@@ -39,7 +39,6 @@ final class UploadApiTest extends WebTestCase
     private const JPEG = '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
     private const GIF = 'R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
 
-    private const TICKET_VALIDATION = 'SupportTicketProcessor builds the ticket from the form fields without validating it: the constraints on SupportTicket are never applied on create.';
 
     private KernelBrowser $client;
     private EntityManagerInterface $em;
@@ -267,9 +266,6 @@ final class UploadApiTest extends WebTestCase
 
         $response = $this->upload($endpoint, $this->source('png', $phpLimit + 1), 'php-limit-' . $this->suffix . '.png', 'image/png');
 
-        if ($response['status'] === 500) {
-            self::markTestIncomplete('The upload handlers do not check UploadedFile::isValid(): a file PHP dropped for exceeding upload_max_filesize reaches finfo with an empty path and the API answers 500 instead of 400 or 413.');
-        }
         self::assertContains($response['status'], [400, 413], (string) json_encode($response['body']));
         $this->assertNothingStored();
     }
@@ -307,21 +303,13 @@ final class UploadApiTest extends WebTestCase
 
     public function testOverLongFileNameDoesNotFail(): void
     {
-        $failures = [];
+        // The readable part of the stored name is shortened; the upload succeeds.
         foreach (['media', 'documentation', 'ticket'] as $endpoint) {
             $response = $this->upload($endpoint, $this->source('png'), $this->suffix . '-' . str_repeat('n', 290) . '.png', 'image/png');
-            if (!in_array($response['status'], [201, 400], true)) {
-                $failures[] = $endpoint . ' answered ' . $response['status'];
-            }
+            self::assertSame(201, $response['status'], $endpoint . ': ' . json_encode($response['body']));
+            $media = $endpoint === 'ticket' ? $response['body']['attachment'] : $response['body'];
+            self::assertLessThan(160, strlen((string) $media['filename']), $endpoint);
         }
-
-        if ($failures !== []) {
-            self::markTestIncomplete(
-                'The generated file name keeps the whole original name, so a 290 character name cannot be stored. The media endpoints '
-                . 'answer 400, SupportTicketProcessor does not catch the failed move and answers 500: ' . implode(', ', $failures)
-            );
-        }
-        $this->addToAssertionCount(1);
     }
 
     public function testStoredNamesAreNotGuessable(): void
@@ -375,9 +363,6 @@ final class UploadApiTest extends WebTestCase
     {
         $response = $this->multipart('/api/v1/support_tickets', $this->customer, array_merge($this->ticketFields(), $fields), []);
 
-        if (!in_array($response['status'], [400, 422], true)) {
-            self::markTestIncomplete(self::TICKET_VALIDATION . ' Answered ' . $response['status'] . '.');
-        }
         self::assertContains($response['status'], [400, 422]);
         if ($response['status'] === 422) {
             self::assertContains($path, array_column($response['body']['violations'] ?? [], 'propertyPath'));
@@ -406,9 +391,7 @@ final class UploadApiTest extends WebTestCase
             $statuses[$missing] = $this->multipart('/api/v1/support_tickets', $this->customer, $fields, [])['status'];
         }
 
-        if (array_diff($statuses, [400, 422]) !== []) {
-            self::markTestIncomplete(self::TICKET_VALIDATION . ' A missing field answered ' . implode(' and ', array_unique($statuses)) . '.');
-        }
+        self::assertSame(['subject' => 422, 'message' => 422], $statuses);
         self::assertSame(0, $this->ticketCount());
     }
 

@@ -125,7 +125,6 @@ class OrderItem
      */
     #[ORM\OneToMany(targetEntity: OrderInfoRequest::class, mappedBy: 'orderItem', cascade: ['persist', 'remove'])]
     #[ORM\OrderBy(['createdAt' => 'DESC'])]
-    #[Groups(['order_item:read'])]
     private Collection $infoRequests;
 
     public function __construct()

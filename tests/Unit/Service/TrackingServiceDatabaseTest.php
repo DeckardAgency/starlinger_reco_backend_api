@@ -144,9 +144,6 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
         self::assertSame(1, $this->service->refreshOrder($order));
         $again = $this->service->refreshOrder($order);
 
-        if ($again !== 0) {
-            self::markTestIncomplete('Tracking events whose carrier timestamp has a UTC offset are stored again on every poll: the dedupe key uses the carrier-local time, the stored value is UTC.');
-        }
         self::assertCount(1, $this->storedEvents($order));
     }
 

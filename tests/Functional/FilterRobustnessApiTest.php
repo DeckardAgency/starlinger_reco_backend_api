@@ -27,7 +27,6 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 final class FilterRobustnessApiTest extends WebTestCase
 {
     /** Search filters that call trim() on the raw query value. */
-    private const ARRAY_INTO_TRIM = 'ClientSearchFilter, ProductSearchFilter and UserSearchFilter pass the raw query value to trim(): "search[]=x" raises a TypeError (500) instead of being ignored or refused.';
 
     private const ADMINS = 40;
 
@@ -159,25 +158,17 @@ final class FilterRobustnessApiTest extends WebTestCase
     public function testArraysWhereAScalarIsExpectedNeverCauseAServerError(): void
     {
         $failures = [];
-        $known = [];
         foreach ($this->collections() as $url => $parameters) {
             // "name" becomes name[]=x and name[a][b]=x; "order[name]" becomes order[name][]=x.
             foreach (['%s[]=x', '%s[a][b]=x', '%1$s[]=x&%1$s[]=%%27+OR+1%%3D1'] as $shape) {
                 $queries = array_map(static fn (string $parameter) => sprintf($shape, $parameter), $parameters);
                 foreach ($this->probe($url, $queries) as $query => $status) {
-                    if (str_starts_with($query, 'search[')) {
-                        $known[] = $url;
-                        continue;
-                    }
                     $failures[] = sprintf('%s?%s answered %d', $url, $query, $status);
                 }
             }
         }
 
         self::assertSame([], $failures, implode("\n", array_slice($failures, 0, 40)));
-        if ($known !== []) {
-            self::markTestIncomplete(self::ARRAY_INTO_TRIM . ' Affected: ' . implode(', ', array_unique($known)));
-        }
     }
 
     public function testQuotesInASearchTermAreTextNotSql(): void

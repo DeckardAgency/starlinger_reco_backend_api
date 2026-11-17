@@ -6,8 +6,6 @@ namespace App\Tests\Unit\Security\Voter;
 
 use App\Entity\Client;
 use App\Entity\Order;
-use App\Entity\OrderInfoMessage;
-use App\Entity\OrderInfoRequest;
 use App\Entity\OrderItem;
 use App\Entity\User;
 use App\Security\Voter\OrderAccessVoter;
@@ -19,7 +17,7 @@ use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 
 /**
  * OrderAccessVoter (OWN_ORDER): tenant ownership of an order and of everything
- * hanging off it (items, info requests, info messages).
+ * hanging off it (items).
  */
 final class OrderAccessVoterTest extends TestCase
 {
@@ -41,8 +39,6 @@ final class OrderAccessVoterTest extends TestCase
     {
         yield 'order' => ['order'];
         yield 'order item' => ['item'];
-        yield 'info request' => ['request'];
-        yield 'info message' => ['message'];
     }
 
     #[DataProvider('subjects')]
@@ -115,13 +111,6 @@ final class OrderAccessVoterTest extends TestCase
         $user = $this->user(3, ['ROLE_CLIENT'], $this->companyA);
 
         self::assertSame(self::DENIED, $this->vote($user, new OrderItem()), 'item without an order');
-        self::assertSame(self::DENIED, $this->vote($user, new OrderInfoRequest()), 'request without an order');
-        self::assertSame(self::DENIED, $this->vote($user, new OrderInfoMessage()), 'message without a request');
-        self::assertSame(
-            self::DENIED,
-            $this->vote($user, (new OrderInfoMessage())->setInfoRequest(new OrderInfoRequest())),
-            'message whose request has no order'
-        );
     }
 
     public function testAnonymousIsDenied(): void
@@ -157,8 +146,6 @@ final class OrderAccessVoterTest extends TestCase
         return match ($kind) {
             'order' => $order,
             'item' => (new OrderItem())->setOrderRef($order),
-            'request' => (new OrderInfoRequest())->setOrder($order),
-            'message' => (new OrderInfoMessage())->setInfoRequest((new OrderInfoRequest())->setOrder($order)),
         };
     }
 

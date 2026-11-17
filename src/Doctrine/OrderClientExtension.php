@@ -7,8 +7,6 @@ use ApiPlatform\Doctrine\Orm\Extension\QueryItemExtensionInterface;
 use ApiPlatform\Doctrine\Orm\Util\QueryNameGeneratorInterface;
 use ApiPlatform\Metadata\Operation;
 use App\Entity\Order;
-use App\Entity\OrderInfoMessage;
-use App\Entity\OrderInfoRequest;
 use App\Entity\OrderItem;
 use App\Entity\OrderLog;
 use App\Entity\TrackingEvent;
@@ -17,8 +15,8 @@ use Doctrine\ORM\QueryBuilder;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * Scopes the Order family of resources (Order, OrderItem, OrderInfoRequest,
- * OrderInfoMessage, OrderLog, TrackingEvent) to the authenticated user's client,
+ * Scopes the Order family of resources (Order, OrderItem, OrderLog,
+ * TrackingEvent) to the authenticated user's client,
  * so a non-admin can only read or modify rows belonging to their own client.
  * Item operations are scoped too, so GET/PUT/PATCH/DELETE on another client's
  * row yields a 404. Admins bypass.
@@ -81,19 +79,6 @@ final class OrderClientExtension implements QueryCollectionExtensionInterface, Q
             case OrderItem::class:
                 $queryBuilder
                     ->join(sprintf('%s.orderRef', $rootAlias), 'oce_o')
-                    ->join('oce_o.user', $userAlias);
-                break;
-
-            case OrderInfoRequest::class:
-                $queryBuilder
-                    ->join(sprintf('%s.order', $rootAlias), 'oce_o')
-                    ->join('oce_o.user', $userAlias);
-                break;
-
-            case OrderInfoMessage::class:
-                $queryBuilder
-                    ->join(sprintf('%s.infoRequest', $rootAlias), 'oce_ir')
-                    ->join('oce_ir.order', 'oce_o')
                     ->join('oce_o.user', $userAlias);
                 break;
 

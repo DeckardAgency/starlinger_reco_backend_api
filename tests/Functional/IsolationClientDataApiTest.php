@@ -72,7 +72,8 @@ final class IsolationClientDataApiTest extends IsolationTestCase
         $url = $this->iri('addresses', $this->addressB);
         foreach (['user' => $this->userA, 'client admin' => $this->adminA] as $label => $user) {
             self::assertSame(404, $this->request('PATCH', $url, $user, ['city' => 'Hijacked'])['status'], $label);
-            self::assertSame(404, $this->request('PUT', $url, $user, ['street' => 'Hijacked 1', 'city' => 'Hijacked'])['status'], $label);
+            // No resource offers PUT.
+            self::assertSame(405, $this->request('PUT', $url, $user, ['street' => 'Hijacked 1', 'city' => 'Hijacked'])['status'], $label);
             self::assertSame(404, $this->request('DELETE', $url, $user)['status'], $label);
         }
         self::assertSame('Testtown', $this->dbValue('SELECT city FROM address WHERE id = :id', ['id' => $this->addressB->getId()]));
@@ -168,7 +169,7 @@ final class IsolationClientDataApiTest extends IsolationTestCase
         foreach ($this->companyAUsers() as $label => $user) {
             self::assertContains($this->get($url, $user)['status'], [403, 404], $label);
             self::assertContains($this->request('PATCH', $url, $user, ['firstName' => 'Hijacked'])['status'], [403, 404], $label);
-            self::assertContains($this->request('PUT', $url, $user, ['firstName' => 'Hijacked'])['status'], [403, 404], $label);
+            self::assertSame(405, $this->request('PUT', $url, $user, ['firstName' => 'Hijacked'])['status'], $label);
             self::assertContains($this->request('DELETE', $url, $user)['status'], [403, 404], $label);
         }
         // The client admin, who may manage users, gets a plain "not found".
@@ -296,7 +297,7 @@ final class IsolationClientDataApiTest extends IsolationTestCase
 
             foreach (['PATCH', 'PUT', 'DELETE'] as $method) {
                 $write = $this->request($method, $this->iri('client_product_prices', $this->priceB), $user, $method === 'DELETE' ? null : ['price' => 1.0]);
-                self::assertContains($write['status'], [403, 404], "$method as $label");
+                self::assertContains($write['status'], $method === 'PUT' ? [405] : [403, 404], "$method as $label");
             }
         }
         self::assertSame(43.21, (float) $this->dbValue('SELECT price FROM client_product_price WHERE id = :id', ['id' => $this->priceB->getId()]));
@@ -357,7 +358,7 @@ final class IsolationClientDataApiTest extends IsolationTestCase
             foreach ([$this->clientA, $this->clientB] as $target) {
                 $url = $this->iri('clients', $target);
                 self::assertSame(403, $this->request('PATCH', $url, $user, ['purchaseLimit' => '999999.00'])['status'], $label);
-                self::assertSame(403, $this->request('PUT', $url, $user, ['name' => 'Hijacked', 'code' => $target->getCode()])['status'], $label);
+                self::assertSame(405, $this->request('PUT', $url, $user, ['name' => 'Hijacked', 'code' => $target->getCode()])['status'], $label);
                 self::assertSame(403, $this->request('DELETE', $url, $user)['status'], $label);
             }
         }

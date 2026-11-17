@@ -123,9 +123,6 @@ final class AuthResetInvitationApiTest extends WebTestCase
     {
         $status = $this->statusOf('/api/auth/forgot-password', ['email' => ['a@example.test']]);
 
-        if ($status >= 500) {
-            self::markTestIncomplete('POST /api/auth/forgot-password fails with a TypeError (500) when "email" is not a string.');
-        }
         self::assertContains($status, [200, 400]);
     }
 
@@ -286,9 +283,6 @@ final class AuthResetInvitationApiTest extends WebTestCase
 
         self::assertSame(self::$passwordHash, $this->reload($user)->getPassword());
         foreach ($statuses as $name => $status) {
-            if ($status >= 500) {
-                self::markTestIncomplete('POST /api/auth/reset-password fails with a TypeError (500) for a non-string token or password (' . $name . ').');
-            }
             self::assertSame(400, $status, $name);
         }
     }
@@ -679,9 +673,6 @@ final class AuthResetInvitationApiTest extends WebTestCase
         self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $this->email('typed')]));
         self::assertSame(UserInvitation::STATUS_PENDING, $this->invitation('typed')->getStatus());
         foreach ($statuses as $name => $status) {
-            if ($status >= 500) {
-                self::markTestIncomplete('POST /api/user_invitations/complete casts a non-string token or password to string, raising a PHP warning (' . $name . ').');
-            }
             self::assertSame(400, $status, $name);
         }
     }

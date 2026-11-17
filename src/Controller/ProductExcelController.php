@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\SpreadsheetExport;
 use App\Repository\ProductRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -27,7 +28,7 @@ class ProductExcelController extends AbstractController
     public function exportToExcel(ProductRepository $productRepository): Response
     {
         try {
-            ini_set('memory_limit', '256M');
+            SpreadsheetExport::raiseMemoryLimit('256M');
             set_time_limit(300); // 5 minutes
 
             $spreadsheet = new Spreadsheet();
@@ -91,14 +92,14 @@ class ProductExcelController extends AbstractController
             $row = 2;
             foreach ($query->toIterable() as $product) {
                 $sheet->setCellValue('A' . $row, $product->getId());
-                $sheet->setCellValue('B' . $row, $product->getName());
-                $sheet->setCellValue('C' . $row, $product->getPartNo());
-                $sheet->setCellValue('D' . $row, $product->getShortDescription());
-                $sheet->setCellValue('E' . $row, $product->getUnit());
+                SpreadsheetExport::text($sheet, 'B' . $row, $product->getName());
+                SpreadsheetExport::text($sheet, 'C' . $row, $product->getPartNo());
+                SpreadsheetExport::text($sheet, 'D' . $row, $product->getShortDescription());
+                SpreadsheetExport::text($sheet, 'E' . $row, $product->getUnit());
                 $sheet->setCellValue('F' . $row, $product->getPrice());
                 $sheet->setCellValue('G' . $row, $product->getWeight());
-                $sheet->setCellValue('H' . $row, $product->getTechnicalDescription());
-                $sheet->setCellValue('I' . $row, $product->getFeaturedImage() ? $product->getFeaturedImage()->getFilename() : '');
+                SpreadsheetExport::text($sheet, 'H' . $row, $product->getTechnicalDescription());
+                SpreadsheetExport::text($sheet, 'I' . $row, $product->getFeaturedImage() ? $product->getFeaturedImage()->getFilename() : '');
                 $sheet->setCellValue('J' . $row, $product->getCreatedAt() ? $product->getCreatedAt()->format('Y-m-d H:i:s') : '');
                 $sheet->setCellValue('K' . $row, $product->getUpdatedAt() ? $product->getUpdatedAt()->format('Y-m-d H:i:s') : '');
 

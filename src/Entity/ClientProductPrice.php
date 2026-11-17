@@ -8,7 +8,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use Doctrine\ORM\Mapping as ORM;
 use App\Repository\ClientProductPriceRepository;
 use Symfony\Component\Serializer\Annotation\Groups;
@@ -30,11 +29,6 @@ use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
         ),
         new Get(
             normalizationContext: ['groups' => ['client_product_price:read']]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['client_product_price:read']],
-            denormalizationContext: ['groups' => ['client_product_price:write']]
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",

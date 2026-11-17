@@ -27,7 +27,6 @@ final class IsolationOrdersApiTest extends IsolationTestCase
     private OrderLog $logA;
     private OrderLog $logB;
     private OrderInfoRequest $infoA;
-    private OrderInfoRequest $infoB;
     private TrackingEvent $eventA;
     private TrackingEvent $eventB;
 
@@ -47,7 +46,6 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         $this->logA = $this->makeLog($this->orderA, $this->userA);
         $this->logB = $this->makeLog($this->orderB, $this->userB);
         $this->infoA = $this->makeInfoRequest($this->orderA);
-        $this->infoB = $this->makeInfoRequest($this->orderB);
         $this->eventA = $this->makeTrackingEvent($this->orderA);
         $this->eventB = $this->makeTrackingEvent($this->orderB);
         $this->em->flush();
@@ -108,7 +106,7 @@ final class IsolationOrdersApiTest extends IsolationTestCase
             foreach ([$this->orderB, $this->draftB] as $order) {
                 $url = $this->iri('orders', $order);
                 self::assertSame(404, $this->request('PATCH', $url, $user, ['notes' => 'hijacked'])['status'], $label);
-                self::assertSame(404, $this->request('PUT', $url, $user, ['notes' => 'hijacked'])['status'], $label);
+                self::assertSame(405, $this->request('PUT', $url, $user, ['notes' => 'hijacked'])['status'], $label);
                 self::assertSame(404, $this->request('DELETE', $url, $user)['status'], $label);
             }
         }
@@ -270,112 +268,33 @@ final class IsolationOrdersApiTest extends IsolationTestCase
 
     // --- info requests and messages -------------------------------------------------
 
-    public function testInfoRequestsOfAnotherCompanyAreHidden(): void
-    {
-        foreach ($this->companyAUsers() as $label => $user) {
-            $list = $this->get('/api/v1/order_info_requests', $user);
-            self::assertSame(200, $list['status'], $label);
-            self::assertContains($this->infoA->getId(), $this->ids($list), $label);
-            self::assertNotContains($this->infoB->getId(), $this->ids($list), $label);
-
-            $filtered = $this->get('/api/v1/order_info_requests?order.orderNumber=' . $this->orderB->getOrderNumber(), $user);
-            self::assertSame(200, $filtered['status'], $label);
-            self::assertSame([], $this->ids($filtered), $label);
-
-            self::assertSame(404, $this->get($this->iri('order_info_requests', $this->infoB), $user)['status'], $label);
-            self::assertSame(200, $this->get($this->iri('order_info_requests', $this->infoA), $user)['status'], $label . ' control');
-
-            $sub = $this->get($this->iri('orders', $this->orderB) . '/info-requests', $user);
-            self::assertContains($sub['status'], [200, 404], $label);
-            self::assertNotContains($this->infoB->getId(), $this->ids($sub), $label);
-            self::assertStringNotContainsString('question ' . $this->key, $sub['raw'], $label);
-
-            $ownSub = $this->get($this->iri('orders', $this->orderA) . '/info-requests', $user);
-            self::assertSame([$this->infoA->getId()], $this->ids($ownSub), $label . ' control');
-        }
-    }
-
-    public function testInfoRequestOfAnotherCompanyCannotBeAnswered(): void
-    {
-        $patch = $this->request('PATCH', $this->iri('order_info_requests', $this->infoB), $this->userA, ['status' => 'responded']);
-        self::assertSame(404, $patch['status'], json_encode($patch['body']));
-        self::assertSame('pending', $this->dbValue('SELECT status FROM order_info_request WHERE id = :id', ['id' => $this->infoB->getId()]));
-
-        $message = ['senderType' => 'client', 'messageText' => 'intrusion ' . $this->key];
-        $direct = $this->request('POST', '/api/v1/order_info_messages', $this->userA, $message + [
-            'infoRequest' => $this->iri('order_info_requests', $this->infoB),
-        ]);
-        self::assertContains($direct['status'], [400, 403, 404], json_encode($direct['body']));
-
-        $nested = $this->request('POST', '/api/v1/order-info-requests/' . $this->infoB->getId() . '/messages', $this->userA, $message);
-        self::assertContains($nested['status'], [400, 403, 404], json_encode($nested['body']));
-
-        self::assertSame(1, (int) $this->dbValue(
-            'SELECT COUNT(*) FROM order_info_message WHERE info_request_id = :id',
-            ['id' => $this->infoB->getId()]
-        ), "nothing may be added to B's conversation");
-    }
-
-    public function testCustomerAnswersTheOwnInfoRequestOnly(): void
-    {
-        $message = ['senderType' => 'client', 'messageText' => 'answer ' . $this->key];
-
-        // Control for the refusals above: the same call on the own request is accepted.
-        $own = $this->request('POST', '/api/v1/order_info_messages', $this->userA, $message + [
-            'infoRequest' => $this->iri('order_info_requests', $this->infoA),
-        ]);
-        if ($own['status'] === 500) {
-            self::markTestIncomplete('POST /order_info_messages returns 500: nothing sets the required sender of the message.');
-        }
-        self::assertSame(201, $own['status'], json_encode($own['body']));
-        self::assertSame($this->userA->getId(), (int) $this->dbValue(
-            'SELECT sender_id FROM order_info_message WHERE info_request_id = :id ORDER BY id DESC LIMIT 1',
-            ['id' => $this->infoA->getId()]
-        ));
-
-        // A's own request named in the body does not open B's request named in the URL.
-        $mixed = $this->request('POST', '/api/v1/order-info-requests/' . $this->infoB->getId() . '/messages', $this->userA, $message + [
-            'infoRequest' => $this->iri('order_info_requests', $this->infoA),
-        ]);
-        self::assertContains($mixed['status'], [201, 400, 403, 404], json_encode($mixed['body']));
-        self::assertSame(1, (int) $this->dbValue(
-            'SELECT COUNT(*) FROM order_info_message WHERE info_request_id = :id',
-            ['id' => $this->infoB->getId()]
-        ));
-    }
-
-    public function testInfoMessagesOfAnotherCompanyAreHidden(): void
+    public function testInformationRequestsAreNotExposedByTheApi(): void
     {
         $messageA = (int) $this->dbValue('SELECT id FROM order_info_message WHERE info_request_id = :id', ['id' => $this->infoA->getId()]);
-        $messageB = (int) $this->dbValue('SELECT id FROM order_info_message WHERE info_request_id = :id', ['id' => $this->infoB->getId()]);
+        $urls = [
+            '/api/v1/order_info_requests',
+            '/api/v1/order_info_requests/' . $this->infoA->getId(),
+            '/api/v1/orders/' . $this->orderA->getId() . '/info-requests',
+            '/api/v1/order_info_messages',
+            '/api/v1/order_info_messages/' . $messageA,
+            '/api/v1/order-info-requests/' . $this->infoA->getId() . '/messages',
+        ];
 
-        foreach ($this->companyAUsers() as $label => $user) {
-            $list = $this->get('/api/v1/order_info_messages', $user);
-            self::assertSame(200, $list['status'], $label);
-            self::assertContains($messageA, $this->ids($list), $label);
-            self::assertNotContains($messageB, $this->ids($list), $label);
+        foreach (['owner' => $this->userA, 'admin' => $this->admin] as $label => $user) {
+            foreach ($urls as $url) {
+                self::assertSame(404, $this->get($url, $user)['status'], "$url as $label");
+            }
+            $post = $this->request('POST', '/api/v1/order_info_messages', $user, ['messageText' => 'reply ' . $this->key]);
+            self::assertContains($post['status'], [404, 405], $label);
 
-            $filtered = $this->get('/api/v1/order_info_messages?infoRequest.id=' . $this->infoB->getId(), $user);
-            self::assertSame(200, $filtered['status'], $label);
-            self::assertSame([], $this->ids($filtered), $label);
-
-            self::assertSame(404, $this->get('/api/v1/order_info_messages/' . $messageB, $user)['status'], $label);
-            self::assertSame(200, $this->get('/api/v1/order_info_messages/' . $messageA, $user)['status'], $label . ' control');
-
-            $sub = $this->get('/api/v1/order-info-requests/' . $this->infoB->getId() . '/messages', $user);
-            self::assertContains($sub['status'], [200, 404], $label);
-            self::assertNotContains($messageB, $this->ids($sub), $label);
-
-            $ownSub = $this->get('/api/v1/order-info-requests/' . $this->infoA->getId() . '/messages', $user);
-            self::assertSame([$messageA], $this->ids($ownSub), $label . ' control');
+            // The stored rows do not leak through the order either.
+            $order = $this->get($this->iri('orders', $this->orderA), $user);
+            self::assertSame(200, $order['status'], $label);
+            self::assertArrayNotHasKey('infoRequests', $order['body'], $label);
+            self::assertStringNotContainsString('question ' . $this->key, $order['raw'], $label);
         }
-
-        self::assertContains($this->request('DELETE', '/api/v1/order_info_messages/' . $messageB, $this->userA)['status'], [403, 404]);
-        self::assertContains($this->request('DELETE', $this->iri('order_info_requests', $this->infoB), $this->userA)['status'], [403, 404]);
-        self::assertSame(1, (int) $this->dbValue('SELECT COUNT(*) FROM order_info_message WHERE id = :id', ['id' => $messageB]));
+        self::assertSame(1, (int) $this->dbValue('SELECT COUNT(*) FROM order_info_message WHERE info_request_id = :id', ['id' => $this->infoA->getId()]));
     }
-
-    // --- tracking -----------------------------------------------------------------
 
     public function testTrackingEventsOfAnotherCompanyAreHidden(): void
     {

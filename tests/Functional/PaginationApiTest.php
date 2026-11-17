@@ -291,9 +291,6 @@ final class PaginationApiTest extends WebTestCase
             $statuses[$query] = $this->json('/api/v1/client/products?' . $query, $this->customer)['status'];
         }
 
-        if (in_array(500, $statuses, true)) {
-            self::markTestIncomplete('ClientProductController turns the 400 for an array query parameter into a 500 ("Unable to load client products.").');
-        }
         foreach ($statuses as $query => $status) {
             self::assertContains($status, [200, 400], $query);
         }

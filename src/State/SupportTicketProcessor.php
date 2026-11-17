@@ -4,19 +4,18 @@ namespace App\State;
 
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
+use ApiPlatform\Validator\Exception\ValidationException;
 use App\Entity\SupportTicket;
-use App\Entity\MediaItem;
+use App\Service\MediaUploader;
+use App\Service\RequestInput;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Email;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 use Symfony\Component\Security\Core\Security;
-use Symfony\Component\String\Slugger\SluggerInterface;
-use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Mime\MimeTypes;
 
 class SupportTicketProcessor implements ProcessorInterface
 {
@@ -25,9 +24,8 @@ class SupportTicketProcessor implements ProcessorInterface
         private MailerInterface $mailer,
         private Security $security,
         private RequestStack $requestStack,
-        private SluggerInterface $slugger,
-        #[Autowire('%kernel.project_dir%/public/uploads')]
-        private string $uploadDirectory,
+        private ValidatorInterface $validator,
+        private MediaUploader $uploader,
         #[Autowire('%env(ORDER_ADMIN_EMAIL)%')]
         private string $adminEmail
     ) {
@@ -40,21 +38,16 @@ class SupportTicketProcessor implements ProcessorInterface
             $request = $this->requestStack->getCurrentRequest();
 
             if (!$data instanceof SupportTicket) {
-                // Handle multipart/form-data - create entity from request data
+                // multipart/form-data is not deserialized: build the ticket from the form fields.
                 $data = new SupportTicket();
 
                 if ($request instanceof Request) {
-                    $data->setSubject($request->request->get('subject'));
-                    $data->setMessage($request->request->get('message'));
-                    $data->setUrgency($request->request->get('urgency', 'medium'));
-
-                    if ($request->request->has('orderId')) {
-                        $data->setOrderId($request->request->get('orderId'));
-                    }
-
-                    if ($request->request->has('machine')) {
-                        $data->setMachine($request->request->get('machine'));
-                    }
+                    $fields = $request->request->all();
+                    $data->setSubject(trim((string) RequestInput::string($fields['subject'] ?? null)));
+                    $data->setMessage(trim((string) RequestInput::string($fields['message'] ?? null)));
+                    $data->setUrgency(RequestInput::string($fields['urgency'] ?? 'medium') ?? '');
+                    $data->setOrderId(RequestInput::string($fields['orderId'] ?? null));
+                    $data->setMachine(RequestInput::string($fields['machine'] ?? null));
                 }
             }
 
@@ -63,19 +56,23 @@ class SupportTicketProcessor implements ProcessorInterface
                 $data->setUser($user);
             }
 
-            // Handle file upload using same approach as CreateMediaItemAction.
-            // Validation failures (size/type/empty) propagate as a 400 rather than
-            // being silently swallowed, so the client knows the attachment was rejected.
-            if ($request instanceof Request && $request->files->has('attachment')) {
-                $file = $request->files->get('attachment');
+            // The operation does not deserialize, so nothing has validated the ticket
+            // yet. Before the attachment: an invalid ticket stores no file.
+            $violations = $this->validator->validate($data);
+            if (count($violations) > 0) {
+                throw new ValidationException($violations);
+            }
 
-                if ($file) {
-                    $mediaItem = $this->handleFileUpload($file);
-
-                    $this->entityManager->persist($mediaItem);
-
-                    $data->setAttachment($mediaItem);
-                }
+            // A refused attachment (size, type, empty) is a 400, so the client
+            // knows the ticket was not created without it.
+            if ($request instanceof Request && $request->files->get('attachment') !== null) {
+                $mediaItem = $this->uploader->store(
+                    RequestInput::file($request, 'attachment'),
+                    5 * MediaUploader::MB,
+                    MediaUploader::DOCUMENT_TYPES
+                );
+                $this->entityManager->persist($mediaItem);
+                $data->setAttachment($mediaItem);
             }
         }
 
@@ -88,78 +85,6 @@ class SupportTicketProcessor implements ProcessorInterface
         }
 
         return $data;
-    }
-
-    private function handleFileUpload($uploadedFile): MediaItem
-    {
-        // Content-based validation mirroring CreateMediaItemAction: attachments are
-        // written to the public docroot, so an unvalidated upload would let any
-        // authenticated user drop arbitrary/oversized content (stored XSS, DoS).
-        $maxFileSize = 5 * 1024 * 1024; // 5MB
-        if ($uploadedFile->getSize() > $maxFileSize) {
-            throw new BadRequestHttpException(sprintf(
-                'File size exceeds maximum allowed size of %d MB',
-                $maxFileSize / 1024 / 1024
-            ));
-        }
-
-        if ($uploadedFile->getSize() === 0) {
-            throw new BadRequestHttpException('File is empty');
-        }
-
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $detectedMimeType = $finfo->file($uploadedFile->getPathname());
-
-        $allowedMimeTypes = [
-            'image/jpeg',
-            'image/png',
-            'image/gif',
-            'image/webp',
-            'application/pdf',
-            'application/msword',
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'application/vnd.ms-excel',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'text/plain',
-            'text/csv',
-        ];
-
-        if (!in_array($detectedMimeType, $allowedMimeTypes, true)) {
-            throw new BadRequestHttpException(sprintf(
-                'File type "%s" is not allowed.',
-                $detectedMimeType
-            ));
-        }
-
-        $filesystem = new Filesystem();
-
-        if (!$filesystem->exists($this->uploadDirectory)) {
-            $filesystem->mkdir($this->uploadDirectory);
-        }
-
-        $mediaItem = new MediaItem();
-
-        // Get mime type before moving the file
-        $mimeTypes = new MimeTypes();
-        $mimeType = $mimeTypes->guessMimeType($uploadedFile->getPathname());
-
-        $originalFilename = pathinfo($uploadedFile->getClientOriginalName(), PATHINFO_FILENAME);
-        $safeFilename = $this->slugger->slug($originalFilename);
-        $extension = $uploadedFile->guessExtension() ?? 'bin';
-        // Cryptographically-random suffix: ticket attachments are served from the
-        // public docroot, so the URL must not be guessable/enumerable.
-        $newFilename = sprintf('%s-%s.%s', $safeFilename, bin2hex(random_bytes(16)), $extension);
-
-        $uploadedFile->move(
-            $this->uploadDirectory,
-            $newFilename
-        );
-
-        $mediaItem->setFilename($newFilename);
-        $mediaItem->setMimeType($mimeType);
-        $mediaItem->setFilePath('/uploads/' . $newFilename);
-
-        return $mediaItem;
     }
 
     private function sendAdminNotification(SupportTicket $ticket): void

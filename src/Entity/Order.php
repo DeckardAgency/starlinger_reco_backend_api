@@ -14,7 +14,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use ApiPlatform\OpenApi\Model;
 use ApiPlatform\OpenApi\Model\Operation;
 use App\Controller\OrderCheckoutController;
@@ -107,12 +106,6 @@ use Symfony\Component\Validator\Constraints as Assert;
         // foreign orders). What a non-admin may change is enforced in
         // OrderPriceProcessor::assertCustomerUpdateAllowed (drafts only; past draft
         // only the archive flag).
-        new Put(
-            security: "is_granted('CAN_SHOP') and is_granted('OWN_ORDER', object)",
-            normalizationContext: ['groups' => ['order:read', 'order:item']],
-            denormalizationContext: ['groups' => ['order:write']],
-            processor: 'App\State\Processor\OrderPriceProcessor'
-        ),
         new Patch(
             security: "is_granted('CAN_SHOP') and is_granted('OWN_ORDER', object)",
             normalizationContext: ['groups' => ['order:read', 'order:item']],
@@ -444,7 +437,6 @@ class Order
      */
     #[ORM\OneToMany(targetEntity: OrderInfoRequest::class, mappedBy: 'order', cascade: ['persist', 'remove'])]
     #[ORM\OrderBy(['createdAt' => 'DESC'])]
-    #[Groups(['order:item'])]
     private Collection $infoRequests;
 
     /**
@@ -1118,22 +1110,6 @@ class Order
             }
         }
         return $this;
-    }
-
-    /**
-     * Check if all info requests are accepted
-     */
-    public function allInfoRequestsAccepted(): bool
-    {
-        if ($this->infoRequests->isEmpty()) {
-            return true;
-        }
-        foreach ($this->infoRequests as $request) {
-            if (!$request->isAccepted()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     public function getSubtotalBeforeDiscount(): float

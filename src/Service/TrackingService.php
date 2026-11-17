@@ -8,6 +8,7 @@ use App\Enum\TrackingStatus;
 use App\Message\OrderTrackingChangedMessage;
 use App\Repository\OrderRepository;
 use App\Repository\TrackingEventRepository;
+use App\Service\Carrier\CarrierException;
 use App\Service\Carrier\DhlClient;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -34,9 +35,14 @@ class TrackingService
     /**
      * Fetch the latest tracking events for one order from its carrier and persist new ones.
      *
+     * @param bool $strict report a carrier failure as a CarrierException instead of
+     *                     treating it as "no news" (the interactive refresh wants to know)
+     *
      * @return int number of new TrackingEvent rows created
+     *
+     * @throws CarrierException only when $strict
      */
-    public function refreshOrder(Order $order): int
+    public function refreshOrder(Order $order, bool $strict = false): int
     {
         if (empty($order->getTrackingNumber())) {
             return 0;
@@ -51,7 +57,9 @@ class TrackingService
         $previousLatest = $this->trackingEventRepository->findLatestForOrder($order);
         $previousStatus = $previousLatest?->getStatus();
 
-        $dtos = $this->dhlClient->fetchTrackingEvents($order->getTrackingNumber());
+        $dtos = $strict
+            ? $this->dhlClient->fetchTrackingEventsOrFail($order->getTrackingNumber())
+            : $this->dhlClient->fetchTrackingEvents($order->getTrackingNumber());
         if (empty($dtos)) {
             return 0;
         }
@@ -61,7 +69,7 @@ class TrackingService
 
         $createdCount = 0;
         foreach ($dtos as $dto) {
-            // Dedupe: same status + same occurredAt
+            // Dedupe: same status + same occurredAt (the DTO is UTC, like the stored rows)
             $key = $dto->status->value . '|' . $dto->occurredAt->format('Y-m-d H:i:s');
             if (isset($existingKeys[$key])) {
                 continue;
@@ -71,9 +79,7 @@ class TrackingService
             $event = new TrackingEvent();
             $event->setOrderRef($order);
             $event->setStatus($dto->status->value);
-            $event->setOccurredAt($dto->occurredAt instanceof \DateTime
-                ? $dto->occurredAt
-                : new \DateTime('@' . $dto->occurredAt->getTimestamp()));
+            $event->setOccurredAt(\DateTime::createFromImmutable($dto->occurredAt));
             $event->setDescription($dto->description);
             $event->setLocation($dto->location);
             $event->setSource(TrackingEvent::SOURCE_DHL_API);

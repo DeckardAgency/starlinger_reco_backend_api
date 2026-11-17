@@ -151,7 +151,7 @@ class PriceCalculator implements ResetInterface
             $quantity = $item->getQuantity();
 
             // If there's a client and the price hasn't been set yet, calculate it
-            if ($client && $unitPrice === 0) {
+            if ($client && $unitPrice == 0.0) {
                 $clientProductPrice = $this->getClientProductPrice($client, $product);
                 if ($clientProductPrice && $clientProductPrice->isValid()) {
                     $unitPrice = $clientProductPrice->getEffectivePrice();
@@ -194,7 +194,7 @@ class PriceCalculator implements ResetInterface
             $isCustomPrice = $item->isCustomPrice();
 
             // If price is 0, recalculate
-            if ($unitPrice === 0 && $client) {
+            if ($unitPrice == 0.0 && $client) {
                 $clientProductPrice = $this->getClientProductPrice($client, $product);
                 if ($clientProductPrice && $clientProductPrice->isValid()) {
                     $unitPrice = $clientProductPrice->getEffectivePrice();
@@ -203,7 +203,7 @@ class PriceCalculator implements ResetInterface
                     $unitPrice = $product->getPrice();
                     $isCustomPrice = false;
                 }
-            } elseif ($unitPrice === 0) {
+            } elseif ($unitPrice == 0.0) {
                 // No client, use standard price
                 $unitPrice = $product->getPrice();
                 $isCustomPrice = false;

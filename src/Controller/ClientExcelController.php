@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\SpreadsheetExport;
 use App\Repository\ClientRepository;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -19,7 +20,7 @@ class ClientExcelController extends AbstractController
     #[IsGranted('ROLE_ADMIN')]
     public function exportToExcel(ClientRepository $clientRepository): StreamedResponse
     {
-        ini_set('memory_limit', '256M');
+        SpreadsheetExport::raiseMemoryLimit('256M');
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -28,7 +29,7 @@ class ClientExcelController extends AbstractController
         $headers = [
             'ID', 'Name', 'Code', 'Email', 'Phone', 'Address',
             'VAT Number', 'Account Type', 'Active', 'Archived',
-            'Legal Entity', 'Users Count', 'Created At'
+            'Users Count', 'Created At'
         ];
         $this->writeHeaders($sheet, $headers);
 
@@ -42,21 +43,20 @@ class ClientExcelController extends AbstractController
         $row = 2;
         foreach ($clients as $client) {
             $sheet->setCellValue('A' . $row, $client->getId());
-            $sheet->setCellValue('B' . $row, $client->getName());
-            $sheet->setCellValue('C' . $row, $client->getCode());
-            $sheet->setCellValue('D' . $row, $client->getEmail());
-            $sheet->setCellValue('E' . $row, $client->getPhoneNumber());
-            $sheet->setCellValue('F' . $row, $client->getAddress());
-            $sheet->setCellValue('G' . $row, $client->getVatNumber());
+            SpreadsheetExport::text($sheet, 'B' . $row, $client->getName());
+            SpreadsheetExport::text($sheet, 'C' . $row, $client->getCode());
+            SpreadsheetExport::text($sheet, 'D' . $row, $client->getEmail());
+            SpreadsheetExport::text($sheet, 'E' . $row, $client->getPhoneNumber());
+            SpreadsheetExport::text($sheet, 'F' . $row, $client->getAddress());
+            SpreadsheetExport::text($sheet, 'G' . $row, $client->getVatNumber());
             $sheet->setCellValue('H' . $row, $client->getIsClientAgent() ? 'Agent' : 'Customer');
             $sheet->setCellValue('I' . $row, $client->getIsActive() ? 'Yes' : 'No');
             $sheet->setCellValue('J' . $row, $client->getIsArchived() ? 'Yes' : 'No');
-            $sheet->setCellValue('K' . $row, $client->getIsLegalEntity() ? 'Yes' : 'No');
-            $sheet->setCellValue('L' . $row, $client->getUsers()->count());
-            $sheet->setCellValue('M' . $row, $client->getCreatedAt()?->format('Y-m-d H:i:s') ?? '');
+            $sheet->setCellValue('K' . $row, $client->getUsers()->count());
+            $sheet->setCellValue('L' . $row, $client->getCreatedAt()?->format('Y-m-d H:i:s') ?? '');
 
             if ($row % 2 == 0) {
-                $sheet->getStyle('A' . $row . ':M' . $row)->applyFromArray([
+                $sheet->getStyle('A' . $row . ':L' . $row)->applyFromArray([
                     'fill' => [
                         'fillType' => Fill::FILL_SOLID,
                         'startColor' => ['rgb' => 'F2F2F2']
@@ -67,7 +67,7 @@ class ClientExcelController extends AbstractController
             $row++;
         }
 
-        $sheet->setAutoFilter('A1:M' . ($row - 1));
+        $sheet->setAutoFilter('A1:L' . ($row - 1));
 
         $writer = new Xlsx($spreadsheet);
         $response = new StreamedResponse(function () use ($writer) {

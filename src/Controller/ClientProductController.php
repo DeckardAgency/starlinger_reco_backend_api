@@ -7,10 +7,13 @@ use App\Repository\ClientRepository;
 use App\Repository\ProductRepository;
 use App\Service\DiscountResolver;
 use App\Service\PriceAdjuster;
+use App\Service\RequestInput;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Annotation\Route;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -35,9 +38,10 @@ class ClientProductController extends AbstractController
     public function getClientProducts(string $clientId, Request $request): JsonResponse
     {
         $this->assertClientAccess($clientId);
+        // Input errors and unknown ids are answered as such, outside the catch below.
+        $client = $this->findClientOrThrow($clientId);
+        $filters = $this->extractFilters($request);
         try {
-            $client = $this->findClientOrThrow($clientId);
-            $filters = $this->extractFilters($request);
 
             // Filtering + pagination in SQL; only the requested page is hydrated and formatted.
             [$pagedClientPrices, $totalItems] = $this->clientProductPriceRepository->findFilteredPageForClient(
@@ -81,12 +85,11 @@ class ClientProductController extends AbstractController
         $this->checkPermissions();
         $this->assertClientAccess($clientId);
 
+        $client = $this->findClientOrThrow($clientId);
+        $product = $this->findProductOrThrow($productId);
+        $data = $this->validatePriceData($request);
+
         try {
-            $client = $this->findClientOrThrow($clientId);
-            $product = $this->findProductOrThrow($productId);
-
-            $data = $this->validatePriceData($request);
-
             $clientProductPrice = $this->createOrUpdateClientProductPrice($client, $product, $data);
 
             $responseData = $this->formatClientProductPriceResponse($clientProductPrice);
@@ -104,7 +107,7 @@ class ClientProductController extends AbstractController
         $client = $this->clientRepository->find((int) $clientId);
 
         if (!$client) {
-            throw new \RuntimeException('Client not found');
+            throw new NotFoundHttpException('Client not found');
         }
 
         return $client;
@@ -115,7 +118,7 @@ class ClientProductController extends AbstractController
         $product = $this->productRepository->find((int) $productId);
 
         if (!$product) {
-            throw new \RuntimeException('Product not found');
+            throw new NotFoundHttpException('Product not found');
         }
 
         return $product;
@@ -124,13 +127,13 @@ class ClientProductController extends AbstractController
     private function extractFilters(Request $request): array
     {
         return [
-            'search' => $request->query->get('search'),
-            'productName' => $request->query->get('product.name')
-                ?: $request->query->get('product_name'),
-            'productPartNo' => $request->query->get('product.partNo')
-                ?: $request->query->get('product_partNo'),
-            'page' => max(1, (int) ($request->query->get('page') ?: 1)),
-            'itemsPerPage' => min(100, max(1, (int) ($request->query->get('itemsPerPage') ?: 30))),
+            'search' => RequestInput::query($request, 'search'),
+            'productName' => RequestInput::query($request, 'product.name')
+                ?: RequestInput::query($request, 'product_name'),
+            'productPartNo' => RequestInput::query($request, 'product.partNo')
+                ?: RequestInput::query($request, 'product_partNo'),
+            'page' => max(1, (int) (RequestInput::query($request, 'page') ?: 1)),
+            'itemsPerPage' => min(100, max(1, (int) (RequestInput::query($request, 'itemsPerPage') ?: 30))),
         ];
     }
 
@@ -256,10 +259,27 @@ class ClientProductController extends AbstractController
 
     private function validatePriceData(Request $request): array
     {
-        $data = json_decode($request->getContent(), true);
+        $data = RequestInput::json($request);
 
-        if (!isset($data['price']) || !is_numeric($data['price']) || $data['price'] <= 0) {
-            throw new \RuntimeException('Valid price is required');
+        $price = $data['price'] ?? null;
+        if ((!is_int($price) && !is_float($price)) || $price <= 0) {
+            throw new BadRequestHttpException('"price" must be a number greater than 0.');
+        }
+
+        $discount = $data['discountPercentage'] ?? null;
+        if ($discount !== null && ((!is_int($discount) && !is_float($discount)) || $discount < 0 || $discount > 100)) {
+            throw new BadRequestHttpException('"discountPercentage" must be a number between 0 and 100.');
+        }
+
+        foreach (['validFrom', 'validUntil'] as $field) {
+            if (!isset($data[$field])) {
+                continue;
+            }
+            try {
+                $data[$field] = new \DateTime((string) RequestInput::string($data[$field]));
+            } catch (\Exception) {
+                throw new BadRequestHttpException(sprintf('"%s" must be a date.', $field));
+            }
         }
 
         return $data;
@@ -289,11 +309,11 @@ class ClientProductController extends AbstractController
         }
 
         if (isset($data['validFrom'])) {
-            $clientProductPrice->setValidFrom(new \DateTime($data['validFrom']));
+            $clientProductPrice->setValidFrom($data['validFrom']);
         }
 
         if (isset($data['validUntil'])) {
-            $clientProductPrice->setValidUntil(new \DateTime($data['validUntil']));
+            $clientProductPrice->setValidUntil($data['validUntil']);
         }
 
         $this->entityManager->flush();
@@ -311,11 +331,11 @@ class ClientProductController extends AbstractController
         }
 
         if (isset($data['validFrom'])) {
-            $clientProductPrice->setValidFrom(new \DateTime($data['validFrom']));
+            $clientProductPrice->setValidFrom($data['validFrom']);
         }
 
         if (isset($data['validUntil'])) {
-            $clientProductPrice->setValidUntil(new \DateTime($data['validUntil']));
+            $clientProductPrice->setValidUntil($data['validUntil']);
         }
 
         $this->entityManager->persist($clientProductPrice);

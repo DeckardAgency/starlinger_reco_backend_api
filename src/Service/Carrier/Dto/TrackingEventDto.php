@@ -10,11 +10,15 @@ use App\Enum\TrackingStatus;
  */
 final class TrackingEventDto
 {
+    /** Always UTC, whatever offset the carrier sent: events are stored and compared in UTC. */
+    public readonly \DateTimeImmutable $occurredAt;
+
     public function __construct(
         public readonly TrackingStatus $status,
-        public readonly \DateTimeInterface $occurredAt,
+        \DateTimeInterface $occurredAt,
         public readonly ?string $description = null,
         public readonly ?string $location = null,
     ) {
+        $this->occurredAt = \DateTimeImmutable::createFromInterface($occurredAt)->setTimezone(new \DateTimeZone('UTC'));
     }
 }

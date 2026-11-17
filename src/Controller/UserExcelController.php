@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\SpreadsheetExport;
 use App\Repository\UserRepository;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -19,7 +20,7 @@ class UserExcelController extends AbstractController
     #[IsGranted('ROLE_ADMIN')]
     public function exportToExcel(UserRepository $userRepository): StreamedResponse
     {
-        ini_set('memory_limit', '256M');
+        SpreadsheetExport::raiseMemoryLimit('256M');
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -47,12 +48,12 @@ class UserExcelController extends AbstractController
             $orderCount = is_array($result) ? ($result['orderCount'] ?? 0) : 0;
 
             $sheet->setCellValue('A' . $row, $user->getId());
-            $sheet->setCellValue('B' . $row, $user->getEmail());
-            $sheet->setCellValue('C' . $row, $user->getFirstName());
-            $sheet->setCellValue('D' . $row, $user->getLastName());
-            $sheet->setCellValue('E' . $row, $user->getPhoneNumber());
-            $sheet->setCellValue('F' . $row, implode(', ', $user->getRoles()));
-            $sheet->setCellValue('G' . $row, $user->getClient()?->getName() ?? '');
+            SpreadsheetExport::text($sheet, 'B' . $row, $user->getEmail());
+            SpreadsheetExport::text($sheet, 'C' . $row, $user->getFirstName());
+            SpreadsheetExport::text($sheet, 'D' . $row, $user->getLastName());
+            SpreadsheetExport::text($sheet, 'E' . $row, $user->getPhoneNumber());
+            SpreadsheetExport::text($sheet, 'F' . $row, implode(', ', $user->getRoles()));
+            SpreadsheetExport::text($sheet, 'G' . $row, $user->getClient()?->getName() ?? '');
             $sheet->setCellValue('H' . $row, $user->getIsActive() ? 'Yes' : 'No');
             $sheet->setCellValue('I' . $row, $orderCount);
             $sheet->setCellValue('J' . $row, $user->getCreatedAt()?->format('Y-m-d H:i:s') ?? '');

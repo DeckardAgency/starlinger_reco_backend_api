@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Entity\User;
 use App\Repository\UserRepository;
 use App\Service\PasswordResetService;
+use App\Service\RequestInput;
 use App\Validator\PasswordPolicy;
 use Doctrine\ORM\EntityManagerInterface;
 use Monolog\Attribute\WithMonologChannel;
@@ -81,17 +82,15 @@ class PasswordResetController extends AbstractController
     #[Route('/api/auth/forgot-password', name: 'forgot_password', methods: ['POST'])]
     public function forgotPassword(Request $request): JsonResponse
     {
-        $data = json_decode($request->getContent(), true);
+        // The field is named 'email' for backwards compatibility, but accepts
+        // the same identifiers as the login form: e-mail address OR username.
+        $identifier = trim((string) RequestInput::string(RequestInput::json($request)['email'] ?? null));
 
-        if (!isset($data['email']) || empty($data['email'])) {
+        if ($identifier === '') {
             return $this->json([
                 'error' => 'Email or username is required',
             ], Response::HTTP_BAD_REQUEST);
         }
-
-        // The field is named 'email' for backwards compatibility, but accepts
-        // the same identifiers as the login form: e-mail address OR username.
-        $identifier = trim($data['email']);
 
         try {
             // This will return null if user not found, but we don't reveal that
@@ -173,8 +172,7 @@ class PasswordResetController extends AbstractController
                 ORDER BY prt.created_at DESC
                 LIMIT 20';
 
-        $stmt = $conn->prepare($sql);
-        $tokenRows = $stmt->executeQuery(['userId' => $user->getId()])->fetchAllAssociative();
+        $tokenRows = $conn->executeQuery($sql, ['userId' => $user->getId()])->fetchAllAssociative();
 
         $history = array_map(function ($row) {
             return [
@@ -211,16 +209,15 @@ class PasswordResetController extends AbstractController
     #[Route('/api/auth/reset-password', name: 'reset_password', methods: ['POST'])]
     public function resetPassword(Request $request): JsonResponse
     {
-        $data = json_decode($request->getContent(), true);
+        $data = RequestInput::json($request);
+        $token = RequestInput::string($data['token'] ?? null);
+        $newPassword = RequestInput::string($data['newPassword'] ?? null);
 
-        if (!isset($data['token']) || !isset($data['newPassword'])) {
+        if ($token === null || $newPassword === null) {
             return $this->json([
                 'error' => 'Token and newPassword are required',
             ], Response::HTTP_BAD_REQUEST);
         }
-
-        $token = $data['token'];
-        $newPassword = $data['newPassword'];
 
         // Validate against the shared password policy (App\Validator\PasswordPolicy)
         $passwordConstraints = [

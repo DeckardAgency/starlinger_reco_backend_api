@@ -2,22 +2,19 @@
 
 namespace App\Controller;
 
-use App\Entity\Documentation;
-use App\Entity\MediaItem;
 use App\Repository\DocumentationRepository;
+use App\Service\MediaUploader;
+use App\Service\RequestInput;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\AsController;
-use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Serializer\SerializerInterface;
-use Symfony\Component\String\Slugger\SluggerInterface;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\Mime\MimeTypes;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[AsController]
@@ -27,8 +24,8 @@ class DocumentationMediaController extends AbstractController
     public function __construct(
         private EntityManagerInterface $entityManager,
         private DocumentationRepository $documentationRepository,
-        private SluggerInterface $slugger,
         private SerializerInterface $serializer,
+        private MediaUploader $uploader,
         private string $uploadDirectory
     ) {}
 
@@ -45,76 +42,8 @@ class DocumentationMediaController extends AbstractController
             throw new NotFoundHttpException('Documentation not found');
         }
 
-        $uploadedFile = $request->files->get('file');
-
-        if (!$uploadedFile) {
-            throw new BadRequestHttpException('"file" is required');
-        }
-
-        // Validate file size (10MB max for documentation images)
-        $maxFileSize = 10 * 1024 * 1024;
-        if ($uploadedFile->getSize() > $maxFileSize) {
-            throw new BadRequestHttpException(sprintf(
-                'File size exceeds maximum allowed size of %d MB',
-                $maxFileSize / 1024 / 1024
-            ));
-        }
-
-        // Validate MIME type - only images allowed for documentation
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $detectedMimeType = $finfo->file($uploadedFile->getPathname());
-
-        // SVG is intentionally excluded: it can carry inline <script>, and these
-        // files are served from the public docroot, so an admin uploading a crafted
-        // SVG would be a stored-XSS vector on the app origin.
-        $allowedMimeTypes = [
-            'image/jpeg',
-            'image/png',
-            'image/gif',
-            'image/webp',
-        ];
-
-        if (!in_array($detectedMimeType, $allowedMimeTypes, true)) {
-            throw new BadRequestHttpException(sprintf(
-                'File type "%s" is not allowed. Only images are allowed: %s',
-                $detectedMimeType,
-                implode(', ', $allowedMimeTypes)
-            ));
-        }
-
-        if ($uploadedFile->getSize() === 0) {
-            throw new BadRequestHttpException('File is empty');
-        }
-
-        $filesystem = new Filesystem();
-
-        $docUploadDir = $this->uploadDirectory . '/documentation';
-        if (!$filesystem->exists($docUploadDir)) {
-            $filesystem->mkdir($docUploadDir);
-        }
-
-        $mediaItem = new MediaItem();
-
-        // Get mime type before moving the file
-        $mimeTypes = new MimeTypes();
-        $mimeType = $mimeTypes->guessMimeType($uploadedFile->getPathname());
-
-        $originalFilename = pathinfo($uploadedFile->getClientOriginalName(), PATHINFO_FILENAME);
-        $safeFilename = $this->slugger->slug($originalFilename);
-        $extension = $uploadedFile->guessExtension() ?? 'bin';
-        // Cryptographically-random suffix (not uniqid(), which is time-based and
-        // predictable): these files are served from the public docroot.
-        $newFilename = sprintf('%s-%s.%s', $safeFilename, bin2hex(random_bytes(16)), $extension);
-
-        try {
-            $uploadedFile->move($docUploadDir, $newFilename);
-        } catch (\Exception $e) {
-            throw new BadRequestHttpException('Failed to upload file: ' . $e->getMessage());
-        }
-
-        $mediaItem->setFilename($newFilename);
-        $mediaItem->setMimeType($mimeType);
-        $mediaItem->setFilePath('/uploads/documentation/' . $newFilename);
+        // Images only: these files are embedded in the documentation pages.
+        $mediaItem = $this->uploader->store(RequestInput::file($request, 'file'), 10 * MediaUploader::MB, MediaUploader::IMAGE_TYPES, 'documentation');
         $mediaItem->setDocumentation($documentation);
 
         $this->entityManager->persist($mediaItem);

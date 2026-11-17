@@ -161,10 +161,11 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         self::assertStringContainsString('https://shop.example.test/', (string) $this->mailTo($this->customer->getEmail())->getHtmlBody());
         self::assertStringNotContainsString('shop.example.test//', (string) $this->mailTo($this->customer->getEmail())->getHtmlBody());
 
-        // The submission is written to the order history.
+        // The submission is written to the order history, then the confirmation that went out.
         $logs = $this->logs($order);
-        self::assertCount(1, $logs);
+        self::assertCount(2, $logs);
         self::assertSame(['draft', 'new'], [$logs[0]['previous_status'], $logs[0]['new_status']]);
+        self::assertSame(['new', 'new', 'Customer confirmation email sent'], array_values($logs[1]));
     }
 
     public function testOrderCreatedIsIdempotentOnRedelivery(): void
@@ -180,7 +181,7 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         $this->orderCreatedHandler()($message);
 
         self::assertCount($first, $this->sent, 'a redelivered message sends nothing again');
-        self::assertCount(1, $this->logs($order));
+        self::assertCount(2, $this->logs($order), 'the submission and the confirmation e-mail, once each');
     }
 
     public function testOrderCreatedOnBehalfOfAManagedClientNotifiesThatClientsFinanceUsers(): void
@@ -261,11 +262,12 @@ final class EmailNotificationHandlersTest extends KernelTestCase
             self::assertStringContainsString($customerMarker, $customerHtml);
         }
 
-        // The change itself is written to the order history, once.
+        // The change itself is written to the order history, once, then the e-mail to the customer.
         $logs = $this->logs($order);
-        self::assertCount(1, $logs);
+        self::assertCount(2, $logs);
         self::assertSame([$old, $new], [$logs[0]['previous_status'], $logs[0]['new_status']]);
         self::assertStringContainsString('Olga Operator', (string) $logs[0]['comment']);
+        self::assertSame([$new, $new, 'Customer notification email sent'], array_values($logs[1]));
     }
 
     public function testStatusChangeToDraftOrForAnUnknownOrderSendsNothing(): void

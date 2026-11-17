@@ -230,12 +230,6 @@ final class PriceCalculatorTest extends TestCase
         $order->addItem($this->item($product, 0.0, 2));
 
         $total = $this->calculator->calculateOrderTotal($order);
-        if ($total !== 160.0) {
-            self::markTestIncomplete(sprintf(
-                'PriceCalculator compares the float unit price with integer 0 (=== 0), so an unpriced line is never priced: total %s instead of 160.00.',
-                json_encode($total)
-            ));
-        }
 
         self::assertSame(160.0, $total);
         self::assertSame(80.0, $this->calculator->getOrderItemsDetails($order)[0]['unitPrice']);
@@ -250,12 +244,6 @@ final class PriceCalculatorTest extends TestCase
         $order->addItem($this->item($product, 0.0, 3));
 
         $total = $this->calculator->calculateOrderTotal($order);
-        if ($total !== 300.0) {
-            self::markTestIncomplete(sprintf(
-                'PriceCalculator compares the float unit price with integer 0 (=== 0), so an unpriced line is never priced: total %s instead of 300.00.',
-                json_encode($total)
-            ));
-        }
 
         self::assertSame(300.0, $total);
         self::assertSame(100.0, $this->calculator->getOrderItemsDetails($order)[0]['unitPrice']);

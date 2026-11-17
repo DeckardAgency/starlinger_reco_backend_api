@@ -12,6 +12,12 @@ enum TrackingStatus: string
     case EXCEPTION = 'exception';
     case RETURNED = 'returned';
 
+    /** @return string[] the stored values, for validating a submitted status */
+    public static function values(): array
+    {
+        return array_column(self::cases(), 'value');
+    }
+
     public function label(): string
     {
         return match ($this) {

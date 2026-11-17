@@ -11,7 +11,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use App\Filter\NoClientFilter;
 use App\Filter\NoRoleFilter;
 use App\Filter\UserSearchFilter;
@@ -43,10 +42,6 @@ use App\Security\Roles;
             processor: UserPasswordHasher::class
         ),
         new Get(security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN') or object == user"),
-        new Put(
-            security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN') or object == user",
-            processor: UserPasswordHasher::class
-        ),
         new Patch(
             security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN') or object == user",
             processor: UserPasswordHasher::class

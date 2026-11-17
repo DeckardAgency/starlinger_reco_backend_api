@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\SpreadsheetExport;
 use App\Repository\OrderRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -33,7 +34,7 @@ class OrderExcelController extends AbstractController
         Request $request
     ): StreamedResponse {
         try {
-            ini_set('memory_limit', '512M');
+            SpreadsheetExport::raiseMemoryLimit('512M');
             set_time_limit(300); // 5 minutes
 
             $spreadsheet = new Spreadsheet();
@@ -186,11 +187,11 @@ class OrderExcelController extends AbstractController
                         continue;
                     }
 
-                    $itemsSheet->setCellValue('A' . $row, $order->getOrderNumber());
-                    $itemsSheet->setCellValue('B' . $row, $user ? $user->getEmail() : '');
+                    SpreadsheetExport::text($itemsSheet, 'A' . $row, $order->getOrderNumber());
+                    SpreadsheetExport::text($itemsSheet, 'B' . $row, $user ? $user->getEmail() : '');
                     $itemsSheet->setCellValue('C' . $row, $product->getId());
-                    $itemsSheet->setCellValue('D' . $row, $product->getName());
-                    $itemsSheet->setCellValue('E' . $row, $product->getPartNo() ?? '');
+                    SpreadsheetExport::text($itemsSheet, 'D' . $row, $product->getName());
+                    SpreadsheetExport::text($itemsSheet, 'E' . $row, $product->getPartNo() ?? '');
                     $itemsSheet->setCellValue('F' . $row, $orderItem->getQuantity());
                     $itemsSheet->setCellValue('G' . $row, $orderItem->getCreatedAt() ? $orderItem->getCreatedAt()->format('Y-m-d H:i:s') : '');
 
@@ -238,24 +239,17 @@ class OrderExcelController extends AbstractController
     private function writeOrderRow($sheet, $order, $user, $item, int $row): void
     {
         $sheet->setCellValue('A' . $row, $order->getId());
-        $sheet->setCellValue('B' . $row, $order->getOrderNumber());
-        $sheet->setCellValue('C' . $row, $user ? $user->getEmail() : '');
-        $sheet->setCellValue('D' . $row, $order->getStatus());
+        SpreadsheetExport::text($sheet, 'B' . $row, $order->getOrderNumber());
+        SpreadsheetExport::text($sheet, 'C' . $row, $user ? $user->getEmail() : '');
+        SpreadsheetExport::text($sheet, 'D' . $row, $order->getStatus());
         $sheet->setCellValue('E' . $row, $order->getIsArchived() ? 'Yes' : 'No');
         $sheet->setCellValue('F' . $row, $order->getCreatedAt() ? $order->getCreatedAt()->format('Y-m-d H:i:s') : '');
 
-        if ($item) {
-            $product = $item->getProduct();
-            $sheet->setCellValue('G' . $row, $product->getId());
-            $sheet->setCellValue('H' . $row, $product->getName());
-            $sheet->setCellValue('I' . $row, $product->getPartNo() ?? '');
-            $sheet->setCellValue('J' . $row, $item->getQuantity());
-        } else {
-            $sheet->setCellValue('G' . $row, '');
-            $sheet->setCellValue('H' . $row, '');
-            $sheet->setCellValue('I' . $row, '');
-            $sheet->setCellValue('J' . $row, '');
-        }
+        $product = $item?->getProduct();
+        $sheet->setCellValue('G' . $row, $product?->getId() ?? '');
+        SpreadsheetExport::text($sheet, 'H' . $row, $product?->getName());
+        SpreadsheetExport::text($sheet, 'I' . $row, $product?->getPartNo());
+        $sheet->setCellValue('J' . $row, $item ? $item->getQuantity() : '');
 
         // Borders are applied once over the full data range after the loop (see exportToExcel).
     }

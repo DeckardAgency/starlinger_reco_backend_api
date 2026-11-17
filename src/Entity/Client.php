@@ -10,7 +10,6 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
-use ApiPlatform\Metadata\Put;
 use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
@@ -40,12 +39,6 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Get(
             security: "is_granted('ROLE_ADMIN') or object == user.getClient()",
             normalizationContext: ['groups' => ['client:read', 'client:read:details']]
-        ),
-        new Put(
-            security: "is_granted('ROLE_ADMIN')",
-            normalizationContext: ['groups' => ['client:read']],
-            denormalizationContext: ['groups' => ['client:write']],
-            processor: ClientUsersProcessor::class
         ),
         new Patch(
             security: "is_granted('ROLE_ADMIN')",
