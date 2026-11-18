@@ -158,6 +158,10 @@ database dump is tracked.
 - Resources are served under `/api/v1`.
 - The format is JSON-LD only: send and accept `application/ld+json`. `PATCH`
   requests use `application/merge-patch+json`.
+- Resources are changed with `PATCH`. No resource offers `PUT`.
+- A request that cannot be read (broken JSON, a value of the wrong type)
+  answers `400`. A readable request with invalid values answers `422` with a
+  `violations` list (`propertyPath`, `message`).
 - Collections are paginated (`page`, `itemsPerPage`, 30 by default, at most
   100). The items are in `member`, the count in `totalItems`.
 - Authentication uses HttpOnly cookies:
@@ -165,9 +169,13 @@ database dump is tracked.
     `username` accepts the e-mail address or the username. The response sets
     the access cookie `BEARER` (24 hours) and a refresh cookie (30 days, sent
     only to `/api/token/refresh`). The token is not in the response body.
-  - `GET /api/me` returns the current user with roles and client.
-  - `POST /api/token/refresh` issues a new access cookie. Refresh tokens are
-    single use.
+  - `GET /api/me` returns the current user with roles and client. The
+    `client` object carries `purchaseLimit` and `amountSpent` (budget) and
+    `maxActiveUsers` (`null` means unlimited) with `activeUsersCount` (user
+    limit).
+  - `POST /api/token/refresh` sets a new `BEARER` cookie and a new refresh
+    cookie, like the login, and answers `204` without a body. Refresh tokens
+    are single use. A call without a valid refresh token answers `401`.
   - `POST /api/logout` clears both cookies and revokes the user's refresh
     tokens.
   - Non-browser clients may send the access token as
@@ -180,6 +188,22 @@ database dump is tracked.
   `{"status":"ok","db":true,"failedMessages":<n>}` when the database answers
   and `503` otherwise.
 - Uploaded files are served from `/uploads/` under `public/`.
+- Ordering (`POST /orders`, `/orders/checkout`, `/orders/{id}/save-draft`,
+  `/orders/{id}/submit`, `PATCH /orders/{id}`) needs an ordering role: see
+  `Roles::SHOP`. An order line needs a product and a quantity from 1 to
+  999999; the quantity is rounded up to the product's order step and may not
+  exceed its order limit.
+- `GET /api/v1/orders` filters: `isDraft`, `isArchived`, `status`,
+  `createdAt[after|before]`, `user.client.code`, `orderNumber` and `search`
+  (order number, customer reference, client name). The Excel export
+  (`/api/v1/orders/export/excel`) takes the same `isDraft`, `isArchived`,
+  `status`, `orderNumber` and `user.client.code` and contains the orders the
+  caller may see in the list.
+- `POST /api/v1/orders/{id}/tracking/refresh` answers `502` when the carrier
+  cannot be reached or does not return tracking data.
+- Discounts, product discounts, delivery and packaging prices, fuel
+  surcharges and import manuals are readable by `ROLE_ADMIN` only. Customers
+  get their prices through the product and client product endpoints.
 
 ## Roles
 
@@ -192,7 +216,7 @@ Defined in `src/Security/Roles.php` and enforced in
 | `ROLE_CLIENT` | Webshop customer: cart, orders, addresses and support tickets of the own company. |
 | `ROLE_CLIENT_ADMIN` | Customer who also manages the users and invitations of the own company. |
 | `ROLE_USER_CLIENT_AGENT` | User of an agent company; orders on behalf of the client companies that company manages. |
-| `ROLE_FINANCE` | Receives the order e-mails of the own company. No webshop access. |
+| `ROLE_FINANCE` | Receives the order e-mails of the own company. Reads the orders of the own company; cannot place, draft or submit orders. |
 | `ROLE_ADMIN` | Starlinger staff: master data, pricing, all clients and orders, exports. |
 
 ## Configuration reference

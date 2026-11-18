@@ -65,20 +65,19 @@ final class ProductProductLinkApiTest extends WebTestCase
 
     protected function tearDown(): void
     {
-        // Links -> products -> users -> clients, filtered to this run's fixtures.
-        // Wrapped so a cleanup failure can never skip parent::tearDown().
+        // Links, products, users, clients of this run. Plain SQL on the connection:
+        // it still works when a failed request closed the EntityManager.
         try {
-            if (isset($this->em, $this->parent) && $this->em->isOpen()) {
+            if (isset($this->suffix)) {
+                $conn = self::getContainer()->get('doctrine')->getConnection();
                 $like = '%-' . $this->suffix;
-                $productIds = [$this->parent->getId(), $this->childA->getId(), $this->childB->getId()];
-                $this->em->createQuery('DELETE App\Entity\ProductProductLink l WHERE l.parentProductId IN (:ids) OR l.childProductId IN (:ids)')
-                    ->setParameter('ids', $productIds)->execute();
-                $this->em->createQuery('DELETE App\Entity\Product p WHERE p.slug LIKE :s')
-                    ->setParameter('s', 'ppl-' . $like)->execute();
-                $this->em->createQuery('DELETE App\Entity\User u WHERE u.email LIKE :s')
-                    ->setParameter('s', $like)->execute();
-                $this->em->createQuery('DELETE App\Entity\Client c WHERE c.code LIKE :s')
-                    ->setParameter('s', $like)->execute();
+                $conn->executeStatement(
+                    'DELETE l FROM product_product_link l JOIN product p ON p.id IN (l.parent_product_id, l.child_product_id) WHERE p.slug LIKE :s',
+                    ['s' => 'ppl-' . $like]
+                );
+                $conn->executeStatement('DELETE FROM product WHERE slug LIKE :s', ['s' => 'ppl-' . $like]);
+                $conn->executeStatement('DELETE FROM user WHERE email LIKE :s', ['s' => $like]);
+                $conn->executeStatement('DELETE FROM client WHERE code LIKE :s', ['s' => $like]);
             }
         } finally {
             parent::tearDown();
