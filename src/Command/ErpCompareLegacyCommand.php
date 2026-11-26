@@ -63,9 +63,15 @@ final class ErpCompareLegacyCommand extends Command
         $table = [];
         $matching = 0;
         $compared = 0;
+        $seen = [];
         foreach ($rows as $row) {
             $legacy = json_decode((string) $row['params'], true);
             $number = (string) ($legacy['headData']['shopOrderNbr'] ?? '');
+            // The old shop logged every resend; compare each order once (its newest message).
+            if (isset($seen[$number])) {
+                continue;
+            }
+            $seen[$number] = true;
             $order = $number !== '' ? $this->orderRepository->findOneBy(['orderNumber' => $number]) : null;
             if (!$order) {
                 $table[] = [$number, substr((string) $row['created'], 0, 10), 'not imported', ''];

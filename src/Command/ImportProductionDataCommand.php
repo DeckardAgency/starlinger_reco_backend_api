@@ -1246,7 +1246,9 @@ class ImportProductionDataCommand extends Command
                 // Weight is decimal in production, string in RECO
                 $weight = null;
                 if (isset($row['weight']) && $row['weight'] !== null && $row['weight'] !== '0.0000') {
-                    $weight = rtrim(rtrim(sprintf('%.2f', $row['weight']), '0'), '.') . ' kg';
+                    // Keep the legacy precision (4 decimals): parts often weigh a few grams,
+                    // and rounding to 2 decimals turned 0.003 kg into "0 kg" (shipping weight, ERP message).
+                    $weight = rtrim(rtrim(sprintf('%.4f', $row['weight']), '0'), '.') . ' kg';
                 }
 
                 $batch[] = [
