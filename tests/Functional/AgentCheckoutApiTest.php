@@ -177,13 +177,14 @@ final class AgentCheckoutApiTest extends WebTestCase
         self::assertSame(300.0, $this->spentOf($this->clientC->getId()));
         self::assertSame(0.0, $this->spentOf($this->agentClient->getId()));
 
-        // Persisted as 2 orders sharing the reference; one OrderCreatedMessage each, after commit.
+        // Persisted as 2 orders sharing the reference; after commit each gets an
+        // OrderCreatedMessage and a SendOrderToErpMessage (ERP handoff, on in tests).
         self::assertSame(2, $this->orderCountFor($this->agentUser));
         self::assertSame(2, (int) $this->em->getConnection()->fetchOne(
             'SELECT COUNT(*) FROM `order` WHERE checkout_reference = :r AND is_draft = 0 AND status = \'new\'',
             ['r' => $reference]
         ));
-        self::assertSame($messagesBefore + 2, $this->messengerCount());
+        self::assertSame($messagesBefore + 4, $this->messengerCount());
 
         // The orders are listable together via the new filter.
         $list = $this->request('GET', '/api/v1/orders?checkoutReference=' . $reference, $this->agentUser);

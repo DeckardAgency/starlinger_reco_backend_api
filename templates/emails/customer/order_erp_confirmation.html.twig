@@ -1,0 +1,33 @@
+{# templates/emails/customer/order_erp_confirmation.html.twig — abas order confirmation sent on its own #}
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Order Confirmation</title>
+    <style>
+        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; background-color: #f9f9f9; }
+        .container { max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 5px; overflow: hidden; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .header { background-color: #4b6cb7; color: white; padding: 20px; text-align: center; }
+        .content { padding: 20px; }
+        .button { display: inline-block; background-color: #4b6cb7; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; margin-top: 15px; }
+        .footer { margin-top: 30px; font-size: 12px; color: #777; text-align: center; padding: 20px; background-color: #f5f5f5; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>Order confirmation</h1>
+    </div>
+    <div class="content">
+        <p>Dear {{ user.firstName ?? user.fullName ?? 'customer' }},</p>
+        <p>Thank you for your order <strong>#{{ order.orderNumber }}</strong>. Please find our order confirmation attached to this email.</p>
+        <p>You can also download it at any time from the order page in the webshop.</p>
+        <a class="button" href="{{ base_url }}/customer/orders/{{ order.id }}">View order</a>
+    </div>
+    <div class="footer">
+        <p>Starlinger &amp; Co Gesellschaft m.b.H.</p>
+    </div>
+</div>
+</body>
+</html>

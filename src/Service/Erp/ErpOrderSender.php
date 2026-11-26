@@ -1,0 +1,190 @@
+<?php
+
+namespace App\Service\Erp;
+
+use App\Entity\ErpLog;
+use App\Entity\Order;
+use App\Service\DeliveryCostCalculator;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Hands one order to the ERP middleware.
+ *
+ * ERP_SEND_MODE switches the whole integration:
+ * - off: nothing happens (default).
+ * - log: the message is built, checked and stored in erp_log, never sent.
+ *        For test systems: there is no abas test system, so anything sent
+ *        becomes a real order.
+ * - on:  the message is sent.
+ *
+ * A database "claim" (pending/failed/logged → sending) makes sure two workers,
+ * or a worker and an admin's "Send to ERP" click, never send the same order twice.
+ */
+class ErpOrderSender
+{
+    public const MODE_OFF = 'off';
+    public const MODE_LOG = 'log';
+    public const MODE_ON = 'on';
+
+    public const RESULT_OFF = 'off';
+    public const RESULT_SKIPPED = 'skipped';
+    public const RESULT_INVALID = 'invalid';
+    public const RESULT_LOGGED = 'logged';
+    public const RESULT_SENT = 'sent';
+    public const RESULT_FAILED = 'failed';
+
+    /** States the automatic send may pick up. */
+    private const CLAIMABLE = [Order::ERP_PENDING, Order::ERP_FAILED, Order::ERP_LOGGED];
+    /** An admin may also resend a rejected order (after fixing it) or one stuck in "sending". */
+    private const CLAIMABLE_MANUALLY = [Order::ERP_PENDING, Order::ERP_FAILED, Order::ERP_LOGGED, Order::ERP_REJECTED, Order::ERP_SENDING];
+
+    public function __construct(
+        private readonly ErpClient $client,
+        private readonly ErpOrderPayloadBuilder $payloadBuilder,
+        private readonly DeliveryCostCalculator $deliveryCostCalculator,
+        private readonly EntityManagerInterface $entityManager,
+        private readonly LoggerInterface $logger,
+        private readonly string $mode,
+    ) {
+    }
+
+    public function getMode(): string
+    {
+        return in_array($this->mode, [self::MODE_LOG, self::MODE_ON], true) ? $this->mode : self::MODE_OFF;
+    }
+
+    public function isEnabled(): bool
+    {
+        return $this->getMode() !== self::MODE_OFF;
+    }
+
+    /**
+     * @return string one of the RESULT_* constants
+     */
+    public function send(Order $order, bool $manual = false): string
+    {
+        if (!$this->isEnabled()) {
+            return self::RESULT_OFF;
+        }
+        if ($order->isDraft() || $order->getId() === null) {
+            return self::RESULT_SKIPPED;
+        }
+        if (!$this->claim($order, $manual ? self::CLAIMABLE_MANUALLY : self::CLAIMABLE)) {
+            return self::RESULT_SKIPPED;
+        }
+
+        // Fix the delivery charge the first time the order is handed over.
+        if ($order->getDeliveryCost() === null) {
+            $order->setDeliveryCost($this->deliveryCostCalculator->forOrder($order));
+        }
+
+        $payload = $this->payloadBuilder->build($order);
+        $problems = $this->payloadBuilder->problems($order);
+        if ($problems !== []) {
+            $error = implode(' ', $problems);
+            $order->setErpStatus(Order::ERP_FAILED)->setErpError($error);
+            $this->log($order, ErpLog::KIND_SEND_ORDER, $payload, null, null, $error);
+            $this->entityManager->flush();
+
+            return self::RESULT_INVALID;
+        }
+
+        if ($this->getMode() === self::MODE_LOG) {
+            $order->setErpStatus(Order::ERP_LOGGED)->setErpError(null);
+            $this->log($order, ErpLog::KIND_LOG_ONLY, $payload);
+            $this->entityManager->flush();
+
+            return self::RESULT_LOGGED;
+        }
+
+        $order->setErpAttempts($order->getErpAttempts() + 1);
+
+        try {
+            $response = $this->client->submitOrder($payload);
+        } catch (ErpException $e) {
+            return $this->fail($order, $payload, $e->getMessage(), $e->getHttpStatus(), $e->getResponseBody());
+        }
+
+        $data = $response['data'];
+        $reference = trim((string) ($data['portalRefID'] ?? ''));
+        if ($response['status'] < 200 || $response['status'] >= 300 || ($data['error'] ?? true) !== false || $reference === '') {
+            $reason = trim((string) ($data['errorMsg'] ?? $data['message'] ?? ''));
+
+            return $this->fail(
+                $order,
+                $payload,
+                sprintf('Middleware refused the order (HTTP %d)%s', $response['status'], $reason !== '' ? ': ' . $reason : '.'),
+                $response['status'],
+                $response['body'],
+            );
+        }
+
+        $order->setErpStatus(Order::ERP_SENT)
+            ->setErpReference($reference)
+            ->setErpSentAt(new \DateTime())
+            ->setErpError(null);
+        $this->log($order, ErpLog::KIND_SEND_ORDER, $payload, $response['body'], $response['status']);
+        $this->entityManager->flush();
+
+        $this->logger->info('Order handed to the ERP middleware', [
+            'order' => $order->getOrderNumber(),
+            'portalRefID' => $reference,
+        ]);
+
+        return self::RESULT_SENT;
+    }
+
+    /**
+     * @param list<string> $from
+     */
+    private function claim(Order $order, array $from): bool
+    {
+        $claimed = $this->entityManager->getConnection()->executeStatement(
+            'UPDATE `order` SET erp_status = :sending WHERE id = :id AND (erp_status IS NULL OR erp_status IN (:from))',
+            ['sending' => Order::ERP_SENDING, 'id' => $order->getId(), 'from' => $from],
+            ['from' => ArrayParameterType::STRING],
+        );
+        if ($claimed !== 1) {
+            return false;
+        }
+
+        // Keep the managed entity in step with the row (no extra UPDATE on flush).
+        $order->setErpStatus(Order::ERP_SENDING);
+        $this->entityManager->getUnitOfWork()->setOriginalEntityProperty(spl_object_id($order), 'erpStatus', Order::ERP_SENDING);
+
+        return true;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function fail(Order $order, array $payload, string $error, ?int $httpStatus, ?string $body): string
+    {
+        $order->setErpStatus(Order::ERP_FAILED)->setErpError($error);
+        $this->log($order, ErpLog::KIND_SEND_ORDER, $payload, $body, $httpStatus, $error);
+        $this->entityManager->flush();
+
+        $this->logger->warning('Sending the order to the ERP middleware failed', [
+            'order' => $order->getOrderNumber(),
+            'attempt' => $order->getErpAttempts(),
+            'error' => $error,
+        ]);
+
+        return self::RESULT_FAILED;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function log(Order $order, string $kind, array $payload, ?string $response = null, ?int $httpStatus = null, ?string $error = null): void
+    {
+        $entry = (new ErpLog(ErpLog::DIRECTION_OUT, $kind, $order))
+            ->setPayload(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT))
+            ->setResponse($response !== null ? mb_substr($response, 0, 10000) : null)
+            ->setHttpStatus($httpStatus)
+            ->setError($error);
+        $this->entityManager->persist($entry);
+    }
+}

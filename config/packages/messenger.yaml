@@ -22,6 +22,8 @@ framework:
             App\Message\OrderInfoRequestMessage: async
             App\Message\OrderTrackingChangedMessage: async
             App\Message\UserInvitedMessage: async
+            App\Message\SendOrderToErpMessage: async
+            App\Message\OrderConfirmationMailMessage: async
             # Direct mailer sends (support tickets, password reset) go async too
             Symfony\Component\Mailer\Messenger\SendEmailMessage: async
 

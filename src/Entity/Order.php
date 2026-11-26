@@ -38,6 +38,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Index(name: "idx_order_number", columns: ["order_number"])]
 #[ORM\Index(name: "idx_order_draft_saved", columns: ["is_draft", "last_saved_at"])]
 #[ORM\Index(name: "idx_order_shipping_address_id", columns: ["shipping_address_id"])]
+#[ORM\Index(name: "idx_order_erp_status", columns: ["erp_status"])]
+#[ORM\Index(name: "idx_order_erp_reference", columns: ["erp_reference"])]
 #[ORM\Index(name: "idx_order_total_amount", columns: ["total_amount"])]
 #[ORM\Index(name: "idx_order_is_archived", columns: ["is_archived"])]
 #[ORM\Index(name: "idx_order_checkout_reference", columns: ["checkout_reference"])]
@@ -227,6 +229,23 @@ class Order
     /** Payment registered. A status of its own (not a flag) by product decision, Nov 2026. */
     public const STATUS_PAID = 'paid';
 
+    /** ERP handoff (erpStatus): waiting for the worker to send it. */
+    public const ERP_PENDING = 'pending';
+    /** A worker or an admin is sending it right now (claimed, see ErpOrderSender). */
+    public const ERP_SENDING = 'sending';
+    /** "log" mode: the message was built and logged, deliberately not sent. */
+    public const ERP_LOGGED = 'logged';
+    /** Not delivered to the middleware, or refused before sending; erpError says why. */
+    public const ERP_FAILED = 'failed';
+    /** Queued by the middleware; abas has not answered yet. */
+    public const ERP_SENT = 'sent';
+    /** abas created the order (result callback, abasReference set). */
+    public const ERP_ACCEPTED = 'accepted';
+    /** abas refused the order (result callback, erpError holds code and message). */
+    public const ERP_REJECTED = 'rejected';
+    /** abas's order confirmation (PDF) arrived. */
+    public const ERP_CONFIRMED = 'confirmed';
+
     /**
      * All valid order statuses. Used by the Assert\Choice on $status so a client
      * can never persist an arbitrary/garbage status string.
@@ -322,6 +341,46 @@ class Order
     #[ORM\Column(type: "datetime", nullable: true)]
     #[Groups(['order:read'])]
     private ?DateTimeInterface $erpSentAt = null;
+
+    /**
+     * Where the order stands towards abas (ERP middleware handoff). Null for
+     * orders that never entered the handoff (drafts, imported legacy orders).
+     * Admin-only: exposed through GET /orders/{id}/erp, not order:read.
+     */
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $erpStatus = null;
+
+    #[ORM\Column(options: ['default' => 0])]
+    private int $erpAttempts = 0;
+
+    /** Last send failure or abas rejection (error code + message). */
+    #[ORM\Column(type: 'text', nullable: true)]
+    private ?string $erpError = null;
+
+    /** abas's own reference from the result callback, e.g. "(12345678,3,0)". */
+    #[ORM\Column(length: 100, nullable: true)]
+    private ?string $abasReference = null;
+
+    #[ORM\Column(type: 'datetime', nullable: true)]
+    private ?DateTimeInterface $erpResultAt = null;
+
+    /** When abas's order confirmation (PDF) arrived. */
+    #[ORM\Column(type: 'datetime', nullable: true)]
+    private ?DateTimeInterface $erpConfirmedAt = null;
+
+    /**
+     * Net delivery charge, sent to abas as the delivery line (article =
+     * delivery type's remote code). Fixed when the order is first handed to
+     * the ERP so later price-list changes don't alter a placed order.
+     */
+    #[ORM\Column(type: 'float', nullable: true)]
+    #[Groups(['order:read'])]
+    private ?float $deliveryCost = null;
+
+    /** @var Collection<int, OrderDocument> */
+    #[ORM\OneToMany(targetEntity: OrderDocument::class, mappedBy: 'order', cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\OrderBy(['createdAt' => 'ASC'])]
+    private Collection $documents;
 
     /**
      * Not persisted. Absolute URL of this order in the webshop, filled by
@@ -487,6 +546,7 @@ class Order
         $this->logs = new ArrayCollection();
         $this->infoRequests = new ArrayCollection();
         $this->trackingEvents = new ArrayCollection();
+        $this->documents = new ArrayCollection();
     }
 
     private function generateOrderNumber(): string
@@ -650,6 +710,129 @@ class Order
         $this->erpSentAt = $erpSentAt;
 
         return $this;
+    }
+
+    public function getErpStatus(): ?string
+    {
+        return $this->erpStatus;
+    }
+
+    public function setErpStatus(?string $erpStatus): static
+    {
+        $this->erpStatus = $erpStatus;
+
+        return $this;
+    }
+
+    public function getErpAttempts(): int
+    {
+        return $this->erpAttempts;
+    }
+
+    public function setErpAttempts(int $erpAttempts): static
+    {
+        $this->erpAttempts = $erpAttempts;
+
+        return $this;
+    }
+
+    public function getErpError(): ?string
+    {
+        return $this->erpError;
+    }
+
+    public function setErpError(?string $erpError): static
+    {
+        $this->erpError = $erpError;
+
+        return $this;
+    }
+
+    public function getAbasReference(): ?string
+    {
+        return $this->abasReference;
+    }
+
+    public function setAbasReference(?string $abasReference): static
+    {
+        $this->abasReference = $abasReference;
+
+        return $this;
+    }
+
+    public function getErpResultAt(): ?DateTimeInterface
+    {
+        return $this->erpResultAt;
+    }
+
+    public function setErpResultAt(?DateTimeInterface $erpResultAt): static
+    {
+        $this->erpResultAt = $erpResultAt;
+
+        return $this;
+    }
+
+    public function getErpConfirmedAt(): ?DateTimeInterface
+    {
+        return $this->erpConfirmedAt;
+    }
+
+    public function setErpConfirmedAt(?DateTimeInterface $erpConfirmedAt): static
+    {
+        $this->erpConfirmedAt = $erpConfirmedAt;
+
+        return $this;
+    }
+
+    public function getDeliveryCost(): ?float
+    {
+        return $this->deliveryCost;
+    }
+
+    public function setDeliveryCost(?float $deliveryCost): static
+    {
+        $this->deliveryCost = $deliveryCost;
+
+        return $this;
+    }
+
+    /** @return Collection<int, OrderDocument> */
+    public function getDocuments(): Collection
+    {
+        return $this->documents;
+    }
+
+    public function addDocument(OrderDocument $document): static
+    {
+        if (!$this->documents->contains($document)) {
+            $this->documents->add($document);
+            $document->setOrder($this);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Documents the customer and the admin can download (abas order
+     * confirmations). File names on disk stay internal.
+     *
+     * @return list<array{id: int|null, type: string, createdAt: string|null, url: string}>
+     */
+    #[Groups(['order:read'])]
+    #[SerializedName('documents')]
+    public function getDocumentList(): array
+    {
+        $list = [];
+        foreach ($this->documents as $document) {
+            $list[] = [
+                'id' => $document->getId(),
+                'type' => $document->getType(),
+                'createdAt' => $document->getCreatedAt()?->format(DATE_ATOM),
+                'url' => sprintf('/api/v1/orders/%d/documents/%d', $this->id, $document->getId()),
+            ];
+        }
+
+        return $list;
     }
 
     public function getDeepLink(): ?string

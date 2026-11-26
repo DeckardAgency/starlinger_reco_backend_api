@@ -139,7 +139,7 @@ final class OrderPaidBudgetApiTest extends WebTestCase
         $orderId = $this->submitOrder(1);
 
         $r = $this->setStatus($orderId, 'paid', $this->customer);
-        self::assertSame(400, $r['status'], 'No new → paid transition, and only admins may force a status. Body: ' . json_encode($r['body']));
+        self::assertSame(403, $r['status'], 'Only Starlinger staff change order statuses. Body: ' . json_encode($r['body']));
         self::assertSame(100.0, $this->openPayments());
     }
 
