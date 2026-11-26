@@ -19,6 +19,7 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Component\Workflow\Exception\TransitionException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 
 /**
@@ -195,6 +196,16 @@ final class OrderPriceProcessor implements ProcessorInterface
         if ($originalOrder && !$isNewOrder) {
             $oldStatus = $originalOrder['status'] ?? null;
             $newStatus = $data->getStatus();
+
+            // Statuses follow Starlinger's process (abas, warehouse, DHL) and are moved
+            // by staff or those integrations, never by customers: a customer may only
+            // place (submit) a draft. Checked before any status-specific validation.
+            if ($oldStatus !== $newStatus
+                && !$this->security->isGranted('ROLE_ADMIN')
+                && !($oldStatus === Order::STATUS_DRAFT && $newStatus === Order::STATUS_NEW)) {
+                $data->setStatus((string) $oldStatus);
+                throw new AccessDeniedHttpException('Only Starlinger staff can change the status of an order.');
+            }
 
             // Validate and set fields for shipped status
             if ($newStatus === Order::STATUS_SHIPPED && $oldStatus !== Order::STATUS_SHIPPED) {

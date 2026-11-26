@@ -185,3 +185,34 @@ services:
             $clientAppUrl: '%app.client_url%'
             $mailFromAddress: '%env(ORDER_SENDER_EMAIL)%'
             $mailFromName: 'Starlinger RECO'
+
+    # ERP middleware handoff (abas). ERP_SEND_MODE: off | log | on
+    App\Service\Erp\ErpClient:
+        arguments:
+            $baseUrl: '%env(ERP_MIDDLEWARE_URL)%'
+            $confirmationPathTemplate: '%env(ERP_CONFIRMATION_PATH)%'
+
+    App\Service\Erp\ErpOrderPayloadBuilder:
+        arguments:
+            $adminAppUrl: '%env(ADMIN_APP_URL)%'
+
+    App\Service\Erp\ErpOrderSender:
+        arguments:
+            $mode: '%env(ERP_SEND_MODE)%'
+
+    App\EventListener\ErpHandoffListener:
+        arguments:
+            $mode: '%env(ERP_SEND_MODE)%'
+
+    App\Controller\ErpWebhookController:
+        arguments:
+            $webhookToken: '%env(ERP_WEBHOOK_TOKEN)%'
+
+    App\Service\OrderDocumentStorage:
+        arguments:
+            $storageDirectory: '%kernel.project_dir%/var/storage/order-documents'
+
+    App\MessageHandler\OrderConfirmationMailMessageHandler:
+        arguments:
+            $senderEmail: '%env(ORDER_SENDER_EMAIL)%'
+            $clientAppUrl: '%app.client_url%'

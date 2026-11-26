@@ -4,7 +4,10 @@ namespace App\MessageHandler;
 
 use App\Message\OrderStatusChangedMessage;
 use App\Entity\Order;
+use App\Entity\OrderDocument;
+use App\Repository\OrderDocumentRepository;
 use App\Repository\OrderRepository;
+use App\Service\OrderDocumentStorage;
 use App\Service\PriceCalculator;
 use App\Service\OrderLogService;
 use Symfony\Component\Mailer\MailerInterface;
@@ -28,7 +31,9 @@ class OrderStatusChangedMessageHandler
         private readonly EntityManagerInterface $entityManager,
         private readonly string $adminEmail = 'admin@example.com',
         private readonly string $senderEmail = 'noreply@example.com',
-        private readonly string $clientAppUrl = 'http://localhost:4200'
+        private readonly string $clientAppUrl = 'http://localhost:4200',
+        private readonly ?OrderDocumentRepository $documentRepository = null,
+        private readonly ?OrderDocumentStorage $documentStorage = null,
     ) {
     }
 
@@ -271,6 +276,12 @@ class OrderStatusChangedMessageHandler
                 ->subject($subject)
                 ->html($htmlContent);
 
+            // "In process" set by abas's order confirmation: the confirmation PDF
+            // travels with this email, as in the old webshop.
+            if ($newStatus === Order::STATUS_IN_PROCESS) {
+                $this->attachOrderConfirmation($email, $order);
+            }
+
             $this->mailer->send($email);
 
             $this->logger->info('Customer status notification email sent', [
@@ -313,6 +324,15 @@ class OrderStatusChangedMessageHandler
     /**
      * Get the base URL for email links
      */
+    private function attachOrderConfirmation(Email $email, Order $order): void
+    {
+        $document = $this->documentRepository?->findLatestOfType($order, OrderDocument::TYPE_ORDER_CONFIRMATION);
+        $path = $document ? $this->documentStorage?->getPath($document->getFileName()) : null;
+        if ($path) {
+            $email->attachFromPath($path, OrderConfirmationMailMessageHandler::attachmentName((string) $order->getOrderNumber()), 'application/pdf');
+        }
+    }
+
     private function getBaseUrl(): string
     {
         // Configured customer-app URL (not $_SERVER['HTTP_HOST'], which is unset in

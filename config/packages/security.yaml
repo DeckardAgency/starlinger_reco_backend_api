@@ -44,6 +44,11 @@ security:
         # endpoint stays on the `api` firewall. `security: false` rather than
         # PUBLIC_ACCESS because a stale BEARER cookie would otherwise be rejected
         # (401) before access_control is consulted — see public_auth above.
+        # ERP middleware callbacks: no login; ErpWebhookController checks X-Webhook-Token.
+        erp_webhook:
+            pattern: ^/webhook/
+            stateless: true
+            security: false
         api_docs:
             pattern: ^/api/v1/docs
             stateless: true
