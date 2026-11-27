@@ -1536,8 +1536,12 @@ class ImportProductionDataCommand extends Command
 
             $qty = (int) (float) ($row['qty'] ?? 1);
             if ($qty < 1) $qty = 1;
-            $unitPrice = (float) ($row['base_price_item'] ?? $row['price_item'] ?? 0);
-            $subtotal = (float) ($row['base_price_total'] ?? ($qty * $unitPrice));
+            // The old shop stores every price with and without VAT. RECO order items are net
+            // (subtotal = quantity × unit price, VAT separate in tax_amount), so take the
+            // *_without_tax columns; the plain ones include VAT.
+            $unitPrice = (float) ($row['base_price_item_without_tax'] ?? $row['price_item_without_tax'] ?? 0);
+            $subtotal = (float) ($row['base_price_without_tax'] ?? ($qty * $unitPrice));
+            $originalUnitPrice = $row['original_base_price_item_without_tax'] ?? $row['original_price_item_without_tax'] ?? null;
 
             $rows[] = [
                 'id' => (int) $row['id'],
@@ -1547,7 +1551,7 @@ class ImportProductionDataCommand extends Command
                 'unit_price' => $unitPrice,
                 'subtotal' => $subtotal,
                 'is_custom_price' => 0,
-                'original_unit_price' => isset($row['original_price_item']) ? (float) $row['original_price_item'] : null,
+                'original_unit_price' => $originalUnitPrice !== null ? (float) $originalUnitPrice : null,
                 'discount_percent' => (float) ($row['percentage_discount'] ?? 0),
                 'tax_percent' => !empty($row['tax_type_id']) ? ($this->taxTypeMap[(int) $row['tax_type_id']] ?? 0) : 0,
                 'tax_amount' => (float) ($row['base_price_tax'] ?? 0),

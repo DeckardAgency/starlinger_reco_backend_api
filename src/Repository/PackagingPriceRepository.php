@@ -36,8 +36,10 @@ class PackagingPriceRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('pp')
             ->where('pp.sizeFrom <= :size')
-            ->andWhere('pp.sizeTo >= :size OR pp.sizeTo IS NULL')
+            // from sizeFrom up to, but not including, sizeTo (as the old webshop reads its tiers)
+            ->andWhere('pp.sizeTo > :size OR pp.sizeTo IS NULL')
             ->setParameter('size', $size)
+            ->orderBy('pp.id', 'ASC')
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();

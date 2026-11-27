@@ -2,7 +2,6 @@
 
 namespace App\Command;
 
-use App\Entity\Order;
 use App\Repository\OrderRepository;
 use App\Service\DeliveryCostCalculator;
 use App\Service\Erp\ErpOrderPayloadBuilder;
@@ -22,11 +21,6 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * our message for the same imported order and compares it field by field.
  * The back link is ignored (it points to the old admin by nature); the delivery
  * line uses today's price lists, so price changes since then show up as differences.
- *
- * Imported orders store the old shop's item price INCLUDING VAT as unit price
- * (import maps base_price_item), while new orders store the net price that is
- * sent to abas. The comparison therefore converts imported item prices back to
- * net with the item's tax rate before comparing.
  */
 #[AsCommand(name: 'app:erp:compare-legacy', description: 'Compare our ERP order messages with the ones the old webshop sent')]
 final class ErpCompareLegacyCommand extends Command
@@ -78,10 +72,7 @@ final class ErpCompareLegacyCommand extends Command
                 continue;
             }
 
-            $ours = self::netImportedPrices(
-                $this->payloadBuilder->build($order, $this->deliveryCostCalculator->forOrder($order)),
-                $order,
-            );
+            $ours = $this->payloadBuilder->build($order, $this->deliveryCostCalculator->forOrder($order));
             $differences = self::differences($legacy, $ours);
             ++$compared;
             if ($differences === []) {
@@ -101,22 +92,6 @@ final class ErpCompareLegacyCommand extends Command
         $io->writeln(sprintf('%d of %d compared messages are the same.', $matching, $compared));
 
         return Command::SUCCESS;
-    }
-
-    /**
-     * @param array<string, mixed> $payload built from an imported order
-     * @return array<string, mixed> the same payload with item line totals converted to net
-     */
-    private static function netImportedPrices(array $payload, Order $order): array
-    {
-        $index = 0;
-        foreach ($order->getItems() as $item) {
-            $gross = (float) $payload['articlesSelected'][$index]['price'];
-            $payload['articlesSelected'][$index]['price'] = number_format($gross / (1 + $item->getTaxPercent() / 100), 2, '.', '');
-            ++$index;
-        }
-
-        return $payload;
     }
 
     /**
