@@ -11,9 +11,10 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  * - Orders: POST {base}/cupo/shp0 with the order JSON; the immediate answer
  *   {"error": false, "portalRefID": "..."} only means "queued", abas answers
  *   later through our /webhook/cupo/shp0 callback.
- * - Order confirmation PDF: GET {base}{ERP_CONFIRMATION_PATH}, by default the old
- *   webshop's /query/cupo/shp0/oc/{customerID}/{portalRefID}. Not in the new
- *   middleware's "Orders Only" notes yet, hence configurable.
+ * - Order confirmation PDF: GET {base}{ERP_CONFIRMATION_PATH}, by default
+ *   /cupo/shp0/oc/{customerID}/{portalRefID} (the middleware's route
+ *   GET /cupo/{system}/oc/:customerID/:portalRefID, given by Starlinger on
+ *   27 Nov 2026). The old middleware had the same route under /query.
  */
 class ErpClient
 {

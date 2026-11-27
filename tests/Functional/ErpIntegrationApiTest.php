@@ -67,7 +67,7 @@ final class ErpIntegrationApiTest extends WebTestCase
         self::getContainer()->set(ErpClient::class, new ErpClient(
             new MockHttpClient(fn (string $method, string $url, array $options) => $this->respond($method, $url, $options)),
             'http://middleware.test:5110',
-            '/query/cupo/shp0/oc/{customerID}/{portalRefID}',
+            '/cupo/shp0/oc/{customerID}/{portalRefID}',
         ));
 
         $this->company = (new Client())->setName('Abas Test GmbH ' . $this->suffix)->setCode('4' . random_int(10000, 99999));
@@ -306,7 +306,7 @@ final class ErpIntegrationApiTest extends WebTestCase
     {
         $order = $this->sentOrder('Webshop-lite-Dev-00020');
         $pdf = "%PDF-1.4\n% abas order confirmation " . $this->suffix;
-        $ocPath = sprintf('GET /query/cupo/shp0/oc/%s/Webshop-lite-Dev-00020', $this->company->getCode());
+        $ocPath = sprintf('GET /cupo/shp0/oc/%s/Webshop-lite-Dev-00020', $this->company->getCode());
         $this->responses[$ocPath][] = new MockResponse($pdf, ['http_code' => 200]);
         $this->responses[$ocPath][] = new MockResponse($pdf, ['http_code' => 200]);
 
@@ -348,7 +348,7 @@ final class ErpIntegrationApiTest extends WebTestCase
     {
         $order = $this->sentOrder('Webshop-lite-Dev-00030');
         $this->em->getConnection()->executeStatement('UPDATE `order` SET status = :s WHERE id = :id', ['s' => Order::STATUS_IN_PROCESS, 'id' => $order->getId()]);
-        $this->responses[sprintf('GET /query/cupo/shp0/oc/%s/Webshop-lite-Dev-00030', $this->company->getCode())][] =
+        $this->responses[sprintf('GET /cupo/shp0/oc/%s/Webshop-lite-Dev-00030', $this->company->getCode())][] =
             new MockResponse("%PDF-1.4\n% late confirmation", ['http_code' => 200]);
 
         $this->webhook('/webhook/cupo/shp0/oc', ['portalRefID' => 'Webshop-lite-Dev-00030', 'error' => false]);
@@ -369,7 +369,7 @@ final class ErpIntegrationApiTest extends WebTestCase
     public function testAConfirmationWhosePdfCannotBeDownloadedIsReportedAndStoresNothing(): void
     {
         $order = $this->sentOrder('Webshop-lite-Dev-00040');
-        $this->responses[sprintf('GET /query/cupo/shp0/oc/%s/Webshop-lite-Dev-00040', $this->company->getCode())][] =
+        $this->responses[sprintf('GET /cupo/shp0/oc/%s/Webshop-lite-Dev-00040', $this->company->getCode())][] =
             new MockResponse('not found', ['http_code' => 404]);
 
         $this->webhook('/webhook/cupo/shp0/oc', ['portalRefID' => 'Webshop-lite-Dev-00040', 'error' => false]);
