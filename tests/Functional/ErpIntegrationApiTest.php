@@ -24,8 +24,10 @@ use App\Service\Erp\ErpOrderSender;
 use Doctrine\ORM\EntityManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Mime\Email;
@@ -35,7 +37,8 @@ use Symfony\Component\Mime\Email;
  * old webshop's message format, failures retry without ever sending twice,
  * "log" mode sends nothing, and the middleware's callbacks (token-protected)
  * record abas's result and bring in the order confirmation PDF, which moves a
- * new order to "in process" and reaches the customer exactly once.
+ * new order to "in process" and reaches the customer exactly once. A scheduled
+ * check finds the PDF when that callback failed or never came.
  */
 final class ErpIntegrationApiTest extends WebTestCase
 {
@@ -380,6 +383,84 @@ final class ErpIntegrationApiTest extends WebTestCase
         self::assertCount(0, $order->getDocuments());
     }
 
+    public function testTheScheduledCheckFindsAConfirmationTheCallbackNeverAnnounced(): void
+    {
+        $order = $this->sentOrder('Webshop-lite-Dev-00060');
+        $pdf = "%PDF-1.4\n% found by the scheduled check " . $this->suffix;
+        $ocPath = sprintf('GET /cupo/shp0/oc/%s/Webshop-lite-Dev-00060', $this->company->getCode());
+
+        // Staff have not archived it yet: nothing happens and nothing is logged.
+        $this->responses[$ocPath][] = new MockResponse('{"error":true}', ['http_code' => 404]);
+        self::assertStringContainsString('not there yet', $this->fetchConfirmations());
+        self::assertSame(Order::STATUS_NEW, $this->reload($order)->getStatus());
+        self::assertSame(0, $this->countLogs($order, 'out', 'document'));
+
+        // Next run: the PDF is there. Same effect as the callback.
+        $this->responses[$ocPath][] = new MockResponse($pdf, ['http_code' => 200]);
+        self::assertStringContainsString('stored', $this->fetchConfirmations());
+        $order = $this->reload($order);
+        self::assertSame(Order::STATUS_IN_PROCESS, $order->getStatus());
+        self::assertSame(Order::ERP_CONFIRMED, $order->getErpStatus());
+        self::assertCount(1, $order->getDocuments());
+        self::assertSame(1, $this->countLogs($order, 'out', 'document'));
+
+        // The order has its confirmation: later runs don't ask the middleware again.
+        $asked = count($this->requests);
+        $this->fetchConfirmations();
+        self::assertCount($asked, $this->requests);
+
+        // The callback arriving late for the same PDF stores and emails nothing more.
+        $this->responses[$ocPath][] = new MockResponse($pdf, ['http_code' => 200]);
+        $this->webhook('/webhook/cupo/shp0/oc', ['portalRefID' => 'Webshop-lite-Dev-00060', 'error' => false]);
+        self::assertSame(200, $this->httpStatus());
+        self::assertCount(1, $this->reload($order)->getDocuments());
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
+            "SELECT COUNT(*) FROM messenger_messages WHERE body LIKE '%OrderConfirmationMailMessage%'"
+        ));
+    }
+
+    public function testTheScheduledCheckLogsABrokenDownloadOnceAndRetriesOnTheNextRun(): void
+    {
+        $order = $this->sentOrder('Webshop-lite-Dev-00061');
+        $ocPath = sprintf('GET /cupo/shp0/oc/%s/Webshop-lite-Dev-00061', $this->company->getCode());
+        $broken = '{"error":true,"err":"ReferenceError: commonCode is not defined"}';
+
+        $this->responses[$ocPath][] = new MockResponse($broken, ['http_code' => 500]);
+        self::assertStringContainsString('HTTP 500', $this->fetchConfirmations());
+        $this->responses[$ocPath][] = new MockResponse($broken, ['http_code' => 500]);
+        $this->fetchConfirmations();
+
+        self::assertSame(Order::STATUS_NEW, $this->reload($order)->getStatus());
+        self::assertSame(1, $this->countLogs($order, 'out', 'document'), 'The same failure is logged once, not on every run');
+
+        $this->responses[$ocPath][] = new MockResponse("%PDF-1.4\n% after the fix", ['http_code' => 200]);
+        $this->fetchConfirmations();
+        self::assertSame(Order::STATUS_IN_PROCESS, $this->reload($order)->getStatus());
+    }
+
+    public function testTheScheduledCheckOnlyAsksForOrdersThatAreWaiting(): void
+    {
+        // Any call to the middleware fails the test (see respond()).
+        $this->sentOrder('Webshop-lite-Dev-00062', '-31 days');
+        $cancelled = $this->sentOrder('Webshop-lite-Dev-00063');
+        $rejected = $this->sentOrder('Webshop-lite-Dev-00064');
+        $logged = $this->sentOrder('Webshop-lite-Dev-00065');
+        $conn = $this->em->getConnection();
+        $conn->executeStatement('UPDATE `order` SET status = :s WHERE id = :id', ['s' => Order::STATUS_CANCELED, 'id' => $cancelled->getId()]);
+        $conn->executeStatement('UPDATE `order` SET erp_status = :s WHERE id = :id', ['s' => Order::ERP_REJECTED, 'id' => $rejected->getId()]);
+        $conn->executeStatement('UPDATE `order` SET erp_status = :s WHERE id = :id', ['s' => Order::ERP_LOGGED, 'id' => $logged->getId()]);
+
+        self::assertStringContainsString('No order is waiting', $this->fetchConfirmations());
+
+        // An accepted order is listed; a dry run asks nothing.
+        $accepted = $this->sentOrder('Webshop-lite-Dev-00066');
+        $conn->executeStatement('UPDATE `order` SET erp_status = :s WHERE id = :id', ['s' => Order::ERP_ACCEPTED, 'id' => $accepted->getId()]);
+        $output = $this->fetchConfirmations(['--dry-run' => true]);
+        self::assertStringContainsString('Webshop-lite-Dev-00066', $output);
+        self::assertStringNotContainsString('Webshop-lite-Dev-00062', $output);
+        self::assertSame([], $this->requests);
+    }
+
     public function testOnlyStaffChangeOrderStatuses(): void
     {
         $order = $this->placeOrder(1);
@@ -465,15 +546,25 @@ final class ErpIntegrationApiTest extends WebTestCase
     }
 
     /** A placed order the middleware already accepted into its queue. */
-    private function sentOrder(string $reference): Order
+    private function sentOrder(string $reference, string $sentAt = 'now'): Order
     {
         $order = $this->placeOrder(1);
         $this->em->getConnection()->executeStatement(
-            'UPDATE `order` SET erp_status = :s, erp_reference = :r WHERE id = :id',
-            ['s' => Order::ERP_SENT, 'r' => $reference, 'id' => $order->getId()],
+            'UPDATE `order` SET erp_status = :s, erp_reference = :r, erp_sent_at = :at WHERE id = :id',
+            ['s' => Order::ERP_SENT, 'r' => $reference, 'at' => (new \DateTime($sentAt))->format('Y-m-d H:i:s'), 'id' => $order->getId()],
         );
 
         return $this->reload($order);
+    }
+
+    /** Runs the scheduled check (app:erp:fetch-confirmations) and returns what it printed. */
+    private function fetchConfirmations(array $input = []): string
+    {
+        $this->em->clear();
+        $tester = new CommandTester((new Application(self::$kernel))->find('app:erp:fetch-confirmations'));
+        $tester->execute($input);
+
+        return $tester->getDisplay();
     }
 
     private function runWorker(Order $order): void
