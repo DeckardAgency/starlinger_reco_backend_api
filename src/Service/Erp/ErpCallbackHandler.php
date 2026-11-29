@@ -4,15 +4,9 @@ namespace App\Service\Erp;
 
 use App\Entity\ErpLog;
 use App\Entity\Order;
-use App\Entity\OrderDocument;
-use App\Message\OrderConfirmationMailMessage;
-use App\Repository\OrderDocumentRepository;
 use App\Repository\OrderRepository;
-use App\Service\OrderDocumentStorage;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
-use Symfony\Component\Messenger\MessageBusInterface;
-use Symfony\Component\Workflow\WorkflowInterface;
 
 /**
  * What the ERP middleware tells us about an order, called from ErpWebhookController.
@@ -20,9 +14,9 @@ use Symfony\Component\Workflow\WorkflowInterface;
  * - Result (POST /webhook/cupo/shp0): abas created the order (ABASRefID) or
  *   rejected it (errorCode, errorMsg). Fields are top level, no headData.
  * - Order confirmation (POST /webhook/cupo/shp0/oc, old webshop contract): staff
- *   archived the confirmation in Habel; we download the PDF from the middleware,
- *   store it, move a "new" order to "in process" (that status email carries the
- *   PDF) or, if the order is already further along, email the PDF on its own.
+ *   archived the confirmation in Habel; ErpConfirmationImporter downloads the
+ *   PDF, stores it and tells the customer. If this callback fails or never
+ *   comes, app:erp:fetch-confirmations finds the PDF on its next run.
  *
  * Every call is logged in erp_log and is safe to repeat: the same result or the
  * same PDF again changes nothing and sends no second email.
@@ -36,12 +30,8 @@ class ErpCallbackHandler
 
     public function __construct(
         private readonly OrderRepository $orderRepository,
-        private readonly OrderDocumentRepository $documentRepository,
-        private readonly OrderDocumentStorage $documentStorage,
-        private readonly ErpClient $client,
+        private readonly ErpConfirmationImporter $confirmationImporter,
         private readonly EntityManagerInterface $entityManager,
-        private readonly MessageBusInterface $bus,
-        private readonly WorkflowInterface $orderStateMachine,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -120,9 +110,9 @@ class ErpCallbackHandler
             return self::OUTCOME_RECEIVED;
         }
 
-        $reference = (string) ($order->getErpReference() ?: $data['portalRefID']);
         try {
-            $pdf = $this->client->fetchOrderConfirmation((string) ErpOrderPayloadBuilder::customerCode($order), $reference);
+            // The same confirmation again (middleware retry) is recognised and changes nothing.
+            $this->confirmationImporter->import($order, (string) $data['portalRefID']);
         } catch (ErpException $e) {
             $log->setError($e->getMessage());
             $this->entityManager->flush();
@@ -132,33 +122,6 @@ class ErpCallbackHandler
             ]);
 
             return self::OUTCOME_DOCUMENT_UNAVAILABLE;
-        }
-
-        $sha1 = sha1($pdf);
-        if ($this->documentRepository->findOneByHash($order, OrderDocument::TYPE_ORDER_CONFIRMATION, $sha1)) {
-            // Same confirmation again (middleware retry): already stored and emailed.
-            $this->entityManager->flush();
-
-            return self::OUTCOME_RECEIVED;
-        }
-
-        $document = (new OrderDocument())
-            ->setType(OrderDocument::TYPE_ORDER_CONFIRMATION)
-            ->setFileName($this->documentStorage->save($order, OrderDocument::TYPE_ORDER_CONFIRMATION, $pdf))
-            ->setSha1($sha1)
-            ->setSize(strlen($pdf));
-        $order->addDocument($document);
-        $this->entityManager->persist($document);
-        $order->setErpStatus(Order::ERP_CONFIRMED)->setErpConfirmedAt(new \DateTime())->setErpError(null);
-        $this->entityManager->flush();
-
-        // "new" → "in process": the status email (OrderStatusChangedMessageHandler)
-        // attaches this PDF. Any other status: send the PDF on its own.
-        if ($order->getStatus() === Order::STATUS_NEW && $this->orderStateMachine->can($order, 'start_processing')) {
-            $this->orderStateMachine->apply($order, 'start_processing');
-            $this->entityManager->flush();
-        } else {
-            $this->bus->dispatch(new OrderConfirmationMailMessage((int) $order->getId(), (int) $document->getId()));
         }
 
         return self::OUTCOME_RECEIVED;

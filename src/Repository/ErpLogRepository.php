@@ -22,4 +22,9 @@ class ErpLogRepository extends ServiceEntityRepository
     {
         return $this->findBy(['order' => $order], ['createdAt' => 'DESC', 'id' => 'DESC'], $limit);
     }
+
+    public function findLatest(Order $order, string $direction, string $kind): ?ErpLog
+    {
+        return $this->findOneBy(['order' => $order, 'direction' => $direction, 'kind' => $kind], ['id' => 'DESC']);
+    }
 }
