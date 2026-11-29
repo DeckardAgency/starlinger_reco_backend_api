@@ -84,8 +84,13 @@ class ErpOrderSender
         $problems = $this->payloadBuilder->problems($order);
         if ($problems !== []) {
             $error = implode(' ', $problems);
+            // A catch-up run (app:erp:send-pending from cron) meets the same unsendable
+            // order every time: log the problem once, not on every run.
+            $alreadyLogged = $order->getErpError() === $error;
             $order->setErpStatus(Order::ERP_FAILED)->setErpError($error);
-            $this->log($order, ErpLog::KIND_SEND_ORDER, $payload, null, null, $error);
+            if (!$alreadyLogged) {
+                $this->log($order, ErpLog::KIND_SEND_ORDER, $payload, null, null, $error);
+            }
             $this->entityManager->flush();
 
             return self::RESULT_INVALID;

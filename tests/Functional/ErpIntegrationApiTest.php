@@ -222,6 +222,12 @@ final class ErpIntegrationApiTest extends WebTestCase
         self::assertSame([], $this->requests);
         self::assertSame(Order::ERP_FAILED, $order->getErpStatus());
         self::assertStringContainsString('no abas customer number', (string) $order->getErpError());
+
+        // A catch-up run finds it again: still not sent, and the problem is logged once.
+        $this->runWorker($order);
+        self::assertSame([], $this->requests);
+        self::assertSame(Order::ERP_FAILED, $this->reload($order)->getErpStatus());
+        self::assertSame(1, $this->countLogs($order, 'out', 'send_order'));
     }
 
     public function testTheDeliveryChargeTravelsAsTheDeliveryTypesArticle(): void
