@@ -88,7 +88,7 @@ class OrderDhlShipmentController extends AbstractController
     }
 
     /**
-     * The order fields the admin page shows change with every action — return them
+     * The order fields the admin page shows change with every action: return them
      * so the UI doesn't save stale tracking/status back (same idea as tracking refresh).
      */
     private function shipmentResponse(DhlShipment $shipment, int $status = Response::HTTP_OK): JsonResponse

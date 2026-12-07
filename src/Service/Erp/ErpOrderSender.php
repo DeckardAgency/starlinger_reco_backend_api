@@ -19,7 +19,7 @@ use Psr\Log\LoggerInterface;
  *        becomes a real order.
  * - on:  the message is sent.
  *
- * A database "claim" (pending/failed/logged → sending) makes sure two workers,
+ * A database "claim" (pending/failed/logged to sending) makes sure two workers,
  * or a worker and an admin's "Send to ERP" click, never send the same order twice.
  */
 class ErpOrderSender

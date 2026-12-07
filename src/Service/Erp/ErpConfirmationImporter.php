@@ -73,7 +73,7 @@ class ErpConfirmationImporter
             return false;
         }
 
-        // "new" → "in process": the status email (OrderStatusChangedMessageHandler)
+        // "new" to "in process": the status email (OrderStatusChangedMessageHandler)
         // attaches this PDF. Any other status: send the PDF on its own.
         if ($order->getStatus() === Order::STATUS_NEW && $this->orderStateMachine->can($order, 'start_processing')) {
             $this->orderStateMachine->apply($order, 'start_processing');

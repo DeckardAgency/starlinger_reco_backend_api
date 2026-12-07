@@ -10,8 +10,8 @@ use Doctrine\ORM\Events;
 
 /**
  * Gives an order its final, numeric order number the moment it stops being a
- * draft — whichever path submits it (API POST/PATCH, /submit, checkout). Drafts
- * keep the provisional "ORD-…" number from the Order constructor; imported
+ * draft, whichever path submits it (API POST/PATCH, /submit, checkout). Drafts
+ * keep the provisional "ORD-..." number from the Order constructor; imported
  * legacy orders already carry their numeric increment_id and are left alone.
  */
 #[AsDoctrineListener(event: Events::onFlush)]

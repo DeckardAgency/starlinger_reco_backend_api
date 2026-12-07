@@ -12,7 +12,7 @@ use Doctrine\ORM\Events;
 use Symfony\Component\Messenger\MessageBusInterface;
 
 /**
- * Queues an order for the ERP middleware the moment it is placed — whichever
+ * Queues an order for the ERP middleware the moment it is placed, whichever
  * path places it (API POST/PATCH, /submit, checkout), like OrderNumberListener.
  * The order is marked "pending" in the same flush and the send message goes out
  * after the commit, so the worker always finds the order in the database.

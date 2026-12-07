@@ -20,12 +20,12 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 /**
- * Books DHL Express shipments for orders (admin flow, see tasks/todo.md "DHL Express"):
+ * Books DHL Express shipments for orders (admin flow):
  *
- *  prefill()      → everything the booking modal needs, pre-filled from the order
- *  book()         → validate → MyDHL POST /shipments → store label/invoice → order "shipped"
- *  bookPickup()   → courier pickup for a booked shipment (separate call, so a failed
- *                   pickup window never loses the shipment — the legacy system's 5002/5003 errors)
+ *  prefill()      everything the booking modal needs, pre-filled from the order
+ *  book()         validate, MyDHL POST /shipments, store label/invoice, order "shipped"
+ *  bookPickup()   courier pickup for a booked shipment (separate call, so a failed
+ *                   pickup window never loses the shipment, unlike the legacy system's 5002/5003 errors)
  *  cancelPickup() / cancel()
  *
  * Request format verified against the MyDHL test API (Oct 2026): EU and dutiable
@@ -36,9 +36,9 @@ class DhlShipmentService
     /** All shipping warehouses are in Austria; MyDHL wants local time + GMT offset of the origin. */
     private const SHIPPER_TIMEZONE = 'Europe/Vienna';
 
-    /** EU product code → its dutiable (customs-declarable) counterpart. */
+    /** EU product code => its dutiable (customs-declarable) counterpart. */
     private const DUTIABLE_PRODUCT = ['U' => 'P', 'T' => 'Y', 'K' => 'E', 'W' => 'H', '7' => '8', 'C' => 'Q'];
-    /** EU product code → its domestic counterpart (same origin and destination country). */
+    /** EU product code => its domestic counterpart (same origin and destination country). */
     private const DOMESTIC_PRODUCT = ['U' => 'N', 'T' => '1', 'K' => 'I', 'W' => 'N'];
     private const DEFAULT_DOMESTIC_PRODUCT = 'N';
 
@@ -55,7 +55,7 @@ class DhlShipmentService
 
     /**
      * Booking happens once the ERP has scheduled the order (in process), before the
-     * warehouse picks — the label is what the packer works with. Prepayment orders
+     * warehouse picks: the label is what the packer works with. Prepayment orders
      * wait until they are paid; "shipped" follows from DHL's pickup scan.
      */
     private const BOOKABLE_STATUSES = [Order::STATUS_IN_PROCESS, Order::STATUS_PAID, Order::STATUS_READY_FOR_SHIPMENT];
@@ -198,7 +198,7 @@ class DhlShipmentService
                 throw $e;
             }
 
-            // DHL has booked it — from here on, never lose the AWB, even if our side fails.
+            // DHL has booked it. From here on, never lose the AWB, even if our side fails.
             $this->logger->info('DHL shipment booked', ['order_id' => $order->getId(), 'awb' => $result->awb]);
 
             $shipment = (new DhlShipment())
@@ -246,7 +246,7 @@ class DhlShipmentService
                     // Label created = ready for the warehouse to pack. "shipped" comes later, from
                     // DHL's pickup scan or the admin. The transition dispatches the status email;
                     // the doctrine messenger transport shares this connection, so the message only
-                    // becomes visible to the worker on commit — with the tracking number in place.
+                    // becomes visible to the worker on commit, with the tracking number in place.
                     if ($this->orderStateMachine->can($order, 'ready_to_ship')) {
                         $this->orderStateMachine->apply($order, 'ready_to_ship');
                     }
@@ -254,7 +254,7 @@ class DhlShipmentService
                     $this->entityManager->flush();
                 });
             } catch (\Throwable $e) {
-                $this->logger->critical('DHL shipment booked but saving it failed — record the AWB manually', [
+                $this->logger->critical('DHL shipment booked but saving it failed: record the AWB manually', [
                     'order_id' => $order->getId(), 'awb' => $result->awb, 'error' => $e->getMessage(),
                 ]);
                 throw $e;
@@ -375,7 +375,7 @@ class DhlShipmentService
             if ($event->getSource() === TrackingEvent::SOURCE_DHL_API
                 && $event->getStatus() !== TrackingStatus::CREATED->value
                 && $order->getTrackingNumber() === $shipment->getAwb()) {
-                throw DhlBookingException::conflict('DHL has already picked up or moved this parcel — it can no longer be cancelled here. Contact DHL.');
+                throw DhlBookingException::conflict('DHL has already picked up or moved this parcel. It can no longer be cancelled here. Contact DHL.');
             }
         }
 
@@ -418,7 +418,7 @@ class DhlShipmentService
     }
 
     // ------------------------------------------------------------------
-    // Order → booking data
+    // Order to booking data
     // ------------------------------------------------------------------
 
     private function assertBookable(Order $order): void
@@ -457,7 +457,7 @@ class DhlShipmentService
     {
         $message = $e->getMessage();
         if ($e->getDetails() !== []) {
-            $message .= ' — ' . implode(' ', array_map('strval', $e->getDetails()));
+            $message .= ': ' . implode(' ', array_map('strval', $e->getDetails()));
         }
 
         $failed = (new DhlShipment())
@@ -838,7 +838,7 @@ class DhlShipmentService
             ];
 
             if ($this->paperlessTrade) {
-                // DHL receives the invoice electronically — no printed copy on the parcel.
+                // DHL receives the invoice electronically: no printed copy on the parcel.
                 // Must be enabled on the DHL account, otherwise DHL rejects the booking.
                 $payload['valueAddedServices'] = [['serviceCode' => 'WY']];
             }
@@ -903,14 +903,14 @@ class DhlShipmentService
         $origin = $repo->findOneBy(['code' => $originCode]);
         $destination = $repo->findOneBy(['code' => $destinationCode]);
 
-        // Unknown country → treat as non-EU (customs data is the safe side)
+        // Unknown country: treat as non-EU (customs data is the safe side)
         return !($origin?->isEuropeanUnion() && $destination?->isEuropeanUnion());
     }
 
     /**
-     * The delivery type names an EU product (U, T, K, W, …); DHL sells the same
+     * The delivery type names an EU product (U, T, K, W and others); DHL sells the same
      * service under a different code for dutiable (P, Y, E, H) and for domestic
-     * (N, 1, I) shipments — "U" to an Austrian address is refused with error 1001.
+     * (N, 1, I) shipments: "U" to an Austrian address is refused with error 1001.
      */
     private function productCodeFor(?string $configured, bool $dutiable, bool $domestic = false): string
     {
@@ -927,7 +927,7 @@ class DhlShipmentService
     /**
      * When DHL quoted products for this lane, the default must be one of them:
      * keep the computed code if it was quoted, else take the cheapest priced
-     * product that needs no special agreement. No quotes → keep the code.
+     * product that needs no special agreement. Without quotes the code is kept.
      *
      * @param array<int, array{productCode: string, price: ?float, requiresAgreement: bool}> $rates
      */

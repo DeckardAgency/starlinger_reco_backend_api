@@ -8,16 +8,16 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * DHL Express (MyDHL API) booking — phase 1 (Oct 2026, see tasks/todo.md):
+ * DHL Express (MyDHL API) booking, phase 1 (Oct 2026):
  *
- *  - dhl_shipment                   — one row per booked DHL Express shipment (AWB, label/invoice
+ *  - dhl_shipment:                   one row per booked DHL Express shipment (AWB, label/invoice
  *                                     files, pickup, shipper/receiver as sent)
- *  - warehouse.postal_code          — needed for the shipper address; legacy had none
- *  - delivery_type.dhl_product_code — MyDHL product to book (null = Express Worldwide)
+ *  - warehouse.postal_code:          needed for the shipper address; legacy had none
+ *  - delivery_type.dhl_product_code: MyDHL product to book (null = Express Worldwide)
  *
- * Data fixes (guarded, idempotent — safe on local/grafit/prod which share the legacy import):
+ * Data fixes (guarded, idempotent: safe on local/grafit/prod which share the legacy import):
  *  - warehouse 5029 "Spare part department" (Hauptstrasse 43, Weissenbach) gets postal code
- *    2564 and country AT — the legacy DHL shipments used exactly this sender
+ *    2564 and country AT: the legacy DHL shipments used exactly this sender
  *  - DHL delivery types without a warehouse are linked to it
  *  - delivery_type.carrier_code normalised to uppercase (the entity's Assert\Choice);
  *    OrderPriceProcessor lowercases it when copying to order.tracking_carrier

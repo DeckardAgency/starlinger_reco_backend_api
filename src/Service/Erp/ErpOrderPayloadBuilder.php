@@ -16,7 +16,7 @@ use App\Entity\Order;
  * - portalRefID = shopOrderNbr: the webshop order number (4000xxx), abas stores
  *   it as "Webshop Order Number".
  * - division RC, clerk LEI, area manager JOV: fixed values in the old shop.
- * - price per line: line total net (quantity × net unit price), as text with
+ * - price per line: line total net (quantity x net unit price), as text with
  *   two decimals; weight: unit weight in kg.
  * - delivery: an extra line with the delivery type's remote code (e.g. "233")
  *   and the net delivery charge, only when it is above zero.

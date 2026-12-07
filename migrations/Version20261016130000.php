@@ -8,7 +8,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * DHL Express booking — phase 2: product customs data for non-EU exports
+ * DHL Express booking, phase 2: product customs data for non-EU exports
  * (commercial invoice lines). Neither legacy nor RECO had it; it is filled in
  * by admins on the product, or remembered from the first DHL booking of a product.
  */

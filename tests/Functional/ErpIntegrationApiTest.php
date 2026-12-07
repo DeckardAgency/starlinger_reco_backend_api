@@ -522,7 +522,7 @@ final class ErpIntegrationApiTest extends WebTestCase
         $ours['headData']['division'] = 'TX';
         $ours['articlesSelected'][0]['price'] = '936.00';
         $ours['articlesSelected'][1]['price'] = 54.0;
-        self::assertSame(['division: RC → TX', 'AZRE-02711 price: 937.00 → 936.00'], ErpCompareLegacyCommand::differences($legacy, $ours));
+        self::assertSame(['division: RC -> TX', 'AZRE-02711 price: 937.00 -> 936.00'], ErpCompareLegacyCommand::differences($legacy, $ours));
     }
 
     // ------------------------------------------------------------------

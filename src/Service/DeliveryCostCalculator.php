@@ -17,11 +17,11 @@ use App\Repository\PackagingPriceRepository;
  * like the old webshop (StarlingerCrmProcessManager::calculateDelivery), because
  * customers and abas are used to those amounts:
  *
- * 1. chargeable weight = product weight × the delivery type's gross factor
+ * 1. chargeable weight = product weight x the delivery type's gross factor
  *    (DHL: 1.2, the packed weight);
- * 2. DHL zone of the destination country × weight tier, plus the tier's step
+ * 2. DHL zone of the destination country x weight tier, plus the tier's step
  *    price; a cart without any weight gets no transport price at all;
- * 3. × the fuel surcharge multiplier, + the packaging price for the chargeable
+ * 3. x the fuel surcharge multiplier, + the packaging price for the chargeable
  *    weight, rounded UP to a whole euro.
  *
  * Checked against the old shop's real orders with `app:erp:compare-legacy`.
@@ -66,7 +66,7 @@ class DeliveryCostCalculator
         }
 
         $grossFactor = self::grossFactor($deliveryType);
-        // Rounded only to drop float noise (6 × 1.2 = 7.199999…), so tier edges behave.
+        // Rounded only to drop float noise (6 x 1.2 = 7.199999...), so tier edges behave.
         $chargeableWeight = round(max(0.0, $weight) * $grossFactor, 6);
 
         // A cart without any weight has nothing to look up: the old shop charges packaging only.
@@ -120,7 +120,7 @@ class DeliveryCostCalculator
 
     /**
      * Tier base price plus its step price. Same rule as the old shop: the first
-     * step is due from 0.01 kg above (stepStartsAt − forEveryNextSize), then one
+     * step is due from 0.01 kg above (stepStartsAt - forEveryNextSize), then one
      * more for every further forEveryNextSize.
      */
     private static function tierPrice(DeliveryPrice $deliveryPrice, float $chargeableWeight): float

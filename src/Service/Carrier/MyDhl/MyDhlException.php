@@ -33,7 +33,7 @@ class MyDhlException extends \RuntimeException
         return $this->details;
     }
 
-    /** The Message-Reference header sent with the request — quote it to DHL support. */
+    /** The Message-Reference header sent with the request; quote it to DHL support. */
     public function getMessageReference(): ?string
     {
         return $this->messageReference;

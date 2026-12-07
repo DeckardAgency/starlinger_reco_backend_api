@@ -14,7 +14,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
  * The delivery charge is calculated like the old webshop does it: product
- * weight × the delivery type's gross factor, zone tier + step price, × fuel
+ * weight x the delivery type's gross factor, zone tier + step price, x fuel
  * surcharge, + packaging, rounded up to a whole euro. The price rows below are
  * production's (DHL, zone 3, April 2025 fuel surcharge), and the first two
  * cases are real orders the old shop charged 98 and 54 for.
@@ -104,11 +104,11 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
      */
     public static function oldShopCharges(): iterable
     {
-        // 6 kg × 1.2 = 7.2 kg: 42.66 + 4 × 2.13 = 51.18, × 1.5325 + 19 = 97.43
+        // 6 kg x 1.2 = 7.2 kg: 42.66 + 4 x 2.13 = 51.18, x 1.5325 + 19 = 97.43
         yield 'order 4000060: 2000 knives of 0.003 kg' => [6.0, 98.0];
-        // 1.6 kg × 1.2 = 1.92 kg: 27.53 × 1.5325 + 11 = 53.19
+        // 1.6 kg x 1.2 = 1.92 kg: 27.53 x 1.5325 + 11 = 53.19
         yield 'order 4000061: 100 knives of 0.016 kg' => [1.6, 54.0];
-        // 2.5 kg × 1.2 = 3.0 kg, second tier (bare weight would still be the first): 30.13 × 1.5325 + 11 = 57.17
+        // 2.5 kg x 1.2 = 3.0 kg, second tier (bare weight would still be the first): 30.13 x 1.5325 + 11 = 57.17
         yield 'the packed weight picks the tier, not the product weight' => [2.5, 58.0];
     }
 
@@ -148,7 +148,7 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
     {
         yield 'a tier includes its upper edge' => [2.5, 27.53];
         yield 'just above the edge is the next tier' => [2.51, 30.13];
-        yield 'steps start 0.01 kg above (start − step size): not yet' => [3.005, 30.13];
+        yield 'steps start 0.01 kg above (start - step size): not yet' => [3.005, 30.13];
         yield 'first step from 3.01 kg' => [3.01, 32.73];
         yield 'second step from 3.51 kg' => [3.51, 35.33];
         yield 'no step below its start' => [5.005, 42.66];

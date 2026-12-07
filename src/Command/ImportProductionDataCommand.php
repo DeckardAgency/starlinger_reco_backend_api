@@ -1534,7 +1534,7 @@ class ImportProductionDataCommand extends Command
             $qty = (int) (float) ($row['qty'] ?? 1);
             if ($qty < 1) $qty = 1;
             // The old shop stores every price with and without VAT. RECO order items are net
-            // (subtotal = quantity × unit price, VAT separate in tax_amount), so take the
+            // (subtotal = quantity x unit price, VAT separate in tax_amount), so take the
             // *_without_tax columns; the plain ones include VAT.
             $unitPrice = (float) ($row['base_price_item_without_tax'] ?? $row['price_item_without_tax'] ?? 0);
             $subtotal = (float) ($row['base_price_without_tax'] ?? ($qty * $unitPrice));

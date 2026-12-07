@@ -157,7 +157,7 @@ final class OrderPriceProcessor implements ProcessorInterface
         }
 
         // Tracking fields are admin/carrier data (they drive DHL polling and the customer's
-        // tracking link) — a customer write must not change them. They share the
+        // tracking link): a customer write must not change them. They share the
         // order:write group with customer-editable fields, so restore them here.
         if (!$this->security->isGranted('ROLE_ADMIN')) {
             $stored = $isNewOrder ? [] : $this->storedTrackingFields($data, $originalOrder ?? []);

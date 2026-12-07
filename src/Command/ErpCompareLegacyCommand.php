@@ -106,7 +106,7 @@ final class ErpCompareLegacyCommand extends Command
             $old = (string) ($legacy['headData'][$field] ?? '');
             $new = (string) ($ours['headData'][$field] ?? '');
             if ($old !== $new) {
-                $differences[] = sprintf('%s: %s → %s', $field, $old, $new);
+                $differences[] = sprintf('%s: %s -> %s', $field, $old, $new);
             }
         }
 
@@ -128,16 +128,16 @@ final class ErpCompareLegacyCommand extends Command
                 continue;
             }
             if ((int) $old['pcs'] !== (int) $new['pcs']) {
-                $differences[] = sprintf('%s pcs: %s → %s', $number, $old['pcs'], $new['pcs']);
+                $differences[] = sprintf('%s pcs: %s -> %s', $number, $old['pcs'], $new['pcs']);
             }
             if (round((float) $old['price'], 2) !== round((float) $new['price'], 2)) {
-                $differences[] = sprintf('%s price: %s → %s', $number, $old['price'], $new['price']);
+                $differences[] = sprintf('%s price: %s -> %s', $number, $old['price'], $new['price']);
             }
             if (round((float) ($old['weight'] ?? 0), 3) !== round((float) ($new['weight'] ?? 0), 3)) {
-                $differences[] = sprintf('%s weight: %s → %s', $number, $old['weight'] ?? 0, $new['weight'] ?? 0);
+                $differences[] = sprintf('%s weight: %s -> %s', $number, $old['weight'] ?? 0, $new['weight'] ?? 0);
             }
             if (mb_strtoupper(trim((string) ($old['name'] ?? ''))) !== mb_strtoupper(trim((string) ($new['name'] ?? '')))) {
-                $differences[] = sprintf('%s name: %s → %s', $number, $old['name'] ?? '', $new['name'] ?? '');
+                $differences[] = sprintf('%s name: %s -> %s', $number, $old['name'] ?? '', $new['name'] ?? '');
             }
         }
         foreach (array_diff_key($newArticles, $oldArticles) as $number => $new) {

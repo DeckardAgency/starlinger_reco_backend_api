@@ -19,7 +19,7 @@ use Symfony\Component\Serializer\Annotation\SerializedName;
  * documents, optional courier pickup, and the shipper/receiver data as sent.
  *
  * An order can have several (re-booking after a cancel, or split shipments);
- * the order's trackingNumber points at the active one. Admin-only — customers
+ * the order's trackingNumber points at the active one. Admin-only: customers
  * see tracking through the order itself.
  *
  * Writes go through the booking endpoints (OrderDhlShipmentController), never
@@ -64,7 +64,7 @@ class DhlShipment
     #[Groups(['dhl_shipment:read'])]
     private string $status = self::STATUS_BOOKED;
 
-    /** DHL Express waybill number — also written to Order.trackingNumber. Null when the booking failed. */
+    /** DHL Express waybill number, also written to Order.trackingNumber. Null when the booking failed. */
     #[ORM\Column(length: 20, nullable: true)]
     #[Groups(['dhl_shipment:read'])]
     private ?string $awb = null;
@@ -111,7 +111,7 @@ class DhlShipment
 
     /**
      * Stored documents: typeCode ("label", "invoice", ...) => file name in DhlLabelStorage.
-     * Not serialized — the API exposes only the type list (see getDocumentTypes).
+     * Not serialized: the API exposes only the type list (see getDocumentTypes).
      */
     #[ORM\Column(type: 'json')]
     private array $documents = [];
@@ -132,7 +132,7 @@ class DhlShipment
     #[Groups(['dhl_shipment:read'])]
     private ?\DateTimeInterface $estimatedDeliveryAt = null;
 
-    // Courier pickup (optional — booked with the shipment or separately)
+    // Courier pickup (optional: booked with the shipment or separately)
     #[ORM\Column(length: 50, nullable: true)]
     #[Groups(['dhl_shipment:read'])]
     private ?string $pickupConfirmationNumber = null;
@@ -501,7 +501,7 @@ class DhlShipment
         return $this;
     }
 
-    // Flat order fields for the shipments list — keeps order:read out of this resource.
+    // Flat order fields for the shipments list; this keeps order:read out of this resource.
 
     #[Groups(['dhl_shipment:read'])]
     public function getOrderNumber(): ?string

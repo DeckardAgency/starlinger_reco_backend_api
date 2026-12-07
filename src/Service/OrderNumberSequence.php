@@ -6,7 +6,7 @@ use Doctrine\DBAL\Connection;
 
 /**
  * Hands out the ERP-facing order numbers: plain 7-digit integers that continue
- * the legacy webshop's increment_id series (4000061 → 4000062 → …), which the
+ * the legacy webshop's increment_id series (4000061, 4000062 and so on), which the
  * ERP's "Webshop Order Number" field expects. Backed by an AUTO_INCREMENT table,
  * so concurrent checkouts never collide and no lock is needed; a rolled-back
  * checkout just leaves a gap, which the ERP doesn't mind.

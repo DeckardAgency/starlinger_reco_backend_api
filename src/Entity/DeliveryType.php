@@ -85,8 +85,8 @@ class DeliveryType
 
     /**
      * DHL Express (MyDHL) product to book for this delivery type, e.g. "U" Express
-     * Worldwide. MyDHL uses different codes for dutiable shipments (U→P, T→Y, K→E,
-     * W→H); the booking service maps them. Null = Express Worldwide.
+     * Worldwide. MyDHL uses different codes for dutiable shipments (U to P, T to Y, K to E,
+     * W to H); the booking service maps them. Null = Express Worldwide.
      */
     #[ORM\Column(name: 'dhl_product_code', length: 5, nullable: true)]
     #[Assert\Regex(pattern: '/^[A-Z0-9]$/', message: 'DHL product code is a single letter or digit, e.g. U.')]

@@ -5,7 +5,7 @@ namespace App\Service\Carrier\MyDhl;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
- * Stores DHL shipment documents (label, commercial invoice) outside public/ —
+ * Stores DHL shipment documents (label, commercial invoice) outside public/:
  * they carry customer addresses, so they are only served through the
  * admin-only download controller, never by the web server directly.
  */

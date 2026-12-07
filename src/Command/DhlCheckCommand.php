@@ -13,7 +13,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
  * Verifies the DHL Express (MyDHL) configuration of this environment with a
- * read-only rates call — books nothing, costs nothing. Run after deploying env vars.
+ * read-only rates call: books nothing, costs nothing. Run after deploying env vars.
  */
 #[AsCommand(
     name: 'app:dhl:check',
@@ -51,7 +51,7 @@ class DhlCheckCommand extends Command
             return Command::FAILURE;
         }
 
-        // Next weekday — DHL prices no pickups on weekends
+        // Next weekday: DHL prices no pickups on weekends
         $date = new \DateTimeImmutable('tomorrow');
         while ((int) $date->format('N') >= 6) {
             $date = $date->modify('+1 day');
@@ -82,7 +82,7 @@ class DhlCheckCommand extends Command
             $rows[] = [
                 $quote->productCode,
                 $quote->productName,
-                $quote->price !== null ? sprintf('%.2f %s', $quote->price, $quote->currency) : '—',
+                $quote->price !== null ? sprintf('%.2f %s', $quote->price, $quote->currency) : '-',
                 $quote->requiresAgreement ? 'yes' : '',
                 $quote->estimatedDeliveryAt?->format('Y-m-d H:i') ?? '',
                 $quote->pickupCutoffAt?->format('H:i') ?? '',
@@ -90,7 +90,7 @@ class DhlCheckCommand extends Command
         }
         $io->table(['Code', 'Product', 'Price', 'Agreement only', 'Est. delivery', 'Pickup cutoff'], $rows);
 
-        $io->success(sprintf('Credentials and account OK — %d product(s) for AT → %s on %s.',
+        $io->success(sprintf('Credentials and account OK: %d product(s) for AT to %s on %s.',
             count($quotes), strtoupper((string) $input->getOption('to-country')), $date->format('Y-m-d')));
 
         return Command::SUCCESS;
