@@ -4,6 +4,8 @@ namespace App\Command;
 
 use App\Command\Support\FixturePassword;
 use App\Enum\ProductLinkRelationType;
+use App\Entity\OrderDocument;
+use App\Service\OrderDocumentStorage;
 use App\Service\OrderNumberSequence;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -25,6 +27,8 @@ class ImportProductionDataCommand extends Command
     private bool $dryRun = false;
     private int $batchSize = 100;
     private ?string $storeFilter = null;
+    /** The old shop's web/Documents/order_document directory (abas PDFs); null: not imported. */
+    private ?string $documentsDir = null;
     private string $preferredStore = '3'; // English store
     private array $currencyMap = [];
     private array $orderStateMap = [];
@@ -39,6 +43,7 @@ class ImportProductionDataCommand extends Command
         private readonly EntityManagerInterface $entityManager,
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly OrderNumberSequence $orderNumbers,
+        private readonly OrderDocumentStorage $documentStorage,
     ) {
         parent::__construct();
     }
@@ -50,6 +55,7 @@ class ImportProductionDataCommand extends Command
             ->addOption('entity', null, InputOption::VALUE_OPTIONAL, 'Import only a specific entity (e.g. tax_type, product)')
             ->addOption('batch-size', null, InputOption::VALUE_OPTIONAL, 'Batch size for large tables', 100)
             ->addOption('store-id', null, InputOption::VALUE_OPTIONAL, 'Filter by store ID (from show_on_store)', null)
+            ->addOption('documents-dir', null, InputOption::VALUE_REQUIRED, "The old shop's web/Documents/order_document directory: imports the abas order confirmation PDFs")
             ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (prod default: random, users reset it; dev default otherwise)');
     }
 
@@ -59,6 +65,12 @@ class ImportProductionDataCommand extends Command
         $this->dryRun = $input->getOption('dry-run');
         $this->batchSize = (int) $input->getOption('batch-size');
         $this->storeFilter = $input->getOption('store-id');
+        $this->documentsDir = $input->getOption('documents-dir');
+        if ($this->documentsDir !== null && !is_dir($this->documentsDir)) {
+            $this->io->error(sprintf('--documents-dir: "%s" is not a directory', $this->documentsDir));
+
+            return Command::FAILURE;
+        }
         $defaultPassword = FixturePassword::forImport($input->getOption('default-password'));
 
         $this->io->title('Import Production Data' . ($this->dryRun ? ' [DRY RUN]' : ''));
@@ -79,7 +91,7 @@ class ImportProductionDataCommand extends Command
                 $this->io->section('Clearing existing data');
                 $conn->executeStatement('SET FOREIGN_KEY_CHECKS = 0');
                 $tablesToTruncate = [
-                    'product_discount', 'import_manual_entity', 'order_log', 'order_item', '`order`',
+                    'product_discount', 'import_manual_entity', 'order_document', 'order_log', 'order_item', '`order`',
                     'order_info_message', 'order_info_request',
                     'client_product_price', 'product_product_link',
                     'fuel_surcharge', 'delivery_price', 'product', 'product_group',
@@ -129,6 +141,7 @@ class ImportProductionDataCommand extends Command
                 'order' => 'importOrders',
                 'order_item' => 'importOrderItems',
                 'order_log' => 'importOrderLogs',
+                'order_document' => 'importOrderDocuments',
                 'product_discount' => 'importProductDiscounts',
                 'import_manual' => 'importImportManuals',
             ];
@@ -138,6 +151,10 @@ class ImportProductionDataCommand extends Command
                     continue;
                 }
                 $this->$method($legacy, $conn, $defaultPassword);
+            }
+
+            if (!$entityFilter || in_array($entityFilter, ['order', 'order_item'], true)) {
+                $this->settleOpenPayments($conn);
             }
 
             $this->io->section('Import Summary');
@@ -277,6 +294,114 @@ class ImportProductionDataCommand extends Command
      * Safely convert a value to 0 or 1 for TINYINT boolean columns.
      * Handles empty strings, null, and other edge cases that MySQL strict mode rejects.
      */
+    /**
+     * The abas order confirmations the old shop stored per order (file_source "cupo"),
+     * so imported orders keep their PDF. Staff printouts (no source) are not imported:
+     * the new shop generates the printout on demand.
+     */
+    private function importOrderDocuments(Connection $legacy, Connection $conn, string $defaultPassword): void
+    {
+        $this->io->section('Importing OrderDocuments (abas order confirmations)');
+        if ($this->documentsDir === null) {
+            $this->io->writeln('  Skipped: pass --documents-dir=<old shop>/web/Documents/order_document to import them');
+
+            return;
+        }
+
+        $source = $legacy->fetchAllAssociative(
+            "SELECT d.order_id, d.file, d.created, o.increment_id
+             FROM order_document_entity d JOIN order_entity o ON o.id = d.order_id
+             WHERE (d.entity_state_id = 1 OR d.entity_state_id IS NULL) AND d.file_source = 'cupo'
+             ORDER BY d.id"
+        );
+        $rows = [];
+        $missing = [];
+        $seen = [];
+        foreach ($source as $row) {
+            $orderId = (int) $row['order_id'];
+            if (!isset($this->importedIds['order'][$orderId])) {
+                continue;
+            }
+            // basename(): the file name comes from the database, never a path
+            $path = rtrim($this->documentsDir, '/') . '/' . basename((string) $row['file']);
+            if (!is_file($path)) {
+                $missing[] = basename((string) $row['file']);
+                continue;
+            }
+            $bytes = (string) file_get_contents($path);
+            $sha1 = sha1($bytes);
+            if (isset($seen[$orderId][$sha1])) {
+                continue; // the same PDF delivered twice
+            }
+            $seen[$orderId][$sha1] = true;
+
+            $rows[] = [
+                'order_id' => $orderId,
+                'type' => OrderDocument::TYPE_ORDER_CONFIRMATION,
+                'file_name' => $this->dryRun ? '' : $this->documentStorage->saveForOrderNumber(
+                    (string) ($row['increment_id'] ?: 'ORD-' . $orderId),
+                    OrderDocument::TYPE_ORDER_CONFIRMATION,
+                    $bytes
+                ),
+                'sha1' => $sha1,
+                'size' => strlen($bytes),
+                'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
+            ];
+        }
+
+        if ($missing !== []) {
+            $this->io->warning(sprintf('%d PDF file(s) not found in %s: %s', count($missing), $this->documentsDir, implode(', ', array_slice($missing, 0, 10))));
+        }
+        $this->io->writeln(sprintf('  Found %d abas order confirmations', count($rows)));
+        $this->importBatch($conn, 'order_document', $rows);
+        $this->stats['OrderDocument'] = count($rows);
+    }
+
+    /**
+     * amount_spent means OPEN PAYMENTS here (Nov 2026), not the old shop's lifetime
+     * total: delivered orders count as paid (the rule of migration Version20261115120000),
+     * and each company starts with its unpaid, not cancelled orders.
+     */
+    private function settleOpenPayments(Connection $conn): void
+    {
+        $this->io->section('Paid orders and open payments');
+        if ($this->dryRun) {
+            $this->io->writeln('  Dry run: skipped');
+
+            return;
+        }
+
+        $paid = $conn->executeStatement(
+            "UPDATE `order` SET paid_at = COALESCE(updated_at, created_at, NOW()) WHERE status = 'delivered' AND paid_at IS NULL"
+        );
+        $conn->executeStatement(<<<'SQL'
+UPDATE client c
+LEFT JOIN (
+    SELECT COALESCE(oi.on_behalf_of_client_id, o.on_behalf_of_client_id, u.client_id) AS client_id,
+           SUM(oi.subtotal) AS open_amount
+    FROM order_item oi
+    JOIN `order` o ON o.id = oi.order_ref_id
+    LEFT JOIN user u ON u.id = o.user_id
+    WHERE o.paid_at IS NULL
+      AND o.is_draft = 0
+      AND o.status NOT IN ('draft', 'canceled', 'reversal')
+    GROUP BY COALESCE(oi.on_behalf_of_client_id, o.on_behalf_of_client_id, u.client_id)
+) open_orders ON open_orders.client_id = c.id
+SET c.amount_spent = COALESCE(open_orders.open_amount, 0)
+SQL);
+        $this->io->writeln(sprintf('  %d delivered orders marked paid; amount spent = open payments per company', $paid));
+    }
+
+    /**
+     * The old shop never deletes a row: "delete" sets entity_state_id = 2 and hides
+     * it everywhere. Rows that history refers to (products, contacts, countries,
+     * types, groups) are imported inactive; price rows, links and orders are skipped.
+     */
+    private function isLive(array $row): bool
+    {
+        return !isset($row['entity_state_id']) || (int) $row['entity_state_id'] === 1;
+    }
+
     private function toBool($value): int
     {
         if ($value === '' || $value === null) {
@@ -468,7 +593,7 @@ class ImportProductionDataCommand extends Command
                 'allow_recurring_payment' => $this->toBool($row['allow_recurring_payment'] ?? 0),
                 'recurring_days_reminder' => isset($row['recurring_days_reminder']) ? (int) $row['recurring_days_reminder'] : null,
                 'use_as_default' => $this->toBool($this->extractLocalizedValue($row['use_as_default'] ?? null) ?? 0),
-                'is_active' => $this->toBool($row['is_active'] ?? $row['active'] ?? 1),
+                'is_active' => $this->isLive($row) ? $this->toBool($row['is_active'] ?? $row['active'] ?? 1) : 0,
                 'sort_order' => (int) ($row['sort_order'] ?? $row['ord'] ?? 0),
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
@@ -484,7 +609,7 @@ class ImportProductionDataCommand extends Command
     private function importPackagingPrices(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing PackagingPrices');
-        $source = $legacy->fetchAllAssociative('SELECT * FROM packaging_price_entity');
+        $source = $legacy->fetchAllAssociative('SELECT * FROM packaging_price_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
         $rows = [];
 
         foreach ($source as $row) {
@@ -610,7 +735,7 @@ class ImportProductionDataCommand extends Command
                 'european_union' => $this->toBool($row['european_union'] ?? $row['eu'] ?? 0),
                 'dhl_zone' => isset($row['dhl_zone_id']) ? (int) $row['dhl_zone_id'] : null,
                 'tax_type_id' => $taxTypeId,
-                'is_active' => $this->toBool($row['is_active'] ?? $row['active'] ?? 1),
+                'is_active' => $this->isLive($row) ? $this->toBool($row['is_active'] ?? $row['active'] ?? 1) : 0,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
             ];
@@ -764,6 +889,17 @@ class ImportProductionDataCommand extends Command
 
         $tempUser = new \App\Entity\User();
         $hashedPassword = $this->passwordHasher->hashPassword($tempUser, $defaultPassword);
+
+        // The old shop logs a person out whose contact is deleted, even when the login
+        // itself (user_entity) is still live: 8 such logins in July 2026. Emails that
+        // only belong to deleted contacts are imported inactive.
+        $contactEmails = ['live' => [], 'deleted' => []];
+        foreach ($legacy->fetchAllAssociative("SELECT email, entity_state_id FROM contact_entity WHERE email IS NOT NULL AND email <> ''") as $contact) {
+            $contactEmails[$this->isLive($contact) ? 'live' : 'deleted'][strtolower(trim($contact['email']))] = true;
+        }
+        $onlyDeletedContact = static fn (?string $email): bool => $email !== null
+            && isset($contactEmails['deleted'][strtolower(trim($email))])
+            && !isset($contactEmails['live'][strtolower(trim($email))]);
         $rows = [];
         $usedEmails = [];
         $nextId = 1;
@@ -826,7 +962,7 @@ class ImportProductionDataCommand extends Command
                 'last_name' => $row['last_name'] ?? 'User',
                 'phone_number' => null,
                 'address' => null,
-                'is_active' => $this->toBool($row['enabled'] ?? 1),
+                'is_active' => (int) ($this->toBool($row['enabled'] ?? 1) && !$onlyDeletedContact($email)),
                 'failed_login_attempts' => 0,
                 'client_id' => $clientId,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
@@ -889,7 +1025,8 @@ class ImportProductionDataCommand extends Command
                 'last_name' => $row['last_name'] ?? 'Contact',
                 'phone_number' => $row['phone'] ?? null,
                 'address' => null,
-                'is_active' => $this->toBool($row['is_active'] ?? 1),
+                // A contact deleted in the old shop cannot log in there.
+                'is_active' => $this->isLive($row) ? $this->toBool($row['is_active'] ?? 1) : 0,
                 'failed_login_attempts' => 0,
                 'client_id' => $clientId,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
@@ -1047,7 +1184,7 @@ class ImportProductionDataCommand extends Command
                 'hide_if_not_applicable' => $this->toBool($row['hide_if_not_applicable'] ?? 0),
                 'allow_recurring_payment' => $this->toBool($row['allow_recurring_payment'] ?? 0),
                 'use_as_default' => (int) $useAsDefault,
-                'is_active' => $this->toBool($row['active'] ?? 1),
+                'is_active' => $this->isLive($row) ? $this->toBool($row['active'] ?? 1) : 0,
                 'sort_order' => (int) ($row['ord'] ?? 0),
                 'warehouse_id' => isset($row['warehouse_id']) && $row['warehouse_id'] ? (int) $row['warehouse_id'] : null,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
@@ -1098,7 +1235,7 @@ class ImportProductionDataCommand extends Command
                 'level' => (int) ($row['level'] ?? 0),
                 'total_products' => (int) ($row['products_in_group'] ?? 0),
                 'show_on_homepage' => $this->toBool($row['show_on_homepage'] ?? 0),
-                'is_active' => $this->toBool($row['is_active'] ?? $row['active'] ?? 1),
+                'is_active' => $this->isLive($row) ? $this->toBool($row['is_active'] ?? $row['active'] ?? 1) : 0,
                 'sort_order' => (int) ($row['ord'] ?? 0),
                 'meta_title' => $this->extractLocalizedName($row['meta_title'] ?? null, '') ?: null,
                 'meta_description' => $this->extractLocalizedName($row['meta_description'] ?? null, '') ?: null,
@@ -1122,7 +1259,7 @@ class ImportProductionDataCommand extends Command
     private function importDeliveryPrices(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing DeliveryPrices');
-        $source = $legacy->fetchAllAssociative('SELECT * FROM delivery_prices_entity');
+        $source = $legacy->fetchAllAssociative('SELECT * FROM delivery_prices_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
         $rows = [];
 
         foreach ($source as $row) {
@@ -1160,7 +1297,7 @@ class ImportProductionDataCommand extends Command
     private function importFuelSurcharges(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing FuelSurcharges');
-        $source = $legacy->fetchAllAssociative('SELECT * FROM fuel_surcharge_entity');
+        $source = $legacy->fetchAllAssociative('SELECT * FROM fuel_surcharge_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
         $rows = [];
 
         foreach ($source as $row) {
@@ -1192,6 +1329,17 @@ class ImportProductionDataCommand extends Command
         $total = 0;
         $batch = [];
         $usedSlugs = [];
+
+        // product id => its (first) group, from the old shop's link table
+        $groupOfProduct = [];
+        foreach ($legacy->fetchAllAssociative(
+            'SELECT product_id, product_group_id FROM product_product_group_link_entity
+             WHERE (entity_state_id = 1 OR entity_state_id IS NULL) AND product_group_id IS NOT NULL ORDER BY id'
+        ) as $link) {
+            if (isset($this->importedIds['product_group'][(int) $link['product_group_id']])) {
+                $groupOfProduct[(int) $link['product_id']] ??= (int) $link['product_group_id'];
+            }
+        }
 
         while (true) {
             $source = $legacy->fetchAllAssociative(
@@ -1260,15 +1408,20 @@ class ImportProductionDataCommand extends Command
                     'technical_description' => $techDesc,
                     'machine_text' => null,
                     'statistic' => null,
-                    'is_active' => $this->toBool($row['active'] ?? 1),
+                    // Shown in the old shop: not deleted, active, visible.
+                    'is_active' => (int) ($this->isLive($row) && $this->toBool($row['active'] ?? 1) && $this->toBool($row['is_visible'] ?? 1)),
                     // Legacy uses 9999 as an "unlimited" sentinel (136 of 137 products); it is not a real quantity.
                     'qty' => isset($row['qty']) && (float) $row['qty'] != 9999.0 ? (int) (float) $row['qty'] : null,
-                    // No stock data exists in legacy (schema present, never used).
-                    'in_stock' => 1,
+                    // Orderable in the old shop = is_saleable (active, quantity above 0, not
+                    // price-on-request). Quantity 0 there means "not available".
+                    'in_stock' => (int) ($this->toBool($row['is_saleable'] ?? 1) && (float) ($row['qty'] ?? 1) > 0 && !$this->toBool($row['price_inquiry'] ?? 0)),
                     'qty_step' => isset($row['qty_step']) ? (int) (float) $row['qty_step'] : null,
                     'quote_item_limit' => isset($row['quote_item_limit']) ? (int) (float) $row['quote_item_limit'] : null,
                     'fixed_qty' => isset($row['fixed_qty']) ? (int) (float) $row['fixed_qty'] : null,
-                    'product_group_id' => isset($row['product_groups_id']) && $row['product_groups_id'] ? (int) $row['product_groups_id'] : null,
+                    // The old shop links products to groups through product_product_group_link_entity
+                    // (product_groups_id is empty in production); one group per product here.
+                    'product_group_id' => $groupOfProduct[(int) $row['id']]
+                        ?? (isset($row['product_groups_id']) && $row['product_groups_id'] ? (int) $row['product_groups_id'] : null),
                     'catalog_code' => $row['catalog_code'] ?? null,
                     'currency' => $currencyCode,
                     'featured_image_id' => null,
@@ -1298,7 +1451,7 @@ class ImportProductionDataCommand extends Command
     private function importProductProductLinks(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing ProductProductLinks');
-        $source = $legacy->fetchAllAssociative('SELECT * FROM product_product_link_entity');
+        $source = $legacy->fetchAllAssociative('SELECT * FROM product_product_link_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
         $rows = [];
         $seenPairs = [];
 
@@ -1350,7 +1503,7 @@ class ImportProductionDataCommand extends Command
 
         while (true) {
             $source = $legacy->fetchAllAssociative(
-                "SELECT * FROM product_account_price_entity ORDER BY id LIMIT {$this->batchSize} OFFSET {$offset}"
+                "SELECT * FROM product_account_price_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL ORDER BY id LIMIT {$this->batchSize} OFFSET {$offset}"
             );
 
             if (empty($source)) {
@@ -1405,7 +1558,9 @@ class ImportProductionDataCommand extends Command
     private function importOrders(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing Orders');
-        $source = $legacy->fetchAllAssociative('SELECT * FROM order_entity');
+        // Orders deleted in the old shop are hidden there (11 of 58 in July 2026, most
+        // of them sent to abas: deleting was how orders were taken back). Skip them.
+        $source = $legacy->fetchAllAssociative('SELECT * FROM order_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
         $rows = [];
         $skippedNoUser = 0;
 
@@ -1472,8 +1627,13 @@ class ImportProductionDataCommand extends Command
                 'user_id' => $userId,
                 'order_number' => $row['increment_id'] ? (string) $row['increment_id'] : 'ORD-' . $row['id'],
                 'status' => $status,
-                'total_amount' => (float) ($row['base_price_total'] ?? $row['price_total'] ?? 0),
-                'subtotal_before_discount' => (float) ($row['base_price_without_tax'] ?? 0),
+                // Same meaning as a new order: total_amount = net items, delivery_cost = net
+                // delivery (checked on the July 2026 copy: items = sum of the lines, net =
+                // items + delivery for all 58 orders). total_tax keeps the old VAT incl.
+                // delivery, so net + tax = the old gross total.
+                'total_amount' => (float) ($row['base_price_items_without_tax'] ?? 0),
+                'delivery_cost' => isset($row['base_price_delivery_without_tax']) ? (float) $row['base_price_delivery_without_tax'] : null,
+                'subtotal_before_discount' => (float) ($row['base_price_items_without_tax'] ?? 0) + (float) ($row['base_price_discount'] ?? 0),
                 'total_discount' => (float) ($row['base_price_discount'] ?? 0),
                 'total_tax' => (float) ($row['base_price_tax'] ?? 0),
                 'payment_type_id' => !empty($row['payment_type_id']) ? (int) $row['payment_type_id'] : null,

@@ -23,9 +23,19 @@ class OrderDocumentStorage
      */
     public function save(Order $order, string $type, string $bytes): string
     {
+        return $this->saveForOrderNumber((string) $order->getOrderNumber(), $type, $bytes);
+    }
+
+    /**
+     * Same as save(), for callers that only have the order number (the legacy import).
+     *
+     * @return string the stored file name (relative to the storage directory)
+     */
+    public function saveForOrderNumber(string $orderNumber, string $type, string $bytes): string
+    {
         $fileName = sprintf(
             'order-%s-%s-%s.pdf',
-            $this->sanitize((string) $order->getOrderNumber()),
+            $this->sanitize($orderNumber),
             $this->sanitize($type),
             substr(sha1($bytes), 0, 12),
         );
