@@ -43,6 +43,13 @@ security:
             stateless: true
             security: false
 
+        # ERP middleware callbacks: no login, ErpWebhookController checks the
+        # X-Webhook-Token header on every call.
+        erp_webhook:
+            pattern: ^/webhook/
+            stateless: true
+            security: false
+
         # The API documentation (Swagger UI / ReDoc at /api/v1/docs) is public, so
         # partner teams can read the contract without an account. Documentation
         # only: every endpoint stays on the `api` firewall. `security: false` rather

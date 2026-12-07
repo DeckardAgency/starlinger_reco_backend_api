@@ -10,7 +10,7 @@ use App\Entity\User;
 use App\Message\OrderTrackingChangedMessage;
 use App\Repository\OrderRepository;
 use App\Repository\TrackingEventRepository;
-use App\Service\Carrier\DhlClient;
+use App\Service\Carrier\MyDhl\MyDhlClient;
 use App\Service\TrackingService;
 use App\Tests\Integration\Repository\DatabaseTestCase;
 use Psr\Log\NullLogger;
@@ -33,6 +33,8 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
 
     /** @var array<string, string> tracking number => carrier response body */
     private array $carrier = [];
+    /** @var array<string, string> tag => waybill number used by this test */
+    private array $numbers = [];
     /** @var string[] tracking numbers requested from the carrier */
     private array $requested = [];
     /** @var object[] */
@@ -43,12 +45,12 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->carrier = $this->requested = $this->dispatched = [];
+        $this->carrier = $this->requested = $this->dispatched = $this->numbers = [];
         $this->customer = $this->makeUser('customer', $this->makeClient('C'));
 
         $http = new MockHttpClient(function (string $method, string $url): MockResponse {
             parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-            $number = (string) ($query['trackingNumber'] ?? '');
+            $number = (string) ($query['shipmentTrackingNumber'] ?? '');
             $this->requested[] = $number;
 
             return new MockResponse($this->carrier[$number] ?? '{"shipments":[]}');
@@ -65,7 +67,7 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
             $this->em,
             self::getContainer()->get(TrackingEventRepository::class),
             self::getContainer()->get(OrderRepository::class),
-            new DhlClient($http, new NullLogger(), 'key', 'https://dhl.example.test'),
+            new MyDhlClient($http, new NullLogger(), 'https://dhl.example.test/', 'apiuser', 'secret', '170600864'),
             $bus,
             new NullLogger(),
             new StateMachine($configured->getDefinition(), new MethodMarkingStore(true, 'status'), null, 'order')
@@ -76,8 +78,8 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
     {
         $order = $this->makeTrackedOrder('T1', Order::STATUS_NEW);
         $this->carrier[$this->number('T1')] = $this->shipment([
-            ['2026-03-02T08:00:00+00:00', 'transit', 'On the road', 'Linz'],
-            ['2026-03-01T06:15:00+00:00', 'pre-transit', 'Label created', null],
+            ['2026-03-02T08:00:00+00:00', 'PL', 'On the road', 'Linz'],
+            ['2026-03-01T06:15:00+00:00', 'SM', 'Label created', null],
         ]);
 
         self::assertSame(2, $this->service->refreshOrder($order));
@@ -100,13 +102,13 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
     public function testDeliveredParcelDeliversTheOrderAndLaterEventsAreAppended(): void
     {
         $order = $this->makeTrackedOrder('T1', Order::STATUS_READY_FOR_SHIPMENT);
-        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'transit', null, null]]);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'PL', null, null]]);
         self::assertSame(1, $this->service->refreshOrder($order));
         self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($order));
 
         $this->carrier[$this->number('T1')] = $this->shipment([
-            ['2026-03-03T14:30:00+00:00', 'delivered', 'Delivered', 'Vienna'],
-            ['2026-03-02T08:00:00+00:00', 'transit', null, null],
+            ['2026-03-03T14:30:00+00:00', 'OK', 'Delivered', 'Vienna'],
+            ['2026-03-02T08:00:00+00:00', 'PL', null, null],
         ]);
         self::assertSame(1, $this->service->refreshOrder($order));
 
@@ -118,7 +120,7 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
     public function testCarrierProblemLeavesTheOrderStatusForAHuman(): void
     {
         $order = $this->makeTrackedOrder('T1', Order::STATUS_SHIPPED);
-        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'failure', 'Address unknown', null]]);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'ND', 'Address unknown', null]]);
 
         self::assertSame(1, $this->service->refreshOrder($order));
 
@@ -129,7 +131,7 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
     public function testOrderWaitingForPaymentIsNotMovedByTheCarrier(): void
     {
         $order = $this->makeTrackedOrder('T1', Order::STATUS_WAITING_FOR_PAYMENT);
-        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-03T14:30:00+00:00', 'delivered', null, null]]);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-03T14:30:00+00:00', 'OK', null, null]]);
 
         self::assertSame(1, $this->service->refreshOrder($order));
 
@@ -139,7 +141,7 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
     public function testEventsWithATimezoneOffsetAreNotStoredAgainOnTheNextPoll(): void
     {
         $order = $this->makeTrackedOrder('T1', Order::STATUS_SHIPPED);
-        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T09:00:00+01:00', 'transit', 'On the road', null]]);
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T09:00:00+01:00', 'PL', 'On the road', null]]);
 
         self::assertSame(1, $this->service->refreshOrder($order));
         $again = $this->service->refreshOrder($order);
@@ -166,17 +168,19 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
         $blank->setTrackingNumber('');
         $this->em->flush();
 
-        $this->carrier[$this->number('OPEN')] = $this->shipment([['2026-03-01T06:15:00+00:00', 'pre-transit', null, null]]);
+        $this->carrier[$this->number('OPEN')] = $this->shipment([['2026-03-01T06:15:00+00:00', 'SM', null, null]]);
         $this->carrier[$this->number('MOVING')] = $this->shipment([
-            ['2026-03-03T14:30:00+00:00', 'delivered', null, null],
-            ['2026-03-02T08:00:00+00:00', 'transit', null, null],
+            ['2026-03-03T14:30:00+00:00', 'OK', null, null],
+            ['2026-03-02T08:00:00+00:00', 'PL', null, null],
         ]);
 
         $result = $this->service->refreshAllPending();
 
-        $mine = array_values(array_filter($this->requested, fn (string $n) => str_ends_with($n, $this->marker())));
+        $mine = array_values(array_filter($this->requested, fn (string $n) => in_array($n, $this->numbers, true)));
         sort($mine);
-        self::assertSame([$this->number('MOVING'), $this->number('OPEN')], $mine, 'only open DHL orders are polled');
+        $expected = [$this->number('MOVING'), $this->number('OPEN')];
+        sort($expected);
+        self::assertSame($expected, $mine, 'only open DHL orders are polled');
         self::assertSame(2, $result['created'], 'one new event each for the two open orders');
         self::assertSame(0, $result['errors']);
         self::assertGreaterThanOrEqual(3, $result['processed'], 'the two DHL orders and the one of another carrier');
@@ -197,7 +201,7 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
         $broken = $this->makeTrackedOrder('BROKEN', Order::STATUS_NEW);
         $fine = $this->makeTrackedOrder('FINE', Order::STATUS_NEW);
         $this->carrier[$this->number('BROKEN')] = '<html>Bad Gateway</html>';
-        $this->carrier[$this->number('FINE')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'transit', null, null]]);
+        $this->carrier[$this->number('FINE')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'PL', null, null]]);
 
         $result = $this->service->refreshAllPending();
 
@@ -208,9 +212,10 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
         self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($fine));
     }
 
+    /** A waybill number of this test: MyDHL is only asked for 10-digit Express numbers. */
     private function number(string $tag): string
     {
-        return $tag . '-' . $this->marker();
+        return $this->numbers[$tag] ??= (string) random_int(1_000_000_000, 9_999_999_999);
     }
 
     private function makeTrackedOrder(string $tag, string $status, string $carrier = 'dhl'): Order
@@ -233,15 +238,21 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
         $this->em->flush();
     }
 
-    /** @param list<array{string, string, ?string, ?string}> $events newest first: timestamp, status code, description, city */
+    /** @param list<array{string, string, ?string, ?string}> $events newest first: timestamp, DHL checkpoint code, description, service area */
     private function shipment(array $events): string
     {
-        return json_encode(['shipments' => [['events' => array_map(static fn (array $e): array => array_filter([
-            'timestamp' => $e[0],
-            'statusCode' => $e[1],
-            'description' => $e[2],
-            'location' => $e[3] !== null ? ['address' => ['addressLocality' => $e[3]]] : null,
-        ], static fn ($v) => $v !== null), $events)]]], JSON_THROW_ON_ERROR);
+        return json_encode(['shipments' => [['events' => array_map(static function (array $e): array {
+            $at = new \DateTimeImmutable($e[0]);
+
+            return array_filter([
+                'date' => $at->format('Y-m-d'),
+                'time' => $at->format('H:i:s'),
+                'GMTOffset' => $at->format('P'),
+                'typeCode' => $e[1],
+                'description' => $e[2],
+                'serviceArea' => $e[3] !== null ? [['description' => $e[3]]] : null,
+            ], static fn ($v) => $v !== null);
+        }, $events)]]], JSON_THROW_ON_ERROR);
     }
 
     /** @return list<array{string, string, ?string, ?string, string}> newest first, read straight from the database */

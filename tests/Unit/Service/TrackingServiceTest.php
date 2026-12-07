@@ -10,8 +10,9 @@ use App\Enum\TrackingStatus;
 use App\Message\OrderTrackingChangedMessage;
 use App\Repository\OrderRepository;
 use App\Repository\TrackingEventRepository;
-use App\Service\Carrier\DhlClient;
+use App\Service\Carrier\CarrierException;
 use App\Service\Carrier\Dto\TrackingEventDto;
+use App\Service\Carrier\MyDhl\MyDhlClient;
 use App\Service\TrackingService;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -32,6 +33,9 @@ final class TrackingServiceTest extends TestCase
     private array $carrierEvents = [];
     /** @var string[] tracking numbers the carrier was asked for */
     private array $carrierCalls = [];
+    private bool $carrierConfigured = true;
+    /** @var string[] tracking numbers asked for by a caller who wants failures reported */
+    private array $strictCalls = [];
     /** @var array<string, true> events already stored for the order */
     private array $existingKeys = [];
     /** @var list<?TrackingEvent> latest stored event, before and after the refresh */
@@ -52,6 +56,8 @@ final class TrackingServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->carrierEvents = $this->carrierCalls = $this->existingKeys = [];
+        $this->carrierConfigured = true;
+        $this->strictCalls = [];
         $this->latest = [null, null];
         $this->persisted = $this->dispatched = $this->allowed = $this->asked = $this->applied = [];
         $this->flushes = 0;
@@ -71,11 +77,18 @@ final class TrackingServiceTest extends TestCase
         });
         $events->method('findExistingEventKeys')->willReturnCallback(fn () => $this->existingKeys);
 
-        $dhl = $this->createStub(DhlClient::class);
+        $dhl = $this->createStub(MyDhlClient::class);
+        $dhl->method('isConfigured')->willReturnCallback(fn () => $this->carrierConfigured);
         $dhl->method('fetchTrackingEvents')->willReturnCallback(function (string $number) {
             $this->carrierCalls[] = $number;
 
             return $this->carrierEvents;
+        });
+
+        $dhl->method('fetchTrackingEventsOrFail')->willReturnCallback(function (string $number) {
+            $this->strictCalls[] = $number;
+
+            throw new CarrierException('DHL returned HTTP 502');
         });
 
         $bus = $this->createStub(MessageBusInterface::class);
@@ -122,6 +135,30 @@ final class TrackingServiceTest extends TestCase
             self::assertSame(0, $this->service->refreshOrder($this->order('0034', $carrier)));
         }
         self::assertSame([], $this->carrierCalls);
+    }
+
+    public function testCarrierWithoutCredentialsIsNotAsked(): void
+    {
+        $this->carrierConfigured = false;
+
+        self::assertSame(0, $this->service->refreshOrder($this->order('0034', 'dhl')));
+        self::assertSame(0, $this->service->refreshOrder($this->order('0034', 'dhl'), true));
+        self::assertSame([], $this->carrierCalls);
+        self::assertSame([], $this->strictCalls);
+    }
+
+    public function testStrictRefreshLetsACarrierFailureThrough(): void
+    {
+        try {
+            $this->service->refreshOrder($this->order('0034', 'dhl'), true);
+            self::fail('The carrier failure must reach the caller.');
+        } catch (CarrierException $e) {
+            self::assertSame('DHL returned HTTP 502', $e->getMessage());
+        }
+
+        self::assertSame(['0034'], $this->strictCalls);
+        self::assertSame([], $this->carrierCalls, 'the lenient call is not used for a strict refresh');
+        self::assertSame([], $this->persisted);
     }
 
     public function testCarrierNameIsCaseInsensitive(): void

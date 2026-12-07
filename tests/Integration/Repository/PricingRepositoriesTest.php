@@ -118,15 +118,17 @@ final class PricingRepositoriesTest extends DatabaseTestCase
         $type = $this->makeDeliveryType('express');
         $otherType = $this->makeDeliveryType('economy');
 
+        // Bands are read like the old webshop reads them: above sizeFrom, up to and including sizeTo.
         $light = $this->makeDeliveryPrice($type, 1, '0.0000', '5.0000', '10.00');
-        $medium = $this->makeDeliveryPrice($type, 1, '5.0001', '20.0000', '25.00');
-        $heavy = $this->makeDeliveryPrice($type, 1, '20.0001', null, '60.00');
+        $medium = $this->makeDeliveryPrice($type, 1, '5.0000', '20.0000', '25.00');
+        $heavy = $this->makeDeliveryPrice($type, 1, '20.0000', null, '60.00');
         $zone2 = $this->makeDeliveryPrice($type, 2, '0.0000', '5.0000', '18.00');
         $this->makeDeliveryPrice($otherType, 3, '0.0000', null, '5.00');
 
         $find = static fn (DeliveryType $t, float $weight, int $zone): ?int => $prices->findPriceForWeightAndZone($t, $weight, $zone)?->getId();
 
-        self::assertSame($light->getId(), $find($type, 0.0, 1), 'lower bound is inclusive');
+        self::assertNull($find($type, 0.0, 1), 'lower bound is exclusive');
+        self::assertSame($light->getId(), $find($type, 0.0001, 1));
         self::assertSame($light->getId(), $find($type, 2.5, 1));
         self::assertSame($light->getId(), $find($type, 5.0, 1), 'upper bound is inclusive');
         self::assertSame($medium->getId(), $find($type, 5.0001, 1));
@@ -187,13 +189,15 @@ final class PricingRepositoriesTest extends DatabaseTestCase
             self::markTestSkipped('Another packaging price already covers the test size band.');
         }
 
+        // Bands are read like the old webshop reads them: from sizeFrom up to, but not including, sizeTo.
         $small = $this->makePackagingPrice((string) $base, (string) ($base + 2), '3.5000');
-        $large = $this->makePackagingPrice($base + 2 . '.0001', (string) ($base + 5), '7.0000');
+        $large = $this->makePackagingPrice((string) ($base + 2), (string) ($base + 5), '7.0000');
 
         self::assertSame($small->getId(), $prices->findPriceForSize((float) $base)?->getId(), 'lower bound is inclusive');
-        self::assertSame($small->getId(), $prices->findPriceForSize($base + 2.0)?->getId(), 'upper bound is inclusive');
-        self::assertSame($large->getId(), $prices->findPriceForSize($base + 3.5)?->getId());
-        self::assertSame('7.0000', $prices->findPriceForSize($base + 5.0)->getPriceBase());
+        self::assertSame($small->getId(), $prices->findPriceForSize($base + 1.9999)?->getId());
+        self::assertSame($large->getId(), $prices->findPriceForSize($base + 2.0)?->getId(), 'upper bound is exclusive: the next band starts here');
+        self::assertSame('7.0000', $prices->findPriceForSize($base + 3.5)->getPriceBase());
+        self::assertNull($prices->findPriceForSize($base + 5.0), 'upper bound is exclusive');
         self::assertNull($prices->findPriceForSize($base + 5.5));
     }
 

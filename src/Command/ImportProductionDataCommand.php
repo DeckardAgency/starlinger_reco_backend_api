@@ -4,6 +4,7 @@ namespace App\Command;
 
 use App\Command\Support\FixturePassword;
 use App\Enum\ProductLinkRelationType;
+use App\Service\OrderNumberSequence;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -37,6 +38,7 @@ class ImportProductionDataCommand extends Command
         private readonly Connection $legacyConnection,
         private readonly EntityManagerInterface $entityManager,
         private readonly UserPasswordHasherInterface $passwordHasher,
+        private readonly OrderNumberSequence $orderNumbers,
     ) {
         parent::__construct();
     }
@@ -1241,7 +1243,9 @@ class ImportProductionDataCommand extends Command
                 // Weight is decimal in production, string in RECO
                 $weight = null;
                 if (isset($row['weight']) && $row['weight'] !== null && $row['weight'] !== '0.0000') {
-                    $weight = rtrim(rtrim(sprintf('%.2f', $row['weight']), '0'), '.') . ' kg';
+                    // Keep the legacy precision (4 decimals): parts often weigh a few grams,
+                    // and rounding to 2 decimals turned 0.003 kg into "0 kg" (shipping weight, ERP message).
+                    $weight = rtrim(rtrim(sprintf('%.4f', $row['weight']), '0'), '.') . ' kg';
                 }
 
                 $batch[] = [
@@ -1504,6 +1508,11 @@ class ImportProductionDataCommand extends Command
         $this->importBatch($conn, '`order`', $rows);
         $this->resetAutoIncrement($conn, '`order`');
         $this->stats['Order'] = count($rows);
+
+        // Imported orders keep their legacy numbers; new orders must continue after the highest one
+        if (!$this->dryRun) {
+            $this->io->writeln(sprintf('  New orders will be numbered after %d', $this->orderNumbers->skipPastExistingOrders()));
+        }
     }
 
     private function importOrderItems(Connection $legacy, Connection $conn, string $defaultPassword): void
@@ -1524,8 +1533,12 @@ class ImportProductionDataCommand extends Command
 
             $qty = (int) (float) ($row['qty'] ?? 1);
             if ($qty < 1) $qty = 1;
-            $unitPrice = (float) ($row['base_price_item'] ?? $row['price_item'] ?? 0);
-            $subtotal = (float) ($row['base_price_total'] ?? ($qty * $unitPrice));
+            // The old shop stores every price with and without VAT. RECO order items are net
+            // (subtotal = quantity × unit price, VAT separate in tax_amount), so take the
+            // *_without_tax columns; the plain ones include VAT.
+            $unitPrice = (float) ($row['base_price_item_without_tax'] ?? $row['price_item_without_tax'] ?? 0);
+            $subtotal = (float) ($row['base_price_without_tax'] ?? ($qty * $unitPrice));
+            $originalUnitPrice = $row['original_base_price_item_without_tax'] ?? $row['original_price_item_without_tax'] ?? null;
 
             $rows[] = [
                 'id' => (int) $row['id'],
@@ -1535,7 +1548,7 @@ class ImportProductionDataCommand extends Command
                 'unit_price' => $unitPrice,
                 'subtotal' => $subtotal,
                 'is_custom_price' => 0,
-                'original_unit_price' => isset($row['original_price_item']) ? (float) $row['original_price_item'] : null,
+                'original_unit_price' => $originalUnitPrice !== null ? (float) $originalUnitPrice : null,
                 'discount_percent' => (float) ($row['percentage_discount'] ?? 0),
                 'tax_percent' => !empty($row['tax_type_id']) ? ($this->taxTypeMap[(int) $row['tax_type_id']] ?? 0) : 0,
                 'tax_amount' => (float) ($row['base_price_tax'] ?? 0),

@@ -14,9 +14,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * GET /api/v1/delivery-cost/calculate: price by DHL zone of the country and weight
- * band, step pricing above the band, the latest fuel surcharge of the delivery
- * type, and packaging by weight.
+ * GET /api/v1/delivery-cost/calculate: price by DHL zone of the country and the
+ * chargeable weight (weight x the delivery type's gross factor), the band's step
+ * price, the latest fuel surcharge of the delivery type and packaging by weight.
+ * The total is rounded up to a whole euro, like the old webshop charged it.
  *
  * The country gets a zone number no other row uses and every request names the
  * test's own delivery type, so rows already in the database cannot match.
@@ -32,6 +33,8 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
     private Country $countryWithoutZone;
     private DeliveryType $withFuel;
     private DeliveryType $withoutFuel;
+    private DeliveryType $packed;
+    private DeliveryType $lightOnly;
     private int $zone;
 
     protected function setUp(): void
@@ -46,11 +49,17 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         $this->withFuel = $this->makeDeliveryType('Express');
         $this->withoutFuel = $this->makeDeliveryType('Economy');
 
-        foreach ([$this->withFuel, $this->withoutFuel] as $type) {
-            // Up to 10 kg: flat 20.00, 3 days.
+        // Charged by packed weight: 1.2 x the product weight.
+        $this->packed = $this->makeDeliveryType('Packed')->setGrossFactor('1.2000');
+        // Has a price for light parcels only.
+        $this->lightOnly = $this->makeDeliveryType('Light');
+        $this->makeDeliveryPrice($this->lightOnly, '0.0000', '10.0000', '20.00', 3);
+
+        foreach ([$this->withFuel, $this->withoutFuel, $this->packed] as $type) {
+            // Above 0 and up to 10 kg: flat 20.00, 3 days.
             $this->makeDeliveryPrice($type, '0.0000', '10.0000', '20.00', 3);
-            // Above 10 kg: 30.00 plus 4.50 for every started 5 kg over 10 kg, 5 days.
-            $this->makeDeliveryPrice($type, '10.0001', null, '30.00', 5)
+            // Above 10 kg: 30.00 plus 4.50 for every full 5 kg above 5.01 kg, 5 days.
+            $this->makeDeliveryPrice($type, '10.0000', null, '30.00', 5)
                 ->setStepStartsAt('10.0000')
                 ->setForEveryNextSize('5.0000')
                 ->setPriceBaseStep('4.50');
@@ -76,9 +85,11 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
     {
         yield 'light parcel' => ['0.5', 20.0, 5.0, 3];
         yield 'upper edge of the flat band' => ['10', 20.0, 5.0, 3];
-        yield 'one started step' => ['12', 34.5, 8.63, 5];
-        yield 'exactly one full step' => ['15', 34.5, 8.63, 5];
-        yield 'three started steps' => ['22', 43.5, 10.88, 5];
+        yield 'just above the flat band' => ['10.01', 34.5, 8.63, 5];
+        yield 'one step' => ['12', 34.5, 8.63, 5];
+        yield 'just below the second step' => ['15', 34.5, 8.63, 5];
+        yield 'second step' => ['15.01', 39.0, 9.75, 5];
+        yield 'three steps' => ['22', 43.5, 10.88, 5];
     }
 
     #[DataProvider('weights')]
@@ -93,11 +104,12 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         self::assertSame($days, $r['body']['deliveryDays']);
         self::assertSame($this->zone, $r['body']['dhlZone']);
         self::assertEquals((float) $weight, $r['body']['weight']);
+        self::assertEquals((float) $weight, $r['body']['chargeableWeight'], 'No gross factor: charged by product weight.');
         self::assertStringContainsString('Express', (string) $r['body']['deliveryTypeName']);
         self::assertEquals(
-            round(round($deliveryCost * 1.25, 2) + (float) $r['body']['packagingCost'], 2),
+            $this->wholeEuros($deliveryCost * 1.25 + (float) $r['body']['packagingCost']),
             $r['body']['totalShippingCost'],
-            'Total = delivery with fuel surcharge + packaging.'
+            'Total = delivery with fuel surcharge + packaging, rounded up to a whole euro.'
         );
     }
 
@@ -109,7 +121,19 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         self::assertEquals(43.5, $r['body']['deliveryCost']);
         self::assertEquals(1.0, $r['body']['fuelSurchargeMultiplier']);
         self::assertEquals(0.0, $r['body']['fuelSurchargeCost']);
-        self::assertEquals(round(43.5 + (float) $r['body']['packagingCost'], 2), $r['body']['totalShippingCost']);
+        self::assertEquals($this->wholeEuros(43.5 + (float) $r['body']['packagingCost']), $r['body']['totalShippingCost']);
+    }
+
+    public function testGrossFactorOfTheDeliveryTypeRaisesTheChargeableWeight(): void
+    {
+        // 9 kg of products weigh 10.8 kg packed, which is the band above 10 kg.
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => '9', 'deliveryTypeId' => $this->packed->getId()]);
+
+        self::assertSame(200, $r['status'], json_encode($r['body']));
+        self::assertEquals(9.0, $r['body']['weight']);
+        self::assertEquals(10.8, $r['body']['chargeableWeight']);
+        self::assertEquals(34.5, $r['body']['deliveryCost']);
+        self::assertSame(5, $r['body']['deliveryDays']);
     }
 
     public function testPackagingCostByWeightIsAddedToTheTotal(): void
@@ -135,10 +159,10 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => $weight, 'deliveryTypeId' => $this->withoutFuel->getId()]);
 
         self::assertSame(200, $r['status'], json_encode($r['body']));
-        // 30.00 + ceil((7919.1234 - 10) / 5) = 1582 steps x 4.50 = 7149.00
+        // 30.00 + 1582 full steps of 5 kg above 5.01 kg x 4.50 = 7149.00
         self::assertEquals(7149.0, $r['body']['deliveryCost']);
         self::assertEquals(12.35, $r['body']['packagingCost'], 'Rounded to cents.');
-        self::assertEquals(7161.35, $r['body']['totalShippingCost']);
+        self::assertEquals(7162.0, $r['body']['totalShippingCost'], '7161.35 rounded up to a whole euro.');
     }
 
     public function testCountryWithoutZoneCostsNothingAndSaysWhy(): void
@@ -154,7 +178,7 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
 
     public function testWeightOutsideEveryBandCostsNothingAndSaysWhy(): void
     {
-        $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => '-1', 'deliveryTypeId' => $this->withFuel->getId()]);
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'weight' => '50', 'deliveryTypeId' => $this->lightOnly->getId()]);
 
         self::assertSame(200, $r['status'], json_encode($r['body']));
         self::assertEquals(0, $r['body']['deliveryCost']);
@@ -163,13 +187,28 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         self::assertSame($this->zone, $r['body']['dhlZone']);
     }
 
-    public function testMissingWeightIsTreatedAsZero(): void
+    /** @return iterable<string, array{array<string, string>}> */
+    public static function weightlessCarts(): iterable
     {
-        $r = $this->calculate(['countryId' => $this->country->getId(), 'deliveryTypeId' => $this->withFuel->getId()]);
+        yield 'no weight given' => [[]];
+        yield 'zero' => [['weight' => '0']];
+        yield 'negative' => [['weight' => '-1']];
+        yield 'not a number' => [['weight' => 'heavy']];
+    }
+
+    /** @param array<string, string> $weight */
+    #[DataProvider('weightlessCarts')]
+    public function testCartWithoutWeightIsChargedPackagingOnly(array $weight): void
+    {
+        $r = $this->calculate(['countryId' => $this->country->getId(), 'deliveryTypeId' => $this->withFuel->getId()] + $weight);
 
         self::assertSame(200, $r['status'], json_encode($r['body']));
-        self::assertEquals(20.0, $r['body']['deliveryCost']);
-        self::assertEquals(0.0, $r['body']['weight']);
+        self::assertEquals(0.0, $r['body']['deliveryCost'], 'No transport price without weight.');
+        self::assertEquals(0.0, $r['body']['fuelSurchargeCost']);
+        self::assertEquals(0.0, $r['body']['chargeableWeight']);
+        self::assertNull($r['body']['deliveryDays']);
+        self::assertArrayNotHasKey('message', $r['body']);
+        self::assertEquals($this->wholeEuros((float) $r['body']['packagingCost']), $r['body']['totalShippingCost']);
     }
 
     public function testCountryIsRequiredAndMustExist(): void
@@ -197,6 +236,12 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
     private function calculate(array $query): array
     {
         return $this->request('GET', self::URL . '?' . http_build_query($query), $this->customer);
+    }
+
+    /** The total as the calculator rounds it: up to the next whole euro. */
+    private function wholeEuros(float $amount): float
+    {
+        return (float) ceil(round($amount, 6));
     }
 
     private function makeDeliveryType(string $tag): DeliveryType

@@ -10,6 +10,7 @@ use App\Entity\ClientProductPrice;
 use App\Entity\Country;
 use App\Entity\DeliveryPrice;
 use App\Entity\DeliveryType;
+use App\Entity\DhlShipment;
 use App\Entity\Discount;
 use App\Entity\Documentation;
 use App\Entity\DocumentationRevision;
@@ -280,8 +281,25 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/order_items{._format}_get_collection' => ['GET', '/api/v1/order_items', null, self::READ_ANY_USER],
         '_api_/order_logs/{id}{._format}_get' => ['GET', '/api/v1/order_logs/{orderLog}', null, [401, 200, 200, 200, 404, 200]],
         '_api_/order_logs{._format}_get_collection' => ['GET', '/api/v1/order_logs', null, self::READ_ANY_USER],
+        // No document is stored for the fixture order: whoever may read the order gets
+        // "document not found", the agent "order not found". The download of a stored
+        // confirmation by its owner and by another company is in ErpIntegrationApiTest.
+        'order_document_download' => ['GET', '/api/v1/orders/{order}/documents/999999999', null, [401, 404, 404, 404, 404, 404]],
 
-
+        // --- DHL Express shipments and the ERP handoff: admin tools ---------------------
+        '_api_/dhl_shipments{._format}_get_collection' => ['GET', '/api/v1/dhl_shipments', null, self::READ_ADMIN],
+        '_api_/dhl_shipments/{id}{._format}_get' => ['GET', '/api/v1/dhl_shipments/{dhlShipment}', null, self::READ_ADMIN],
+        // The fixture shipment has no stored label: admins get past the access check to the 404.
+        'dhl_shipment_document' => ['GET', '/api/v1/dhl_shipments/{dhlShipment}/documents/label', null, [401, 403, 403, 403, 403, 404]],
+        'order_dhl_shipment_prefill' => ['GET', '/api/v1/orders/{order}/dhl-shipment/prefill', null, [401, 403, 403, 403, 403, self::OK]],
+        'order_erp_show' => ['GET', '/api/v1/orders/{order}/erp', null, self::READ_ADMIN],
+        // Booking, pickup, cancelling and sending to the ERP call the carrier or the
+        // middleware. An id that does not exist shows the access check without a call.
+        'order_dhl_shipment_book' => ['POST', '/api/v1/orders/999999999/dhl-shipments', [], [401, 403, 403, 403, 403, 404]],
+        'dhl_shipment_pickup_book' => ['POST', '/api/v1/dhl_shipments/999999999/pickup', [], [401, 403, 403, 403, 403, 404]],
+        'dhl_shipment_pickup_cancel' => ['DELETE', '/api/v1/dhl_shipments/999999999/pickup', null, [401, 403, 403, 403, 403, 404]],
+        'dhl_shipment_cancel' => ['POST', '/api/v1/dhl_shipments/999999999/cancel', [], [401, 403, 403, 403, 403, 404]],
+        'order_erp_send' => ['POST', '/api/v1/orders/999999999/erp/send', [], [401, 403, 403, 403, 403, 404]],
 
         '_api_/tracking_events{._format}_get_collection' => ['GET', '/api/v1/tracking_events', null, self::READ_ANY_USER],
         '_api_/tracking_events/{id}{._format}_get' => ['GET', '/api/v1/tracking_events/{trackingEvent}', null, [401, 200, 200, 200, 404, 200]],
@@ -869,6 +887,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             'orderItem' => ['order_item', null],
             'orderLog' => ['order_log', (new OrderLog())->setOrder($this->ref(Order::class, 'order'))
                 ->setPreviousStatus(Order::STATUS_DRAFT)->setNewStatus(Order::STATUS_NEW)],
+            'dhlShipment' => ['dhl_shipment', (new DhlShipment())->setOrder($this->ref(Order::class, 'order'))
+                ->setProductCode('U')->setPlannedShippingAt(new \DateTime('+1 day'))->setTotalWeight('1.000')],
             'trackingEvent' => ['tracking_event', (new TrackingEvent())->setOrderRef($this->ref(Order::class, 'order'))
                 ->setStatus('in_transit')->setOccurredAt(new \DateTime('-1 day'))],
             'ticket' => ['support_ticket', (new SupportTicket())->setSubject('AM ticket' . $tag)->setMessage('Raised by the authorization matrix.')
