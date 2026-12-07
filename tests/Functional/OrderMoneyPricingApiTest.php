@@ -147,6 +147,32 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertEquals(0.0, $r['body']['items'][0]['discountPercent']);
     }
 
+    public function testAPlacedOrderKeepsItsPricesWhenStaffSaveIt(): void
+    {
+        $placed = $this->order($this->customer, $this->product, 2);
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+        self::assertSame(200.0, $this->amountSpent($this->company));
+
+        // Prices change after the order was placed: a customer price and a campaign.
+        $this->company = $this->attached($this->company);
+        $this->makeClientPrice($this->company, $this->attached($this->product), 60.0);
+        $this->makeDiscount('Later campaign', '-50.0000');
+        $this->em->flush();
+
+        $saved = $this->request('PATCH', '/api/v1/orders/' . $placed['body']['id'], $this->admin, ['notes' => 'checked by staff']);
+        self::assertSame(200, $saved['status'], json_encode($saved['body']));
+        self::assertEquals(100.0, $saved['body']['items'][0]['unitPrice'], 'The placed order is a frozen copy.');
+        self::assertEquals(200.0, $saved['body']['totalAmount']);
+
+        // Cancelling credits back exactly what was debited.
+        $cancelled = $this->request('PATCH', '/api/v1/orders/' . $placed['body']['id'], $this->admin, [
+            'status' => 'canceled',
+            'cancellationReason' => 'Test',
+        ]);
+        self::assertSame(200, $cancelled['status'], json_encode($cancelled['body']));
+        self::assertSame(0.0, $this->amountSpent($this->company));
+    }
+
     public function testClientPriceAboveCatalogIsChargedWithoutADiscount(): void
     {
         $this->makeClientPrice($this->company, $this->product, 120.0);

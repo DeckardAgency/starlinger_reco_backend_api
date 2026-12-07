@@ -189,8 +189,12 @@ final class OrderPriceProcessor implements ProcessorInterface
             $this->assertItemsAvailable($data);
         }
 
-        // Ensure all order items have the correct client-specific prices
-        $this->updateOrderItemPrices($data);
+        // Price the lines: drafts and the order being placed get today's prices. A
+        // placed order is a frozen copy, as in the old shop (product decision,
+        // 7 Dec 2026): a later staff save keeps every line's price and tax, so the
+        // amount credited back on payment or cancellation is the amount debited.
+        // Only lines added afterwards are priced.
+        $this->updateOrderItemPrices($data, !$data->isDraft() && !$becomesSubmitted);
 
         // Order limits bind carts and submissions; an order already in processing
         // keeps the quantities it was accepted with.
@@ -369,7 +373,7 @@ final class OrderPriceProcessor implements ProcessorInterface
     /**
      * Update all order item prices based on client-specific pricing
      */
-    private function updateOrderItemPrices(Order $order): void
+    private function updateOrderItemPrices(Order $order, bool $keepPlacedLines = false): void
     {
         $user = $order->getUser();
         $client = $user?->getClient();
@@ -414,6 +418,11 @@ final class OrderPriceProcessor implements ProcessorInterface
             // Ensure the item has the order reference set
             if ($item->getOrderRef() === null) {
                 $item->setOrderRef($order);
+            }
+
+            if ($keepPlacedLines && $this->isPlacedLine($item)) {
+                $item->setQuantity($item->getQuantity()); // keeps the price, refreshes the subtotal
+                continue;
             }
 
             // Round quantity up to match product's qtyStep when set
@@ -525,10 +534,20 @@ final class OrderPriceProcessor implements ProcessorInterface
             }
         }
 
-        // Apply the same country-derived tax rate to all items
+        // Apply the same country-derived tax rate to all items (lines of a placed
+        // order keep the rate they were placed with)
         foreach ($order->getItems() as $item) {
+            if ($keepPlacedLines && $this->isPlacedLine($item)) {
+                continue;
+            }
             $item->setTaxPercent($countryTaxPercent);
         }
+    }
+
+    /** A line stored with the order before this request (not one added now). */
+    private function isPlacedLine(OrderItem $item): bool
+    {
+        return $item->getId() !== null;
     }
 
     /**
