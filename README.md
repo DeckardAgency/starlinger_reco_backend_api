@@ -209,6 +209,8 @@ database dump is tracked.
   (`/api/v1/orders/export/excel`) takes the same `isDraft`, `isArchived`,
   `status`, `orderNumber` and `user.client.code` and contains the orders the
   caller may see in the list.
+- A numeric id in a URL must be plain digits. Anything else (`1.5`, `1abc`)
+  answers `404`.
 - `POST /api/v1/orders/{id}/tracking/refresh` answers `502` when the carrier
   cannot be reached or does not return tracking data.
 - An order lists its documents in `documents` (`id`, `type`, `createdAt`,
