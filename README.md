@@ -37,10 +37,13 @@ live in separate repositories: the admin app and the customer webshop.
    - set `JWT_PASSPHRASE` (any value; the keypair in step 3 is generated with it)
    - set `DATABASE_URL` to your local MySQL
    - set `JWT_COOKIE_SECURE` to `false` when you work over plain http
-   - remove `MAILER_DSN`, `CLIENT_APP_URL`, `DEFAULT_URI`, `ORDER_ADMIN_EMAIL`
-     and `ORDER_SENDER_EMAIL` to keep the localhost defaults from `.env`, or set
-     them to your own values
-   - `DHL_API_KEY` may stay empty; carrier tracking then returns nothing
+   - remove `MAILER_DSN`, `CLIENT_APP_URL`, `ADMIN_APP_URL`, `DEFAULT_URI`,
+     `ORDER_ADMIN_EMAIL` and `ORDER_SENDER_EMAIL` to keep the localhost defaults
+     from `.env`, or set them to your own values
+   - remove the `DHL_EXPRESS_*` and `ERP_*` lines to keep the defaults from
+     `.env`: empty DHL credentials and `ERP_SEND_MODE=off`. DHL booking is then
+     unavailable, the tracking refresh is skipped and no order is sent to the
+     ERP
 
    `APP_SECRET` must be set on a server. In the `dev` environment `.env.dev`
    supplies a development value.
@@ -94,10 +97,13 @@ php bin/console messenger:consume async scheduler_tracking
 
 - `async` carries all e-mail: order notifications, invitations, password
   resets and support tickets. Without a running worker no e-mail is sent.
+  It also carries the handoff of placed orders to the ERP (see
+  [ERP handoff](#erp-handoff-abas)).
 - `scheduler_tracking` runs the schedule defined in
   `src/Scheduler/TrackingScheduleProvider.php`: carrier tracking refresh
   (interval from `TRACKING_REFRESH_INTERVAL`, default 2 hours) and the daily
-  security token cleanup.
+  security token cleanup. Tracking is read from DHL Express with the
+  `DHL_EXPRESS_*` credentials; without them the refresh does nothing.
 - Messages that fail after three retries land in the `failed` transport.
   Inspect them with `php bin/console messenger:failed:show`.
 
@@ -147,6 +153,10 @@ APP_ENV=test php bin/console app:create-agent-fixtures
 The tests create and delete their own fixtures. The agent fixtures are loaded
 because `ClientAgentApiTest` is skipped without them. The JWT keypair from the
 setup must exist.
+
+No test calls DHL or the ERP middleware. `.env.test` sets `ERP_SEND_MODE=on`
+with a middleware address that does not exist, and the DHL and ERP tests
+replace the HTTP client with canned answers.
 
 CI (`.github/workflows/ci.yml`) runs the same steps against MySQL 8.0, plus
 `composer audit`, `lint:container`, `lint:yaml config`,
@@ -201,6 +211,16 @@ database dump is tracked.
   caller may see in the list.
 - `POST /api/v1/orders/{id}/tracking/refresh` answers `502` when the carrier
   cannot be reached or does not return tracking data.
+- An order lists its documents in `documents` (`id`, `type`, `createdAt`,
+  `url`). A document is downloaded as PDF at
+  `GET /api/v1/orders/{id}/documents/{documentId}` by whoever may read the
+  order; everyone else gets `404`, as for an order that does not exist.
+- `GET /api/v1/delivery-cost/calculate` (`countryId`, `weight`,
+  `deliveryTypeId`) returns the delivery charge for any authenticated user
+  (see [Order numbers and delivery charge](#order-numbers-and-delivery-charge)).
+- DHL shipments (`/api/v1/dhl_shipments`, `/api/v1/orders/{id}/dhl-shipments`)
+  and the ERP state of an order (`/api/v1/orders/{id}/erp`) are for
+  `ROLE_ADMIN` only.
 - Discounts, product discounts, delivery and packaging prices, fuel
   surcharges and import manuals are readable by `ROLE_ADMIN` only. Customers
   get their prices through the product and client product endpoints.
@@ -218,6 +238,129 @@ Defined in `src/Security/Roles.php` and enforced in
 | `ROLE_USER_CLIENT_AGENT` | User of an agent company; orders on behalf of the client companies that company manages. |
 | `ROLE_FINANCE` | Receives the order e-mails of the own company. Reads the orders of the own company; cannot place, draft or submit orders. |
 | `ROLE_ADMIN` | Starlinger staff: master data, pricing, all clients and orders, exports. |
+
+## DHL Express booking
+
+Admins book DHL Express shipments for an order through the MyDHL API
+(`src/Service/Carrier/MyDhl/`). All endpoints need `ROLE_ADMIN`.
+
+- `GET /api/v1/orders/{id}/dhl-shipment/prefill` returns the booking data
+  taken from the order: shipper (the warehouse of the delivery type), receiver
+  (the order's shipping address), the DHL product, and the order lines for the
+  customs declaration. It books nothing.
+- `POST /api/v1/orders/{id}/dhl-shipments` books the shipment. Orders in
+  process, paid or ready for shipment can be booked, one active shipment per
+  order. The waybill number becomes the order's tracking number and the order
+  moves to "ready for shipment". "Shipped" follows from DHL's pickup scan
+  through the tracking refresh, or from the admin.
+- `POST` and `DELETE /api/v1/dhl_shipments/{id}/pickup` book and cancel a
+  courier pickup. `POST /api/v1/dhl_shipments/{id}/cancel` cancels the
+  shipment as long as DHL has not scanned the parcel.
+- `GET /api/v1/dhl_shipments` lists the shipments, including bookings DHL
+  refused, with DHL's reason.
+- The label, and the commercial invoice of a shipment that needs a customs
+  declaration, are stored as PDF in `var/storage/dhl-labels/`, outside
+  `public/`. They are served only by
+  `GET /api/v1/dhl_shipments/{id}/documents/{type}`.
+- A shipment between two countries that are not both in the EU needs a customs
+  declaration: the HS code, country of origin and weight of every order line.
+  HS code and country of origin are kept on the product. Starlinger's EORI
+  number from `DHL_EXPRESS_SHIPPER_EORI` is sent with such a shipment when it
+  is set.
+- Shipper and receiver need a complete address with postal code, a contact
+  name, an e-mail address and a phone number.
+- `DHL_EXPRESS_API_URL` selects the DHL environment. The default is the MyDHL
+  test URL, which books nothing real.
+- Without the `DHL_EXPRESS_*` credentials booking answers with an error and
+  the tracking refresh is skipped.
+
+Check the credentials and the account of an environment with a read-only rates
+call:
+
+```bash
+php bin/console app:dhl:check
+```
+
+See `--help` for the destination and weight options.
+
+## ERP handoff (abas)
+
+Placed orders are handed to Starlinger's ERP middleware, a queue in front of
+abas (`src/Service/Erp/`). `ERP_SEND_MODE` switches the whole integration:
+
+| Mode | What happens |
+|------|--------------|
+| `off` | Nothing is sent or stored. This is the default. |
+| `log` | The message is built, checked and stored in the `erp_log` table. Nothing is sent. |
+| `on` | The message is sent to the middleware. |
+
+There is no abas test system: with `on` every placed order becomes a real abas
+order. A test or staging server must stay on `off` or `log`.
+
+- An order is queued when it is placed, whichever endpoint places it. The
+  worker (`async`) sends it with `POST {ERP_MIDDLEWARE_URL}/cupo/shp0`. A
+  failed send is repeated with growing pauses, from one minute up to four
+  hours. After the last automatic attempt an admin resends the order, or
+  `app:erp:send-pending` picks it up.
+- An order is not sent while it has no numeric order number, the customer
+  company has no abas customer number (client code), a product has no article
+  number, or the delivery type has no remote code for the delivery line. The
+  reason is stored on the order.
+- The middleware answers through three callbacks. They need no login; every
+  call must carry the header `X-Webhook-Token` with the value of
+  `ERP_WEBHOOK_TOKEN`. A missing or wrong token answers `401`; when no token
+  is configured the callbacks answer `503`.
+
+  | Callback | Meaning |
+  |----------|---------|
+  | `GET` or `POST /webhook/ping` | Connection test. The call is logged. |
+  | `POST /webhook/cupo/shp0` | Result: abas created the order (with its reference) or rejected it (with the reason). |
+  | `POST /webhook/cupo/shp0/oc` | The order confirmation is ready. The backend downloads the PDF from the middleware (`ERP_CONFIRMATION_PATH`). |
+
+  A processed message answers `200`, an unknown order `404`, a message that
+  cannot be read `400`, and a confirmation that cannot be downloaded `502`.
+  The middleware must call the https address directly: a redirect would turn
+  the `POST` into a `GET`.
+- The order confirmation is stored as PDF in `var/storage/order-documents/`,
+  outside `public/`, and appears in the order's `documents`. A new order moves
+  to "in process" and that status e-mail carries the PDF; an order that is
+  already further along gets the PDF in an e-mail of its own.
+- Admins see the state, the message and the log of an order at
+  `GET /api/v1/orders/{id}/erp` and send it by hand with
+  `POST /api/v1/orders/{id}/erp/send`.
+- Every message sent and received is kept in the `erp_log` table.
+
+Console commands:
+
+```bash
+php bin/console app:erp:send-pending          # send placed orders that have not reached the middleware
+php bin/console app:erp:fetch-confirmations   # fetch order confirmations the callback did not deliver
+php bin/console app:erp:compare-legacy        # compare our messages with the ones the old webshop sent
+```
+
+`app:erp:send-pending` and `app:erp:fetch-confirmations` are meant for cron
+(see Deployment notes). Both take `--dry-run`. `app:erp:compare-legacy` sends
+nothing and needs `LEGACY_DATABASE_URL`.
+
+## Order numbers and delivery charge
+
+- A draft carries a provisional number that starts with `ORD-`. When the order
+  is placed it gets a plain numeric order number from a counter
+  (`src/Service/OrderNumberSequence.php`). The counter continues the series of
+  the old webshop, because abas stores this number as the webshop order
+  number. `app:import-production` moves the counter past the highest imported
+  number.
+- The delivery charge is calculated like the old webshop did
+  (`src/Service/DeliveryCostCalculator.php`), once for the checkout and for
+  the delivery line sent to abas:
+  1. chargeable weight = product weight x the gross factor of the delivery
+     type (1 when the type has none);
+  2. the price of the weight tier in the DHL zone of the destination country,
+     plus the tier's step price. A cart without weight has no transport price;
+  3. x the fuel surcharge, plus the packaging price for the chargeable weight.
+     The total is rounded up to a whole euro.
+- The charge of an order is fixed when the order is first handed to the ERP,
+  so later changes of the price lists do not alter a placed order.
 
 ## Configuration reference
 
@@ -238,19 +381,28 @@ Defaults are in `.env`; `.env.local.dist` is the template for a server.
 | `MAILER_DSN` | Outgoing mail server. |
 | `LOCK_DSN` | Store used by the lock component. |
 | `CLIENT_APP_URL` | Public URL of the webshop. Used in e-mail links and in the `deepLink` fields. |
+| `ADMIN_APP_URL` | Public URL of the admin app. Used for the order link sent to the ERP. |
 | `ORDER_ADMIN_EMAIL` | Recipient of order and support notifications. |
 | `ORDER_SENDER_EMAIL` | Sender address of outgoing e-mail. |
 | `SUPPORT_EMAIL`, `SUPPORT_PHONE` | Optional. Support contact printed in customer e-mails. |
-| `DHL_API_KEY`, `DHL_API_BASE_URL` | DHL shipment tracking API. |
-| `TRACKING_REFRESH_INTERVAL` | How often the scheduler polls carriers, as a relative date string. |
+| `DHL_EXPRESS_API_URL` | Base URL of the MyDHL API. The default is the test URL, which books nothing real. |
+| `DHL_EXPRESS_USERNAME`, `DHL_EXPRESS_PASSWORD` | MyDHL API login (basic authentication). Quote the password in `.env.local` when it contains special characters. |
+| `DHL_EXPRESS_ACCOUNT_NUMBER` | DHL Express shipper account. |
+| `DHL_EXPRESS_SHIPPER_EORI` | Starlinger's EORI number, sent with shipments that need a customs declaration. |
+| `DHL_EXPRESS_PAPERLESS_TRADE` | `true` once paperless trade is enabled on the DHL account: the commercial invoice is then sent electronically. Otherwise it is printed and attached to the parcel. |
+| `TRACKING_REFRESH_INTERVAL` | How often the scheduler polls DHL for tracking updates, as a relative date string. |
+| `ERP_SEND_MODE` | `off`, `log` or `on`. See [ERP handoff](#erp-handoff-abas). |
+| `ERP_MIDDLEWARE_URL` | Base URL of the ERP middleware, for example `http://<middleware-host>:<port>`. |
+| `ERP_WEBHOOK_TOKEN` | Shared secret the middleware sends in `X-Webhook-Token` with every callback. |
+| `ERP_CONFIRMATION_PATH` | Path on the middleware where the order confirmation PDF is downloaded, with the placeholders `{customerID}` and `{portalRefID}`. |
 | `WKHTMLTOPDF_PATH` | Path of the wkhtmltopdf binary. |
 
 ## Deployment notes
 
 - Run with `APP_ENV=prod`. Secrets (`APP_SECRET`, `JWT_PASSPHRASE`, database and
-  mail credentials, `DHL_API_KEY`) come from `.env.local` on the server or from
-  real environment variables; none are committed. Host names and paths are set
-  by the hosting environment.
+  mail credentials, the DHL Express login, `ERP_WEBHOOK_TOKEN`) come from
+  `.env.local` on the server or from real environment variables; none are
+  committed. Host names and paths are set by the hosting environment.
 - Symfony loads `.env.prod` after `.env.local`, so the committed `.env.prod`
   overrides the server's `.env.local`. It sets `JWT_COOKIE_SECURE=true` and a
   `CORS_ALLOW_ORIGIN` that matches no origin. Every deployment must therefore
@@ -268,6 +420,26 @@ Defaults are in `.env`; `.env.local.dist` is the template for a server.
   `GET /health` reports the number of failed messages.
 - `public/uploads/` holds uploaded files and is not in git. It must be writable
   by PHP and included in backups.
+- `var/storage/dhl-labels/` (DHL labels and commercial invoices) and
+  `var/storage/order-documents/` (order confirmations from the ERP) are not in
+  git either. PHP and the user the cron jobs below run as must be able to
+  write them, the worker must be able to read them, and they must be included
+  in backups.
+- After setting the DHL Express credentials, run `php bin/console app:dhl:check`.
+- When the ERP handoff is in use, run the two catch-up commands from cron, for
+  example:
+
+  ```cron
+  */10 * * * * cd <backend-root> && php bin/console app:erp:fetch-confirmations -q
+  */15 * * * * cd <backend-root> && php bin/console app:erp:send-pending -q
+  ```
+
+  `app:erp:fetch-confirmations` asks the middleware for confirmations of
+  orders that are with abas and have none yet (for 30 days after the order
+  was sent, `--days`). `app:erp:send-pending` sends orders that are still
+  pending or failed; an order is never sent twice. With `ERP_SEND_MODE=on` it
+  sends for real, so schedule it only on the server that is meant to send
+  orders to abas.
 - The security audit log is written to `var/log/audit-YYYY-MM-DD.log` as JSON
   lines, one file per day, and 90 files are kept (`config/packages/monolog.yaml`).
 - Expired password-reset tokens, finished invitations and expired refresh

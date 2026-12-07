@@ -39,9 +39,11 @@ Rules this repository follows. Pull requests that break them are rejected.
   locally (enable once per clone: `git config core.hooksPath .githooks`), and the CI job
   "No database dumps in git" blocks them on every push and pull request.
 - **No credentials in git.** The committed `.env` holds non-secret defaults only;
-  `APP_SECRET`, `JWT_PASSPHRASE` and `DHL_API_KEY` are blank there. Real values live in
-  `.env.local` on the server (gitignored) or in real environment variables.
-  `.env.local.dist` is the template and contains placeholders only.
+  `APP_SECRET`, `JWT_PASSPHRASE`, the DHL Express login (`DHL_EXPRESS_USERNAME`,
+  `DHL_EXPRESS_PASSWORD`, `DHL_EXPRESS_ACCOUNT_NUMBER`) and `ERP_WEBHOOK_TOKEN` are
+  blank there. Real values live in `.env.local` on the server (gitignored) or in real
+  environment variables. `.env.local.dist` is the template and contains placeholders
+  only.
 - **JWT keys exist only on the servers.** `config/jwt/*.pem` is gitignored. Each
   environment generates its own keypair with `php bin/console lexik:jwt:generate-keypair`;
   CI generates a throwaway pair on every run.

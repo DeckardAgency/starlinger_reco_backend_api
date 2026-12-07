@@ -15,10 +15,11 @@ relative to the backend root on the server (`<backend-root>`).
 |---|------|-------|----------------|
 | 1 | Application database (MySQL 8.0) | The database named in `DATABASE_URL` in `.env.local` | Users, companies, products, prices, orders, support tickets, queued e-mails |
 | 2 | Uploaded files | `public/uploads/` | Product images, documentation media, support ticket attachments (`media_directory` in `config/services.yaml`) |
-| 3 | DHL shipping labels | `var/storage/dhl-labels/` | Labels and shipment documents of the DHL Express booking. The folder exists only once that feature is deployed (it is not part of this branch) |
-| 4 | JWT keypair | `config/jwt/private.pem`, `config/jwt/public.pem` | Signs logins. Exists only on the server, never in git. Without it everyone must log in again (no data is lost) |
-| 5 | Environment files of the server | `.env.local`, `.env.prod.local`, and `.env.local.php` if it exists | Database password, `APP_SECRET`, `JWT_PASSPHRASE`, SMTP and DHL credentials, allowed frontend origins |
-| 6 | Security audit log | `var/log/audit-*.log` | 90 days of security events; evidence after an incident |
+| 3 | DHL shipping labels | `var/storage/dhl-labels/` | Labels and commercial invoices of the DHL Express booking; they contain customer addresses. The application creates the folder with the first booking, so it can be missing on a server that has not booked yet |
+| 4 | Order documents | `var/storage/order-documents/` | Order confirmations (PDF) received from the abas ERP and offered to the customer for download; they contain prices and addresses. The database holds the file names, not the files. The application creates the folder with the first confirmation |
+| 5 | JWT keypair | `config/jwt/private.pem`, `config/jwt/public.pem` | Signs logins. Exists only on the server, never in git. Without it everyone must log in again (no data is lost) |
+| 6 | Environment files of the server | `.env.local`, `.env.prod.local`, and `.env.local.php` if it exists | Database password, `APP_SECRET`, `JWT_PASSPHRASE`, SMTP and DHL Express credentials, `ERP_WEBHOOK_TOKEN` and the address of the ERP middleware, allowed frontend origins |
+| 7 | Security audit log | `var/log/audit-*.log` | 90 days of security events; evidence after an incident |
 
 Not backed up, because it is rebuilt from git: application code, `vendor/`, `var/cache/`,
 and both frontends (admin app, webshop).
@@ -37,7 +38,7 @@ A tested database backup is therefore the single recovery path for this system.
 
 | What | Proposal | Confirmed |
 |------|----------|-----------|
-| Full backup of items 1 to 6 | Every night at 02:15 server time | TODO(owner) |
+| Full backup of items 1 to 7 | Every night at 02:15 server time | TODO(owner) |
 | Extra database dump | Before every deployment that changes the database | TODO(owner) |
 | Local copies on the server | 14 days | TODO(owner) |
 | Off-server copies | 30 daily + 12 monthly | TODO(owner) |
@@ -80,8 +81,9 @@ One-time setup:
 
 ```bash
 #!/usr/bin/env bash
-# Nightly backup of the RECO backend: database, uploads, DHL labels, JWT keys,
-# env files and audit logs. Run as root. See docs/security/backup-and-restore.md.
+# Nightly backup of the RECO backend: database, uploads, DHL labels, order
+# documents, JWT keys, env files and audit logs. Run as root.
+# See docs/security/backup-and-restore.md.
 set -euo pipefail
 umask 077
 
@@ -111,9 +113,12 @@ gzip -dc "$work/db.sql.gz" | tail -n 1 | grep -q "Dump completed" \
 # 2. Uploaded files
 tar -C "$APP_ROOT" -czf "$work/uploads.tar.gz" public/uploads
 
-# 3. DHL labels (the folder exists only once the DHL Express booking is deployed)
+# 3. DHL labels and order documents (each folder is created with its first file)
 if [ -d "$APP_ROOT/var/storage/dhl-labels" ]; then
   tar -C "$APP_ROOT" -czf "$work/dhl-labels.tar.gz" var/storage/dhl-labels
+fi
+if [ -d "$APP_ROOT/var/storage/order-documents" ]; then
+  tar -C "$APP_ROOT" -czf "$work/order-documents.tar.gz" var/storage/order-documents
 fi
 
 # 4. Secrets: JWT keypair and env files
@@ -152,6 +157,8 @@ echo "$(date -u +%FT%TZ) backup $stamp complete: $(du -sh "$BACKUP_DIR/$stamp" |
 After the first run, check by hand: the folder `/var/backups/reco/<timestamp>/` exists,
 contains `db.sql.gz.age`, `uploads.tar.gz.age`, `secrets.tar.gz.age`,
 `deployed-commit.txt.age` and `SHA256SUMS`, and the log ends with a `backup ... complete` line.
+`dhl-labels.tar.gz.age` and `order-documents.tar.gz.age` are there as soon as the first
+DHL shipment was booked and the first order confirmation arrived.
 Then do a restore test (section 5): a backup that was never restored is not a backup.
 
 `gpg` can be used instead of `age`: replace the line in step 7 with
@@ -201,8 +208,11 @@ composer install --no-dev --optimize-autoloader
 tar -C <backend-root> -xzf /root/restore/secrets.tar.gz     # config/jwt/*.pem, .env.local, .env.prod.local
 ```
 
-On a new server, check `DATABASE_URL`, `CLIENT_APP_URL` and `DEFAULT_URI` in `.env.local`
-(see `.env.local.dist`) and `CORS_ALLOW_ORIGIN` in `.env.prod.local`. If the backup
+On a new server, check `DATABASE_URL`, `CLIENT_APP_URL`, `ADMIN_APP_URL`, `DEFAULT_URI`
+and `ERP_MIDDLEWARE_URL` in `.env.local` (see `.env.local.dist`) and `CORS_ALLOW_ORIGIN`
+in `.env.prod.local`. If the address of the API changes, the operator of the ERP middleware
+must point its callbacks (`/webhook/...`) at the new address: the order message does not
+carry a callback address. If the backup
 follows a security incident, do **not** reuse the old secrets: create new ones
 (`incident-response.md`, section 4.3 D).
 
@@ -229,16 +239,38 @@ php bin/console messenger:stats
 php bin/console dbal:run-sql "DELETE FROM messenger_messages WHERE queue_name = 'default'"
 ```
 
+The handoff of orders to the ERP needs the same care when `ERP_SEND_MODE=on`, because
+there is no abas test system. Check two things before the worker is started and before
+the `app:erp:send-pending` cron job runs again:
+
+- An order that was handed to abas after the backup was taken is shown as not yet sent
+  by the restored database and would be sent a second time. List what would be sent
+  (this command sends nothing):
+
+  ```bash
+  php bin/console app:erp:send-pending --dry-run
+  ```
+- The counter for order numbers (table `order_number_sequence`) is back at its value
+  from the backup. Numbers given to orders placed after the backup would be given out
+  again, and abas may already hold orders with those numbers. Move the counter past the
+  highest order number abas has received:
+
+  ```bash
+  php bin/console dbal:run-sql "INSERT INTO order_number_sequence (id) VALUES (<highest order number abas has received>)"
+  ```
+- TODO(owner): who at Starlinger confirms which orders abas already has, and how an order that must not be sent again is handled.
+
 **Step 5: Files**
 
 ```bash
 tar -C <backend-root> -xzf /root/restore/uploads.tar.gz        # public/uploads/
-[ -f /root/restore/dhl-labels.tar.gz ] && tar -C <backend-root> -xzf /root/restore/dhl-labels.tar.gz
+[ -f /root/restore/dhl-labels.tar.gz ] && tar -C <backend-root> -xzf /root/restore/dhl-labels.tar.gz            # var/storage/dhl-labels/
+[ -f /root/restore/order-documents.tar.gz ] && tar -C <backend-root> -xzf /root/restore/order-documents.tar.gz  # var/storage/order-documents/
 [ -f /root/restore/audit-logs.tar.gz ] && tar -C <backend-root> -xzf /root/restore/audit-logs.tar.gz
 ```
 
-Make sure the user PHP-FPM runs as can read and write `public/uploads/`, `var/` and
-`config/jwt/`.
+Make sure the user PHP-FPM runs as can read and write `public/uploads/`, `var/`
+(including `var/storage/`) and `config/jwt/`.
 
 - TODO(owner): the user and group PHP-FPM runs as on this server (Ubuntu default: `www-data`), for the `chown` after a restore.
 
@@ -295,7 +327,7 @@ Checklist:
   ```
 - [ ] Unpack `uploads.tar.gz`; open three images, one of them uploaded recently.
 - [ ] Unpack `secrets.tar.gz`; `config/jwt/private.pem`, `config/jwt/public.pem`, `.env.local` and `.env.prod.local` are there.
-- [ ] If possible, start the backend against the restored database and check `/health` and a login. In the test copy, first set `MAILER_DSN=null://null` in `.env.local` and do **not** start the worker, so no e-mail reaches real customers.
+- [ ] If possible, start the backend against the restored database and check `/health` and a login. In the test copy, first set `MAILER_DSN=null://null` and `ERP_SEND_MODE=off` in `.env.local`, empty the `DHL_EXPRESS_*` login values, and do **not** start the worker or any cron job, so no e-mail reaches real customers, no order reaches abas and nothing is booked at DHL.
 - [ ] Measure the time from "start" to "login works"; compare it with the RTO.
 - [ ] Destroy the test machine and every decrypted file.
 - [ ] Record the result below. If anything failed: fix it and repeat the test within two weeks.

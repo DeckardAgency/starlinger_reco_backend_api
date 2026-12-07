@@ -206,8 +206,12 @@ sudo systemctl restart php8.3-fpm reco-messenger
 
 ```bash
 sudo systemctl stop php8.3-fpm        # API answers 502; the admin app and webshop load but cannot log in or show data
-sudo systemctl stop reco-messenger    # no more e-mails, no DHL calls, no scheduled jobs
+sudo systemctl stop reco-messenger    # no more e-mails, no orders handed to the ERP, no DHL tracking refresh, no scheduled jobs
 ```
+
+If the ERP commands are scheduled in cron (`app:erp:send-pending`,
+`app:erp:fetch-confirmations`), they do not depend on these services: disable those cron
+lines as well. While PHP-FPM is stopped the callbacks of the ERP middleware fail too.
 
 To take all three applications offline: `sudo systemctl stop nginx`.
 Back online: `sudo systemctl start php8.3-fpm reco-messenger nginx`, then check `/health`.
@@ -223,7 +227,8 @@ Back online: `sudo systemctl start php8.3-fpm reco-messenger nginx`, then check 
 | `APP_SECRET` | `.env.local` | New value (`php -r 'echo bin2hex(random_bytes(24));'`), `cache:clear`, restart PHP-FPM and the worker |
 | Database password | `DATABASE_URL` in `.env.local`, MySQL user | Change it in MySQL and in `.env.local`, `cache:clear`, restart PHP-FPM and the worker |
 | SMTP password | `MAILER_DSN` in `.env.local` | Change it at the mail provider, then in `.env.local` |
-| DHL API key / DHL Express credentials | `DHL_API_KEY`, `DHL_EXPRESS_*` in `.env.local` | Request new ones from DHL, then update `.env.local` |
+| DHL Express credentials (booking and tracking) | `DHL_EXPRESS_USERNAME`, `DHL_EXPRESS_PASSWORD`, `DHL_EXPRESS_ACCOUNT_NUMBER` in `.env.local` | Request new ones from DHL, then update `.env.local`. Check with `php bin/console app:dhl:check` |
+| ERP webhook token | `ERP_WEBHOOK_TOKEN` in `.env.local`, and the same value in Starlinger's ERP middleware | Agree a new value with the operator of the middleware, then set it in `.env.local`. Until both sides use the same value the callbacks under `/webhook/` are answered with 401 |
 | SSH keys, server passwords | Server, hosting control panel | TODO(owner): procedure with the hosting provider |
 | User passwords (hashes leaked) | `user` table | Force resets for affected accounts, then procedure B |
 
@@ -315,7 +320,7 @@ Review date / participants:
 5. What data and which customers were affected? How do we know?
 6. What worked in the response? What slowed us down?
 7. Notifications sent (NIS 2, GDPR, customers): to whom, when, within the deadline?
-8. Secrets rotated (JWT keys, APP_SECRET, database, SMTP, DHL, SSH): which, when
+8. Secrets rotated (JWT keys, APP_SECRET, database, SMTP, DHL, ERP webhook token, SSH): which, when
 9. Actions to prevent a repeat, each with an owner and a due date
 10. Changes needed in this document, in backup-and-restore.md or in suppliers.md
 ```
