@@ -371,8 +371,9 @@ class Order
 
     /**
      * Net delivery charge, sent to abas as the delivery line (article =
-     * delivery type's remote code). Fixed when the order is first handed to
-     * the ERP so later price-list changes don't alter a placed order.
+     * delivery type's remote code). Fixed when the order is placed, as in the
+     * old shop, so later price-list changes don't alter a placed order; orders
+     * placed without a shipping country get it at the first abas hand-off.
      */
     #[ORM\Column(type: 'float', nullable: true)]
     #[Groups(['order:read'])]

@@ -28,6 +28,7 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
 
     private int $dhlId;
     private int $plainId;
+    private int $noFactorId;
     private int $countryId;
     private int $noTierCountryId;
     private int $noZoneCountryId;
@@ -43,8 +44,10 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
         $stamps = ['created_at' => $now, 'updated_at' => $now];
 
         $this->dhlId = $this->insert('delivery_type', ['name' => 'DHL calc ' . $this->suffix, 'gross_factor' => '1.2000'] + $stamps);
-        // No gross factor: charged by product weight
-        $this->plainId = $this->insert('delivery_type', ['name' => 'Plain calc ' . $this->suffix] + $stamps);
+        // Gross factor 1: the size is the product weight, for testing tier edges directly
+        $this->plainId = $this->insert('delivery_type', ['name' => 'Plain calc ' . $this->suffix, 'gross_factor' => '1.0000'] + $stamps);
+        // No gross factor at all: the old shop counts the size as 0
+        $this->noFactorId = $this->insert('delivery_type', ['name' => 'No factor calc ' . $this->suffix] + $stamps);
 
         $taxTypeId = $this->insert('tax_type', ['name' => 'Calc VAT ' . $this->suffix, 'percent' => '20.00'] + $stamps);
         $this->countryId = $this->country('zone 3', 3, $taxTypeId);
@@ -56,6 +59,8 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
             ['0.0000', '2.5000', '27.53', null, '0.0000', '0.0000'],
             ['2.5000', '5.0000', '30.13', '2.60', '3.0000', '0.5000'],
             ['5.0000', '10.0000', '42.66', '2.13', '5.5000', '0.5000'],
+            // production's zone 1 row for 30-70 kg
+            ['30.0000', '70.0000', '117.29', '1.14', '30.5000', '0.5000'],
         ];
         foreach ([$this->dhlId, $this->plainId] as $deliveryTypeId) {
             foreach ($tiers as [$from, $to, $base, $step, $startsAt, $every]) {
@@ -79,7 +84,11 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
             ] + $stamps);
         }
 
-        foreach ([['0.0000', '1.0001', '8'], ['1.0001', '3.0001', '11'], ['3.0001', '5.0001', '15'], ['5.0001', '10.0001', '19']] as [$from, $to, $price]) {
+        $packaging = [
+            ['0.0000', '1.0001', '8'], ['1.0001', '3.0001', '11'], ['3.0001', '5.0001', '15'], ['5.0001', '10.0001', '19'],
+            ['10.0001', '20.0001', '30'], ['20.0001', '30.0001', '40'], ['30.0001', '40.0001', '51'],
+        ];
+        foreach ($packaging as [$from, $to, $price]) {
             $this->insert('packaging_price', ['name' => 'calc ' . $this->suffix, 'size_from' => $from, 'size_to' => $to, 'price_base' => $price] + $stamps);
         }
     }
@@ -132,13 +141,26 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
         self::assertArrayNotHasKey('message', $result);
     }
 
-    public function testADeliveryTypeWithoutAGrossFactorIsChargedByProductWeight(): void
+    public function testADeliveryTypeWithoutAGrossFactorPaysPackagingOnly(): void
     {
-        // 1.92 kg stays 1.92 kg: same tier and packaging as order 4000061
-        $result = $this->calculate($this->countryId, 1.92, $this->plainId);
+        // Old shop: size = weight x 0, so no tier and the smallest packaging band
+        $result = $this->calculate($this->countryId, 1.92, $this->noFactorId);
 
-        self::assertSame(1.92, $result['chargeableWeight']);
-        self::assertSame(54.0, $result['totalShippingCost']);
+        self::assertSame(0.0, $result['chargeableWeight']);
+        self::assertSame(0.0, $result['deliveryCost']);
+        self::assertSame(8.0, $result['totalShippingCost']);
+    }
+
+    public function testAWeightJustBelowAStepEdgeInFloatingPointGetsNoExtraStep(): void
+    {
+        // 25.425 kg x 1.2 is 30.509999999999998 in floating point, just below the
+        // first step at 30.51 kg. The old shop counts on that unrounded value: no
+        // step, 117.29 x 1.5325 + 51 packaging = 230.75 -> 231 (one step more would be 233).
+        $result = $this->calculate($this->countryId, 25.425, $this->dhlId);
+
+        self::assertSame(117.29, $result['deliveryCost']);
+        self::assertSame(51.0, $result['packagingCost']);
+        self::assertSame(231.0, $result['totalShippingCost']);
     }
 
     /**
@@ -168,15 +190,37 @@ final class DeliveryCostCalculatorTest extends KernelTestCase
         self::assertSame(11.0, $this->calculate($this->countryId, 1.0001, $this->plainId)['packagingCost']);
     }
 
-    public function testMissingPriceDataIsReportedInsteadOfCharged(): void
+    public function testMissingPriceDataStillChargesPackagingLikeTheOldShop(): void
     {
+        // 2 kg x 1.2 = 2.4 kg: no transport price, packaging band 1.0001-3.0001 = 11
         $noTier = $this->calculate($this->noTierCountryId, 2.0, $this->dhlId);
-        self::assertSame(0, $noTier['totalShippingCost']);
+        self::assertSame(0.0, $noTier['deliveryCost']);
+        self::assertSame(11.0, $noTier['totalShippingCost']);
         self::assertSame('No price found for this weight and zone', $noTier['message']);
 
         $noZone = $this->calculate($this->noZoneCountryId, 2.0, $this->dhlId);
-        self::assertSame(0, $noZone['totalShippingCost']);
+        self::assertSame(0.0, $noZone['deliveryCost']);
+        self::assertSame(11.0, $noZone['totalShippingCost']);
         self::assertSame('No DHL zone configured for this country', $noZone['message']);
+    }
+
+    public function testTheNewestFuelSurchargeAppliesEvenBeforeItsDate(): void
+    {
+        // Entered ahead for next month, for another delivery type: the old shop charges it already.
+        $this->insert('fuel_surcharge', [
+            'name' => 'calc next ' . $this->suffix,
+            'delivery_type_id' => $this->plainId,
+            'date' => date('Y-m-d', strtotime('+7 days')),
+            'fuel_surcharge' => '1.6000',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        // order 4000061 again: 27.53 x 1.6 + 11 = 55.05 -> 56
+        $result = $this->calculate($this->countryId, 1.6, $this->dhlId);
+
+        self::assertSame(1.6, $result['fuelSurchargeMultiplier']);
+        self::assertSame(56.0, $result['totalShippingCost']);
     }
 
     /**

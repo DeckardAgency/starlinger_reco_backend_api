@@ -24,7 +24,7 @@ class PackagingPriceRepository extends ServiceEntityRepository
     /**
      * Find price for a specific size range
      */
-    public function findPriceForSize(float $size): ?PackagingPrice
+    public function findPriceForSize(float|string $size): ?PackagingPrice
     {
         return $this->createQueryBuilder('pp')
             ->where('pp.sizeFrom <= :size')

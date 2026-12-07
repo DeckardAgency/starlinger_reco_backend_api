@@ -36,4 +36,47 @@ class OrderItemRepository extends ServiceEntityRepository
 
         return $this->findBy(['orderRef' => $order]);
     }
+    /**
+     * Quantity of each product a company ordered since $since, as the old shop
+     * counts it for its order limit (StarlingerCrmProcessManager::validateQuoteItemQty):
+     * every placed order of the company except cancelled and reversed ones. The
+     * company of a line is its own on-behalf-of client, else the order's, else the
+     * ordering user's company.
+     *
+     * @param int[]|null $productIds null: every product
+     * @return array<int, int> product id => quantity
+     */
+    public function orderedQuantitiesSince(int $clientId, ?array $productIds, \DateTimeInterface $since, ?int $excludeOrderId = null): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        $qb = $this->createQueryBuilder('oi')
+            ->select('IDENTITY(oi.product) AS productId', 'SUM(oi.quantity) AS quantity')
+            ->join('oi.orderRef', 'o')
+            ->leftJoin('o.user', 'u')
+            ->where('o.isDraft = false')
+            ->andWhere('o.status NOT IN (:excluded)')
+            ->andWhere('o.createdAt > :since')
+            ->andWhere('COALESCE(IDENTITY(oi.onBehalfOfClient), IDENTITY(o.onBehalfOfClient), IDENTITY(u.client)) = :client')
+            ->setParameter('excluded', [Order::STATUS_DRAFT, Order::STATUS_CANCELED, Order::STATUS_REVERSAL])
+            ->setParameter('since', $since)
+            ->setParameter('client', $clientId)
+            ->groupBy('oi.product');
+        if ($productIds !== null) {
+            $qb->andWhere('IDENTITY(oi.product) IN (:products)')
+                ->setParameter('products', array_values(array_unique($productIds)));
+        }
+        if ($excludeOrderId !== null) {
+            $qb->andWhere('o.id <> :exclude')->setParameter('exclude', $excludeOrderId);
+        }
+
+        $quantities = [];
+        foreach ($qb->getQuery()->getArrayResult() as $row) {
+            $quantities[(int) $row['productId']] = (int) $row['quantity'];
+        }
+
+        return $quantities;
+    }
 }

@@ -17,17 +17,24 @@ use App\Repository\PackagingPriceRepository;
  * like the old webshop (StarlingerCrmProcessManager::calculateDelivery), because
  * customers and abas are used to those amounts:
  *
- * 1. chargeable weight = product weight x the delivery type's gross factor
- *    (DHL: 1.2, the packed weight);
+ * 1. size = summed product weight x the delivery type's gross factor (DHL: 1.2,
+ *    the packed weight); a type without a gross factor counts as size 0;
  * 2. DHL zone of the destination country x weight tier, plus the tier's step
- *    price; a cart without any weight gets no transport price at all;
- * 3. x the fuel surcharge multiplier, + the packaging price for the chargeable
- *    weight, rounded UP to a whole euro.
+ *    price; no zone, no tier or no weight: no transport price;
+ * 3. x the fuel surcharge multiplier, + the packaging price for the size,
+ *    rounded UP to a whole euro. Packaging is charged even without a transport
+ *    price, as in the old shop.
+ *
+ * Parity rule (product decision, 7 Dec 2026: "same as the old shop"): the
+ * arithmetic runs on the same unrounded floats in the same order as the old
+ * code, and the size goes into the tier and packaging lookups as the old shop
+ * writes it into its SQL (PHP's float-to-string, 14 significant digits). That
+ * way every weight lands on the same tier, step and euro, edge cases included.
  *
  * Checked against the old shop's real orders with `app:erp:compare-legacy`.
  *
  * One calculation for both the checkout display (GET /delivery-cost/calculate)
- * and the delivery line the ERP handoff sends to abas, so they never drift.
+ * and the delivery charge fixed on the order, so they never drift.
  */
 class DeliveryCostCalculator
 {
@@ -45,85 +52,75 @@ class DeliveryCostCalculator
      */
     public function calculate(Country $country, float $weight, ?DeliveryType $deliveryType = null): array
     {
-        $empty = [
-            'deliveryCost' => 0,
-            'fuelSurchargeMultiplier' => 1.0,
-            'fuelSurchargeCost' => 0,
-            'packagingCost' => 0,
-            'totalShippingCost' => 0,
-            'deliveryDays' => null,
-        ];
-
-        $dhlZone = $country->getDhlZone();
-        if ($dhlZone === null) {
-            return $empty + ['message' => 'No DHL zone configured for this country'];
-        }
-
         $deliveryType ??= $this->deliveryTypeRepository->findDefault()
             ?? ($this->deliveryTypeRepository->findActive()[0] ?? null);
         if (!$deliveryType) {
-            return $empty + ['message' => 'No delivery type available'];
+            return [
+                'deliveryCost' => 0,
+                'fuelSurchargeMultiplier' => 1.0,
+                'fuelSurchargeCost' => 0,
+                'packagingCost' => 0,
+                'totalShippingCost' => 0,
+                'deliveryDays' => null,
+                'message' => 'No delivery type available',
+            ];
         }
 
-        $grossFactor = self::grossFactor($deliveryType);
-        // Rounded only to drop float noise (6 x 1.2 = 7.199999...), so tier edges behave.
-        $chargeableWeight = round(max(0.0, $weight) * $grossFactor, 6);
+        $size = $weight > 0 ? $weight * self::grossFactor($deliveryType) : 0.0;
 
-        // A cart without any weight has nothing to look up: the old shop charges packaging only.
-        $deliveryPrice = null;
-        $deliveryCost = 0.0;
-        if ($chargeableWeight > 0) {
-            $deliveryPrice = $this->deliveryPriceRepository->findPriceForWeightAndZone($deliveryType, $chargeableWeight, $dhlZone);
-            if (!$deliveryPrice) {
-                return $empty + [
-                    'deliveryTypeName' => $deliveryType->getName(),
-                    'dhlZone' => $dhlZone,
-                    'weight' => $weight,
-                    'chargeableWeight' => $chargeableWeight,
-                    'message' => 'No price found for this weight and zone',
-                ];
-            }
-            $deliveryCost = round(self::tierPrice($deliveryPrice, $chargeableWeight), 2);
-        }
+        $dhlZone = $country->getDhlZone();
+        $deliveryPrice = ($size > 0 && $dhlZone !== null)
+            ? $this->deliveryPriceRepository->findPriceForWeightAndZone($deliveryType, self::asSqlNumber($size), $dhlZone)
+            : null;
+        $transport = $deliveryPrice ? self::tierPrice($deliveryPrice, $size) : 0.0;
 
-        $fuelSurcharge = $this->fuelSurchargeRepository->findLatestForDeliveryType($deliveryType);
+        $fuelSurcharge = $this->fuelSurchargeRepository->findCurrent();
         $fuelSurchargeMultiplier = $fuelSurcharge ? (float) $fuelSurcharge->getFuelSurcharge() : 1.0;
-        $fuelSurchargeCost = round($deliveryCost * $fuelSurchargeMultiplier - $deliveryCost, 2);
 
-        $packagingPrice = $this->packagingPriceRepository->findPriceForSize($chargeableWeight);
-        $packagingCost = $packagingPrice ? round((float) $packagingPrice->getPriceBase(), 2) : 0.0;
+        $packagingPrice = $this->packagingPriceRepository->findPriceForSize(self::asSqlNumber($size));
+        $packaging = $packagingPrice ? (float) $packagingPrice->getPriceBase() : 0.0;
 
-        return [
-            'deliveryCost' => $deliveryCost,
+        $result = [
+            // Breakdown for display; the charge itself is totalShippingCost.
+            'deliveryCost' => round($transport, 2),
             'fuelSurchargeMultiplier' => $fuelSurchargeMultiplier,
-            'fuelSurchargeCost' => $fuelSurchargeCost,
-            'packagingCost' => $packagingCost,
-            // Whole euros, rounded up (the inner round only removes float noise such as 54.000000001).
-            'totalShippingCost' => (float) ceil(round($deliveryCost * $fuelSurchargeMultiplier + $packagingCost, 6)),
+            'fuelSurchargeCost' => round($transport * $fuelSurchargeMultiplier - $transport, 2),
+            'packagingCost' => round($packaging, 2),
+            'totalShippingCost' => (float) ceil($transport * $fuelSurchargeMultiplier + $packaging),
             'deliveryDays' => $deliveryPrice?->getDeliveryDays(),
             'deliveryTypeName' => $deliveryType->getName(),
             'dhlZone' => $dhlZone,
             'weight' => $weight,
-            'chargeableWeight' => $chargeableWeight,
+            'chargeableWeight' => round($size, 6),
         ];
+
+        // Informational only: the old shop charges packaging in both cases.
+        if ($dhlZone === null) {
+            $result['message'] = 'No DHL zone configured for this country';
+        } elseif ($size > 0 && !$deliveryPrice) {
+            $result['message'] = 'No price found for this weight and zone';
+        }
+
+        return $result;
     }
 
     /**
-     * The delivery type's gross factor; a type without one is charged by product weight.
+     * The delivery type's gross factor. Like the old shop, a type without one
+     * makes the size 0 (packaging only).
      */
     public static function grossFactor(?DeliveryType $deliveryType): float
     {
         $factor = (float) $deliveryType?->getGrossFactor();
 
-        return $factor > 0 ? $factor : 1.0;
+        return $factor > 0 ? $factor : 0.0;
     }
 
     /**
-     * Tier base price plus its step price. Same rule as the old shop: the first
-     * step is due from 0.01 kg above (stepStartsAt - forEveryNextSize), then one
-     * more for every further forEveryNextSize.
+     * Tier base price plus its step price. Same rule and same float arithmetic as
+     * the old shop: the first step is due from 0.01 kg above (stepStartsAt -
+     * forEveryNextSize), then one more for every further forEveryNextSize.
      */
-    private static function tierPrice(DeliveryPrice $deliveryPrice, float $chargeableWeight): float
+    private static function tierPrice(DeliveryPrice $deliveryPrice, float $size): float
     {
         $price = (float) $deliveryPrice->getPriceBase();
 
@@ -135,10 +132,18 @@ class DeliveryCostCalculator
         }
 
         $firstStepFrom = $stepStartsAt - $stepSize + 0.01;
-        $extra = $chargeableWeight >= $firstStepFrom ? $chargeableWeight - $firstStepFrom : 0.0;
+        $extra = $size >= $firstStepFrom ? $size - $firstStepFrom : 0.0;
 
-        // 1e-9 keeps an exact multiple (1.5 / 0.5) from landing just below the whole number.
-        return $price + $stepPrice * floor($extra / $stepSize + 1e-9);
+        return $price + $stepPrice * floor($extra / $stepSize);
+    }
+
+    /**
+     * The size as the old shop puts it into its SQL: PHP's float-to-string
+     * (precision 14), so 6 x 1.2 = 7.199999999999999 is looked up as 7.2.
+     */
+    private static function asSqlNumber(float $size): string
+    {
+        return (string) $size;
     }
 
     /**
@@ -157,14 +162,14 @@ class DeliveryCostCalculator
         return (float) $this->calculate($country, self::orderWeight($order), $order->getDeliveryType())['totalShippingCost'];
     }
 
-    /** Summed item weight in kg (Product::getWeightKg, as the checkout sums it). */
+    /** Summed item weight in kg, unrounded and in item order, as the old shop sums it. */
     public static function orderWeight(Order $order): float
     {
         $weight = 0.0;
         foreach ($order->getItems() as $item) {
-            $weight += $item->getQuantity() * ($item->getProduct()?->getWeightKg() ?? 0.0);
+            $weight += ($item->getProduct()?->getWeightKg() ?? 0.0) * $item->getQuantity();
         }
 
-        return round($weight, 3);
+        return $weight;
     }
 }

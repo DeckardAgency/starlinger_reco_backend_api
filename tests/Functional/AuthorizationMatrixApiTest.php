@@ -270,6 +270,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/orders/{id}{._format}_patch' => ['PATCH', '/api/v1/orders/{draft}', ['notes' => 'Matrix'], [401, 200, 200, 403, 404, 200]],
         '_api_/orders/{id}{._format}_delete' => ['DELETE', '/api/v1/orders/{+draft}', null, [401, 204, 204, 403, 404, 204]],
         'order_checkout' => ['POST', '/api/v1/orders/checkout', 'checkout', [401, 201, 201, 403, 201, 201]],
+        // Own company only without clientId; another company is a 403 (OrderQuantityWindowApiTest).
+        'order_limits' => ['GET', '/api/v1/order-limits', null, self::READ_ANY_USER],
         '_api_/drafts_get_collection' => ['GET', '/api/v1/drafts', null, self::READ_ANY_USER],
         // Drafts are personal: only the user who owns the draft may save or submit it.
         '_api_/orders/{id}/save-draft_post' => ['POST', '/api/v1/orders/{draft}/save-draft', [], [401, 201, 403, 403, 403, 403]],

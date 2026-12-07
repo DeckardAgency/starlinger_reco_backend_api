@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Serializer;
 
 use App\Entity\Client;
+use App\Entity\ClientProductPrice;
 use App\Entity\Product;
 use App\Entity\User;
 use App\Security\ClientAgentAuthorization;
 use App\Serializer\ProductDiscountNormalizer;
 use App\Service\DiscountResolver;
 use App\Service\PriceAdjuster;
+use App\Service\PriceCalculator;
 use App\Service\PricingClientResolver;
 use App\Service\ResolvedAdjustments;
 use App\Service\ResolvedDiscount;
@@ -44,12 +46,47 @@ final class ProductDiscountNormalizerTest extends TestCase
             'id' => 1,
             'name' => 'Blade',
             'price' => 100.0,
+            'hasCustomerPrice' => false,
             'hasDiscount' => false,
             'campaignDiscountPercent' => 0,
             'discountedPrice' => null,
             'discountSource' => null,
         ], $data);
         self::assertSame($this->company, $this->resolvedFor, 'priced for the current user\'s company');
+    }
+
+    public function testTheCustomersOwnPriceIsShownAgainstTheRegularPrice(): void
+    {
+        // Old shop: "Your price 80.00", "Regular price 100.00"; the order charges 80.00.
+        $data = $this->normalize(ResolvedAdjustments::none(), ['price' => 100.0], 100.0, 80.0);
+
+        self::assertSame(100.0, $data['price']);
+        self::assertTrue($data['hasCustomerPrice']);
+        self::assertTrue($data['hasDiscount']);
+        self::assertSame(80.0, $data['discountedPrice']);
+        self::assertSame(20.0, $data['campaignDiscountPercent']);
+        self::assertSame('customer_price', $data['discountSource']);
+    }
+
+    public function testADiscountComesOnTopOfTheCustomersOwnPrice(): void
+    {
+        // Same chain as the order line: 80.00 - round(8.00) = 72.00 against the catalogue price.
+        $data = $this->normalize(new ResolvedAdjustments(null, new ResolvedDiscount(-10.0, null, 'campaign')), ['price' => 100.0], 100.0, 80.0);
+
+        self::assertSame(100.0, $data['price']);
+        self::assertSame(72.0, $data['discountedPrice']);
+        self::assertSame(28.0, $data['campaignDiscountPercent']);
+        self::assertSame('campaign', $data['discountSource']);
+    }
+
+    public function testACustomerPriceAboveTheCatalogueIsTheShownPrice(): void
+    {
+        $data = $this->normalize(ResolvedAdjustments::none(), ['price' => 100.0], 100.0, 120.0);
+
+        self::assertSame(120.0, $data['price'], 'The order charges 120.00.');
+        self::assertTrue($data['hasCustomerPrice']);
+        self::assertFalse($data['hasDiscount']);
+        self::assertNull($data['discountedPrice']);
     }
 
     public function testPercentageDiscountShowsBadgeAndDiscountedPrice(): void
@@ -160,14 +197,19 @@ final class ProductDiscountNormalizerTest extends TestCase
     }
 
     /** @param array<string, mixed> $inner */
-    private function normalize(ResolvedAdjustments $adjustments, array $inner, float $productPrice = 0.0): array
+    private function normalize(ResolvedAdjustments $adjustments, array $inner, float $productPrice = 0.0, ?float $customerPrice = null): array
     {
-        return $this->normalizer($adjustments, $inner)->normalize((new Product())->setPrice($productPrice), 'jsonld');
+        return $this->normalizer($adjustments, $inner, $customerPrice)->normalize((new Product())->setPrice($productPrice), 'jsonld');
     }
 
     /** @param array<string, mixed> $inner */
-    private function normalizer(ResolvedAdjustments $adjustments, array $inner): ProductDiscountNormalizer
+    private function normalizer(ResolvedAdjustments $adjustments, array $inner, ?float $customerPrice = null): ProductDiscountNormalizer
     {
+        $prices = $this->createStub(PriceCalculator::class);
+        $prices->method('getClientProductPrice')->willReturn(
+            $customerPrice !== null ? (new ClientProductPrice())->setPrice($customerPrice) : null
+        );
+
         $discounts = $this->createStub(DiscountResolver::class);
         $discounts->method('resolveAdjustments')->willReturnCallback(function (Product $product, ?Client $client) use ($adjustments) {
             ++$this->resolverCalls;
@@ -196,7 +238,7 @@ final class ProductDiscountNormalizerTest extends TestCase
             return $inner;
         });
 
-        $normalizer = new ProductDiscountNormalizer($discounts, new PriceAdjuster(), $clientResolver);
+        $normalizer = new ProductDiscountNormalizer($discounts, new PriceAdjuster(), $clientResolver, $prices);
         $normalizer->setNormalizer($innerNormalizer);
 
         return $normalizer;

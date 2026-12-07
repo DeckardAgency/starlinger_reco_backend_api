@@ -73,6 +73,31 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame(160.0, $this->amountSpent($this->company), 'The budget is debited with what the client pays.');
     }
 
+    public function testTheCatalogueShowsTheClientPriceTheOrderCharges(): void
+    {
+        $this->makeClientPrice($this->company, $this->product, 80.0);
+        $this->makeDiscount('Campaign', '-10.0000');
+        $this->em->flush();
+
+        $shown = $this->request('GET', '/api/v1/products/' . $this->product->getId(), $this->customer);
+        $charged = $this->order($this->customer, $this->product, 1);
+
+        self::assertSame(200, $shown['status'], json_encode($shown['body']));
+        self::assertSame(201, $charged['status'], json_encode($charged['body']));
+        // Old shop: "Your price" next to the "Regular price".
+        self::assertTrue($shown['body']['hasCustomerPrice']);
+        self::assertEquals(100.0, $shown['body']['price'], 'Regular price');
+        // 80.00 - round(8.00) = 72.00, the same chain as the order line
+        self::assertEquals(72.0, $shown['body']['discountedPrice']);
+        self::assertEquals($charged['body']['items'][0]['unitPrice'], $shown['body']['discountedPrice']);
+
+        $other = $this->makeUser('other', ['ROLE_CLIENT'], $this->attached($this->other));
+        $this->em->flush();
+        $forOthers = $this->request('GET', '/api/v1/products/' . $this->product->getId(), $other);
+        self::assertFalse($forOthers['body']['hasCustomerPrice'], 'Another company does not see it.');
+        self::assertNull($forOthers['body']['discountedPrice']);
+    }
+
     public function testClientPriceWithItsOwnDiscountPercentage(): void
     {
         $this->makeClientPrice($this->company, $this->product, 80.0)->setDiscountPercentage(25.0);
@@ -205,6 +230,9 @@ final class OrderMoneyPricingApiTest extends WebTestCase
     public function testQuantityIsRoundedUpToTheOrderStepButNotPastTheLimit(): void
     {
         $stepped = $this->makeProduct('STEP', 10.0)->setQtyStep(5)->setQuoteItemLimit(12);
+        // A second product: the company's first order already counts against the
+        // limit of the first one for 14 days.
+        $other = $this->makeProduct('STEP2', 10.0)->setQtyStep(5)->setQuoteItemLimit(12);
         $this->em->flush();
 
         $rounded = $this->order($this->customer, $stepped, 7);
@@ -212,7 +240,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame(10, $rounded['body']['items'][0]['quantity']);
 
         // 11 would round to 15; the webshop stops at the limit and so does the API.
-        $clamped = $this->order($this->customer, $stepped, 11);
+        $clamped = $this->order($this->customer, $other, 11);
         self::assertSame(201, $clamped['status'], json_encode($clamped['body']));
         self::assertSame(12, $clamped['body']['items'][0]['quantity']);
     }

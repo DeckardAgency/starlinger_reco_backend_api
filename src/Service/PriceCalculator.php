@@ -19,6 +19,14 @@ class PriceCalculator implements ResetInterface
      */
     private array $prefetchedPrices = [];
 
+    /**
+     * Clients whose custom prices are ALL in $prefetchedPrices: a product missing
+     * from the map has no custom price, without another query.
+     *
+     * @var array<int, true>
+     */
+    private array $completeClients = [];
+
     public function __construct(
         private ClientProductPriceRepository $clientProductPriceRepository
     ) {}
@@ -30,6 +38,27 @@ class PriceCalculator implements ResetInterface
     public function reset(): void
     {
         $this->prefetchedPrices = [];
+        $this->completeClients = [];
+    }
+
+    /**
+     * Load every custom price of a client with one query (a catalogue page shows
+     * many products for the same client).
+     */
+    public function prefetchAllClientPrices(Client $client): void
+    {
+        $clientId = $client->getId();
+        if ($clientId === null || isset($this->completeClients[$clientId])) {
+            return;
+        }
+
+        foreach ($this->clientProductPriceRepository->findBy(['client' => $client]) as $clientProductPrice) {
+            $productId = $clientProductPrice->getProduct()?->getId();
+            if ($productId !== null) {
+                $this->prefetchedPrices[$clientId][$productId] = $clientProductPrice;
+            }
+        }
+        $this->completeClients[$clientId] = true;
     }
 
     /**
@@ -97,6 +126,8 @@ class PriceCalculator implements ResetInterface
             && \array_key_exists($productId, $this->prefetchedPrices[$clientId])
         ) {
             $clientProductPrice = $this->prefetchedPrices[$clientId][$productId];
+        } elseif ($clientId !== null && isset($this->completeClients[$clientId])) {
+            $clientProductPrice = null;
         } else {
             $clientProductPrice = $this->clientProductPriceRepository->findCustomPrice($client, $product);
         }

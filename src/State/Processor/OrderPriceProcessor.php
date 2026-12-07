@@ -11,7 +11,9 @@ use App\Entity\User;
 use App\Message\OrderCreatedMessage;
 use App\Message\OrderStatusChangedMessage;
 use App\Security\ClientAgentAuthorization;
+use App\Service\DeliveryCostCalculator;
 use App\Service\DiscountResolver;
+use App\Service\OrderQuantityLimit;
 use App\Service\PriceAdjuster;
 use App\Service\PriceCalculator;
 use Doctrine\ORM\EntityManagerInterface;
@@ -53,7 +55,9 @@ final class OrderPriceProcessor implements ProcessorInterface
         private Security $security,
         private MessageBusInterface $messageBus,
         private WorkflowInterface $orderStateMachine,
-        private ClientAgentAuthorization $agentAuth
+        private ClientAgentAuthorization $agentAuth,
+        private DeliveryCostCalculator $deliveryCostCalculator,
+        private OrderQuantityLimit $orderQuantityLimit,
     ) {
     }
 
@@ -194,7 +198,27 @@ final class OrderPriceProcessor implements ProcessorInterface
             $this->assertQuantitiesWithinLimits($data);
         }
 
+        // A draft placed now gets today as its order date: in the old shop an order
+        // exists from the moment it is placed, and the 14-day order limit counts from it.
+        if ($becomesSubmitted && !$isNewOrder) {
+            $data->setCreatedAt(new \DateTime());
+        }
+
+        // The old shop's 14-day order limit per company. Staff orders are exempt,
+        // like the other cart rules.
+        if ($becomesSubmitted && !$this->security->isGranted('ROLE_ADMIN')) {
+            $this->assertWithinOrderWindow($data);
+        }
+
         $data->calculateTotalAmount();
+
+        // The delivery charge is fixed when the order is placed, as in the old shop
+        // (product decision, 7 Dec 2026), from the same calculation the checkout
+        // showed. Null when there is no shipping country yet; the abas hand-off
+        // then calculates it as a fallback.
+        if ($becomesSubmitted) {
+            $data->setDeliveryCost($this->deliveryCostCalculator->forOrder($data));
+        }
 
         $this->logger->info('Order prices calculated', [
             'order_id' => $data->getId(),
@@ -316,6 +340,25 @@ final class OrderPriceProcessor implements ProcessorInterface
                     $item->getQuantity()
                 ));
             }
+        }
+
+        if (count($violations) > 0) {
+            throw new ValidationException($violations);
+        }
+    }
+
+    private function assertWithinOrderWindow(Order $order): void
+    {
+        $violations = new ConstraintViolationList();
+        foreach ($this->orderQuantityLimit->violations($order) as $violation) {
+            $violations->add(new ConstraintViolation(
+                $violation['message'],
+                null,
+                [],
+                $order,
+                sprintf('items[%d].quantity', $violation['index']),
+                $violation['quantity']
+            ));
         }
 
         if (count($violations) > 0) {
