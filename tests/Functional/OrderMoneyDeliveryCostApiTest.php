@@ -247,6 +247,16 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
 
         self::assertSame(200, $saved['status'], json_encode($saved['body']));
         self::assertEquals($shown['body']['totalShippingCost'], $saved['body']['deliveryCost']);
+
+        // The order printout shows items, delivery and the net total like the old shop.
+        $order = $this->em->find(\App\Entity\Order::class, $placed['body']['id']);
+        $pdf = self::getContainer()->get('twig')->render('pdf/order.html.twig', ['order' => $order, 'generatedAt' => new \DateTime()]);
+        $euros = static fn (float $amount): string => number_format($amount, 2, ',', '.') . ' €';
+        self::assertStringContainsString('Total items:</span>', $pdf);
+        self::assertStringContainsString($euros(100.0), $pdf);
+        self::assertStringContainsString($euros((float) $shown['body']['totalShippingCost']), $pdf);
+        self::assertStringContainsString('Total value without 20 % VAT:</span>', $pdf);
+        self::assertStringContainsString($euros(100.0 + (float) $shown['body']['totalShippingCost']), $pdf);
     }
 
     public function testCountryIsRequiredAndMustExist(): void

@@ -128,13 +128,14 @@
         }
 
         .total-row {
-            display: inline-block;
-            width: 300px;
+            display: block;
+            margin-left: auto;
+            width: 360px;
         }
 
         .total-label {
             display: inline-block;
-            width: 200px;
+            width: 250px;
             font-weight: bold;
             color: #495057;
         }
@@ -146,6 +147,11 @@
             font-size: 18px;
             font-weight: bold;
             color: #495057;
+        }
+
+        .total-value--small {
+            font-size: 14px;
+            font-weight: normal;
         }
 
         .footer {
@@ -278,10 +284,21 @@
         </tbody>
     </table>
 
+    {# Net amounts as the old shop shows them: items + delivery, VAT not added #}
     <div class="total-section">
+        {% if order.deliveryCost is not null %}
+            <div class="total-row">
+                <span class="total-label">Total items:</span>
+                <span class="total-value total-value--small">{{ order.totalAmount|number_format(2, ',', '.') }} €</span>
+            </div>
+            <div class="total-row">
+                <span class="total-label">Delivery:</span>
+                <span class="total-value total-value--small">{{ order.deliveryCost|number_format(2, ',', '.') }} €</span>
+            </div>
+        {% endif %}
         <div class="total-row">
-            <span class="total-label">Total Amount:</span>
-            <span class="total-value">{{ order.totalAmount|number_format(2, ',', '.') }} €</span>
+            <span class="total-label">Total value without 20 % VAT:</span>
+            <span class="total-value">{{ (order.totalAmount + (order.deliveryCost ?? 0))|number_format(2, ',', '.') }} €</span>
         </div>
     </div>
 </div>
