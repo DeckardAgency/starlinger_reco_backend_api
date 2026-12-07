@@ -530,6 +530,25 @@ final class ValidationApiTest extends WebTestCase
         self::assertNull($this->em->find(Client::class, $this->ids['client'])->getDescription());
     }
 
+    public function testAnIdMustBePlainDigitsEvenWhenItStartsWithAnExistingId(): void
+    {
+        $id = (string) $this->ids['client'];
+        $response = $this->raw('GET', '/api/v1/clients/' . $id, $this->users['admin'], null, null);
+        self::assertSame(200, $response['status'], 'the client itself is readable');
+
+        // A cast to int would read every one of these as the existing client.
+        foreach ([$id . '.5', $id . 'abc', $id . '%27%20OR%20%271%27=%271', $id . '%20', '+' . $id, '0x' . $id] as $almost) {
+            $response = $this->raw('GET', '/api/v1/clients/' . $almost, $this->users['admin'], null, null);
+            self::assertSame(404, $response['status'], 'GET /api/v1/clients/' . $almost);
+
+            $response = $this->raw('PATCH', '/api/v1/clients/' . $almost, $this->users['admin'], '{"description":"x"}', 'application/merge-patch+json');
+            self::assertSame(404, $response['status'], 'PATCH /api/v1/clients/' . $almost);
+        }
+
+        $this->em->clear();
+        self::assertNull($this->em->find(Client::class, $this->ids['client'])->getDescription(), 'nothing was written');
+    }
+
     public function testUnknownItemsAndNonNumericIdsAreNotFound(): void
     {
         foreach (['clients', 'users', 'products', 'orders', 'addresses', 'countries', 'discounts', 'order_items', 'tracking_events'] as $resource) {
