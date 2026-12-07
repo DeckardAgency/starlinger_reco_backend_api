@@ -141,7 +141,8 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         self::assertSame(
             [
                 self::ADMIN_INBOX => 'New Order Received: #' . $number,
-                $this->customer->getEmail() => 'Your Starlinger Order #' . $number . ' Confirmation',
+                // The old shop's subject
+                $this->customer->getEmail() => 'Order confirmation #' . $number . ' - ' . $this->company->getName(),
                 $finance->getEmail() => 'Order placed: #' . $number,
             ],
             $this->subjectsByRecipient()
@@ -149,6 +150,14 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         self::assertArrayNotHasKey($inactiveFinance->getEmail(), $this->subjectsByRecipient());
         self::assertArrayNotHasKey($foreignFinance->getEmail(), $this->subjectsByRecipient());
         self::assertArrayNotHasKey($colleague->getEmail(), $this->subjectsByRecipient());
+
+        // The customer's confirmation carries the old shop's content.
+        $confirmation = (string) $this->sentTo($this->customer->getEmail())->getHtmlBody();
+        foreach (['Thank you for your order!', 'Payment information', 'Delivery address:', 'Billing address:', 'Item code',
+                  $this->product->getPartNo(), 'Subtotal:', 'Total value', 'Retention of Ownership',
+                  'GENERAL TERMS OF DELIVERY of 08-06-2020'] as $expected) {
+            self::assertStringContainsString($expected, $confirmation);
+        }
 
         foreach ($this->sent as $email) {
             self::assertSame(self::SENDER, $email->getFrom()[0]->getAddress());
@@ -591,6 +600,17 @@ final class EmailNotificationHandlersTest extends KernelTestCase
     }
 
     /** @return array<string, string> recipient address to subject */
+    private function sentTo(string $address): \Symfony\Component\Mime\Email
+    {
+        foreach ($this->sent as $email) {
+            if ($email->getTo()[0]->getAddress() === $address) {
+                return $email;
+            }
+        }
+
+        self::fail('No email was sent to ' . $address);
+    }
+
     private function subjectsByRecipient(): array
     {
         $map = [];

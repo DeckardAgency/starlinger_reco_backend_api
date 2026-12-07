@@ -42,32 +42,152 @@
         .signature {
             margin-top: 24px;
         }
+        .order-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 12px 0;
+            font-size: 13px;
+        }
+        .order-table th {
+            background-color: #f3f3f3;
+            text-align: left;
+            padding: 4px;
+            border-bottom: 1px solid #999999;
+        }
+        .order-table td {
+            padding: 4px;
+            border-bottom: 1px solid #cccccc;
+            vertical-align: top;
+        }
+        .order-table .num {
+            text-align: right;
+            white-space: nowrap;
+        }
+        .totals td {
+            border-bottom: none;
+        }
+        .totals .label {
+            text-align: right;
+            color: #a4a4a4;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .totals .grand {
+            text-align: right;
+            color: #000000;
+            text-transform: uppercase;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .totals .grand-value {
+            text-align: right;
+            color: #c91208;
+            font-size: 16px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .legal {
+            font-size: 12px;
+            color: #4e515a;
+        }
     </style>
 </head>
 <body>
+{# The old shop's confirmation (email template "1. Order confirmation" + piece
+   order_confirmation.html.twig), English texts as the old shop translates them. #}
+{% set shipping = shippingAddressEntity ?? null %}
+{% set company = companyName ?? null %}
+{% set deliveryCost = order.deliveryCost %}
+{% set money = 2 %}
     <div class="email-container">
         <div class="email-content">
-            <p>Dear {{ user.fullName }},</p>
-
-            <p>Thank you for submitting your order #{{ order.orderNumber }} with Starlinger. We have received your request and it is now being processed. You can find the details of your order below:</p>
+            <p><strong>Thank you for your order!</strong></p>
+            <p>Your order has been successfully received.</p>
 
             <div class="order-info">
-                <p><strong>Order ID:</strong> {{ order.orderNumber }}</p>
-                <p><strong>Order Date:</strong> {{ order.createdAt|date('d M Y, H:i') }}</p>
-                <p><strong>Items Ordered:</strong></p>
+                <p><strong>Order date:</strong> {{ order.createdAt|date('d.m.Y') }}<br>
+                   <strong>Order number:</strong> {{ order.orderNumber }}</p>
+            </div>
+
+            <p>Dear Customer {{ company ?? user.fullName }},</p>
+            <p>Your shipment will be ready for delivery soon. We will notify you as soon as it is sent to the delivery address.</p>
+            <p>You can track the status of your order in your <a href="{{ base_url }}/customer/orders/{{ order.id }}">user account</a>.</p>
+
+            <p><strong>Payment information</strong></p>
+            <table class="order-table">
+                <tr>
+                    <td><strong>Payment type:</strong><br>{{ order.paymentType ? order.paymentType.name : '-' }}</td>
+                    <td><strong>Delivery method:</strong><br>{{ order.deliveryType ? order.deliveryType.name : '-' }}</td>
+                </tr>
+                <tr>
+                    <td>
+                        <strong>Delivery address:</strong><br>
+                        {{ order.shippingAddress ?? '-' }}
+                        {% if shipping and shipping.name %}<br>Contact person: {{ shipping.name }}{% endif %}
+                        {% if shipping and shipping.phone %}<br>Contact phone: {{ shipping.phone }}{% endif %}
+                    </td>
+                    <td>
+                        <strong>Billing address:</strong><br>
+                        {% if company %}{{ company }}, {% endif %}{{ order.billingAddress ?? '-' }}
+                    </td>
+                </tr>
+            </table>
+
+            <table class="order-table">
+                <thead>
+                    <tr>
+                        <th>Item code</th>
+                        <th>Article</th>
+                        <th class="num">Unit price</th>
+                        <th class="num">Quantity</th>
+                        <th class="num">Item total</th>
+                    </tr>
+                </thead>
+                <tbody>
                 {% for item in order.items %}
-                <p style="margin-left: 20px;">• {{ item.product.name }} - Quantity: {{ item.quantity }}{% if item.unitPrice > 0 %} - €{{ item.unitPrice|number_format(2) }}{% endif %}</p>
+                    <tr>
+                        <td>{{ item.product.partNo }}</td>
+                        <td>{{ item.product.name }}</td>
+                        <td class="num">{{ item.unitPrice|number_format(money, ',', '.') }} €</td>
+                        <td class="num">{{ item.quantity }}</td>
+                        <td class="num">{{ item.subtotal|number_format(money, ',', '.') }} €</td>
+                    </tr>
                 {% endfor %}
+                </tbody>
+                <tbody class="totals">
+                    <tr>
+                        <td colspan="3" class="label">Subtotal:</td>
+                        <td colspan="2" class="num"><strong>{{ order.totalAmount|number_format(money, ',', '.') }} €</strong></td>
+                    </tr>
+                    {% if deliveryCost is not null %}
+                    <tr>
+                        <td colspan="3" class="label">Delivery:</td>
+                        <td colspan="2" class="num"><strong>{{ deliveryCost|number_format(money, ',', '.') }} €</strong></td>
+                    </tr>
+                    {% endif %}
+                    <tr>
+                        <td colspan="3" class="grand">
+                            {% if shipping and shipping.country and shipping.country.code|lower == 'at' %}Total value without 20 % VAT:{% else %}Total value:{% endif %}
+                            {% if shipping and shipping.city %}<br>DAP {{ shipping.city }} according to ICC IncoTerms 2020{% endif %}
+                        </td>
+                        <td colspan="2" class="grand-value">{{ (order.totalAmount + (deliveryCost ?? 0))|number_format(money, ',', '.') }} €</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            {% if order.notes %}
+                <p><strong>Note:</strong><br><span style="color: #7f0000;">{{ order.notes }}</span></p>
+            {% endif %}
+
+            <div class="legal">
+                <p><strong>Retention of Ownership</strong></p>
+                <p>Upon delivery of the GOODS, the ownership right to same shall not be transferred to BUYER until BUYER has remitted 100% of the Contractual price. BUYER shall fulfill the legal prerequisites and measures necessary to establish the retention of ownership in favor of SELLER.</p>
+                <p>It is further agreed between the Parties that in case of any amounts not being paid by BUYER in full or at all, SELLER shall be entitled to retain any amount paid by the BUYER as liquidated damages in case of the Contract being cancelled.</p>
+                <p>SELLER may for the purpose of recovery of the GOODS enter upon any premises where they are stored or where they are reasonably thought to be stored and may repossess the same.</p>
+                <p><strong>THIS ORDER CONFIRMATION IS GOVERNED BY THE GENERAL TERMS OF DELIVERY of 08-06-2020 WHICH ARE ALREADY IN YOUR HANDS, EXCEPT WHERE SPECIAL ARRANGEMENTS HAVE BEEN AGREED IN WRITING!</strong></p>
             </div>
 
-            <p>You can follow the progress of your order in your account: <a href="{{ base_url }}/customer/orders/{{ order.id }}">View order details</a></p>
-
-            <p>We will keep you updated on the status of your order. If you have any questions, please don't hesitate to contact our support team at <a href="mailto:{{ supportEmail ?? 'support@starlinger.com' }}">{{ supportEmail ?? 'support@starlinger.com' }}</a>{% if supportPhone %} or call us at {{ supportPhone }}{% endif %}.</p>
-
-            <div class="signature">
-                <p>Thank you for choosing Starlinger.</p>
-                <p>Sincerely,<br>The Starlinger Team</p>
-            </div>
+            <p>If you have any questions, please contact our support team at <a href="mailto:{{ supportEmail ?? 'support@starlinger.com' }}">{{ supportEmail ?? 'support@starlinger.com' }}</a>{% if supportPhone %} or call us at {{ supportPhone }}{% endif %}.</p>
         </div>
     </div>
 </body>
