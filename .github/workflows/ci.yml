@@ -71,6 +71,10 @@ jobs:
   #    Do NOT switch this to doctrine:migrations:migrate: the committed migrations
   #    cannot build the schema from an empty database (Version20260423210006
   #    fails on a foreign key).
+  #  - order_number_sequence is a plain counter table, not an entity (see the
+  #    schema_filter in doctrine.yaml), so schema:create does not know it. It is
+  #    created here with the statement of migration Version20261117120000 and
+  #    starts at 4000000, like on a database without numbered orders.
   #  - The tests create and delete their own fixtures; no seed data is imported.
   #    app:create-agent-fixtures is loaded because ClientAgentApiTest is skipped
   #    without it.
@@ -130,6 +134,8 @@ jobs:
         run: |
           php bin/console doctrine:database:create --if-not-exists
           php bin/console doctrine:schema:create
+          php bin/console dbal:run-sql "CREATE TABLE order_number_sequence (id INT UNSIGNED AUTO_INCREMENT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci ENGINE = InnoDB"
+          php bin/console dbal:run-sql "INSERT INTO order_number_sequence (id) VALUES (4000000)"
           php bin/console messenger:setup-transports
 
       - name: Load the client-agent demo fixtures

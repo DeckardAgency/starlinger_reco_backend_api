@@ -209,8 +209,8 @@ class Client
      */
     #[ORM\ManyToMany(targetEntity: Client::class, inversedBy: 'managedByAgents')]
     #[ORM\JoinTable(name: 'client_agent_managed_clients',
-        joinColumns: [new ORM\JoinColumn(name: 'agent_client_id', referencedColumnName: 'id')],
-        inverseJoinColumns: [new ORM\JoinColumn(name: 'managed_client_id', referencedColumnName: 'id')]
+        joinColumns: [new ORM\JoinColumn(name: 'agent_client_id', referencedColumnName: 'id', onDelete: 'CASCADE')],
+        inverseJoinColumns: [new ORM\JoinColumn(name: 'managed_client_id', referencedColumnName: 'id', onDelete: 'CASCADE')]
     )]
     #[Groups(['client:read:details', 'client:write'])]
     #[ApiProperty(readableLink: false, writableLink: false)]
