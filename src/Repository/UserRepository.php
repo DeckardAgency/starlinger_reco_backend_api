@@ -72,4 +72,25 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
             $this->getEntityManager()->flush();
         }
     }
+
+    /**
+     * Whether an account other than $exceptId has $value as its e-mail or username
+     * ($field). The column collation compares case-insensitively, like the login.
+     */
+    public function otherAccountHasLogin(string $field, string $value, ?int $exceptId): bool
+    {
+        if (!in_array($field, ['email', 'username'], true)) {
+            throw new \InvalidArgumentException('Unknown login field ' . $field);
+        }
+
+        $query = $this->createQueryBuilder('u')
+            ->select('COUNT(u.id)')
+            ->where(sprintf('u.%s = :value', $field))
+            ->setParameter('value', $value);
+        if ($exceptId !== null) {
+            $query->andWhere('u.id <> :id')->setParameter('id', $exceptId);
+        }
+
+        return (int) $query->getQuery()->getSingleScalarResult() > 0;
+    }
 }

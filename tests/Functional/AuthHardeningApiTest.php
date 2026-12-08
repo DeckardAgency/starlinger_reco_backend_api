@@ -173,11 +173,60 @@ final class AuthHardeningApiTest extends WebTestCase
 
         self::assertSame(401, $this->refresh($refresh)['status'], 'refresh must be refused');
 
-        // Control: the very same refresh token works once the account is active again,
-        // so the 401 above really came from the account state.
+        // Deactivation deleted the refresh token: switching the account on again does
+        // not bring it back for whoever still holds it (a lost device). A new login works.
         $this->reload($user)->setIsActive(true);
         $this->em->flush();
-        self::assertContains($this->refresh($refresh)['status'], [200, 204]);
+        self::assertSame(401, $this->refresh($refresh)['status']);
+        self::assertSame(0, $this->countRefreshTokens($user));
+        self::assertContains($this->login($user->getEmail(), self::PASSWORD)['status'], [200, 204]);
+    }
+
+    public function testAnEMailChangeOrADeletionEndsTheRefreshSessions(): void
+    {
+        $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
+        $renamed = $this->makeUser('renamed', ['ROLE_CLIENT'], $this->companyA);
+        $deleted = $this->makeUser('deleted', ['ROLE_CLIENT'], $this->companyA);
+        $renamedToken = $this->makeRefreshToken($renamed);
+        $deletedToken = $this->makeRefreshToken($deleted);
+        $oldEmail = $renamed->getEmail();
+        $deletedEmail = $deleted->getEmail();
+
+        $patch = $this->request('PATCH', '/api/v1/users/' . $renamed->getId(), $admin, ['email' => 'renamed-new-' . $this->suffix . '@example.test']);
+        self::assertSame(200, $patch['status'], json_encode($patch['body']));
+        self::assertSame(401, $this->refresh($renamedToken)['status']);
+
+        self::assertSame(204, $this->request('DELETE', '/api/v1/users/' . $deleted->getId(), $admin)['status']);
+
+        // A new account on the address of the deleted one (created on it, so no e-mail
+        // change revokes anything) is not reachable with the old token.
+        $this->makeUser('deleted', ['ROLE_CLIENT'], $this->companyA);
+        self::assertSame(401, $this->refresh($deletedToken)['status']);
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM refresh_tokens WHERE username IN (:a, :b)',
+            ['a' => $oldEmail, 'b' => $deletedEmail]
+        ));
+    }
+
+    public function testAUsernameCannotBeAnotherAccountsEMailAndTheOtherWayRound(): void
+    {
+        $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
+        $colleague = $this->makeUser('colleague', ['ROLE_CLIENT'], $this->companyA);
+        $other = $this->makeUser('other', ['ROLE_CLIENT'], $this->companyA);
+        $other->setUsername('other-alias-' . $this->suffix);
+        $this->em->flush();
+
+        $asUsername = $this->request('PATCH', '/api/v1/users/' . $colleague->getId(), $admin, ['username' => strtoupper($other->getEmail())]);
+        self::assertSame(422, $asUsername['status'], json_encode($asUsername['body']));
+        self::assertSame(['username'], array_column($asUsername['body']['violations'] ?? [], 'propertyPath'));
+
+        $asEmail = $this->request('PATCH', '/api/v1/users/' . $colleague->getId(), $admin, ['email' => 'other-alias-' . $this->suffix]);
+        self::assertSame(422, $asEmail['status'], json_encode($asEmail['body']));
+        self::assertContains('email', array_column($asEmail['body']['violations'] ?? [], 'propertyPath'));
+
+        // A username equal to the account's own e-mail is fine.
+        $own = $this->request('PATCH', '/api/v1/users/' . $colleague->getId(), $admin, ['username' => $colleague->getEmail()]);
+        self::assertSame(200, $own['status'], json_encode($own['body']));
     }
 
     // --- password policy --------------------------------------------------------

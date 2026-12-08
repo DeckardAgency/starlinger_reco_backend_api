@@ -17,6 +17,7 @@ use App\Filter\UserSearchFilter;
 use App\Repository\UserRepository;
 use App\State\Processor\UserPasswordHasher;
 use App\Validator\ActiveUserLimit;
+use App\Validator\UniqueLoginIdentifier;
 use App\Validator\PasswordPolicy;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -60,6 +61,7 @@ use App\Security\Roles;
 #[ORM\Table(name: '`user`')]
 #[UniqueEntity('email')]
 #[UniqueEntity('username', message: 'This username is already taken.')]
+#[UniqueLoginIdentifier]
 #[ActiveUserLimit]
 class User implements UserInterface, PasswordAuthenticatedUserInterface
 {

@@ -5,6 +5,7 @@ namespace App\Service;
 use App\Entity\PasswordResetToken;
 use App\Entity\User;
 use App\Repository\PasswordResetTokenRepository;
+use App\Security\SessionRevoker;
 use App\Validator\PasswordPolicy;
 use Doctrine\ORM\EntityManagerInterface;
 use Monolog\Attribute\WithMonologChannel;
@@ -30,6 +31,7 @@ class PasswordResetService
         private LoggerInterface $logger,
         private ValidatorInterface $validator,
         private AuditLogger $audit,
+        private SessionRevoker $sessions,
         private string $clientAppUrl,
         private string $mailFromAddress,
         private string $mailFromName
@@ -221,9 +223,7 @@ class PasswordResetService
 
         // Revoke any outstanding refresh tokens so a previously-stolen token cannot
         // survive the reset (access tokens are stateless and expire on their own).
-        $this->entityManager->createQuery(
-            'DELETE FROM App\Entity\RefreshToken r WHERE r.username = :username'
-        )->setParameter('username', $user->getUserIdentifier())->execute();
+        $this->sessions->revokeRefreshTokens($user->getUserIdentifier());
 
         $this->audit->log('password.reset.completed', [
             'target_email' => $user->getEmail(),

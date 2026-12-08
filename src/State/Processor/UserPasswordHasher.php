@@ -8,6 +8,7 @@ use ApiPlatform\Validator\Exception\ValidationException;
 use App\Entity\User;
 use App\Message\UserAccountCreatedMessage;
 use App\Security\Roles;
+use App\Security\SessionRevoker;
 use App\Service\AuditLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -28,7 +29,8 @@ final  class UserPasswordHasher implements ProcessorInterface
         private readonly Security $security,
         private readonly EntityManagerInterface $entityManager,
         private readonly MessageBusInterface $messageBus,
-        private readonly AuditLogger $audit
+        private readonly AuditLogger $audit,
+        private readonly SessionRevoker $sessions,
     )
     {
     }
@@ -83,12 +85,7 @@ final  class UserPasswordHasher implements ProcessorInterface
         // stolen one cannot outlive the change (same as PasswordResetService). Keyed
         // on the previous e-mail too, in case it was changed in the same request.
         if (!$isNewUser) {
-            $this->entityManager->createQuery(
-                'DELETE FROM App\Entity\RefreshToken r WHERE r.username IN (:usernames)'
-            )->setParameter('usernames', array_values(array_unique(array_filter([
-                $result->getUserIdentifier(),
-                $previous?->getUserIdentifier(),
-            ]))))->execute();
+            $this->sessions->revokeRefreshTokens($result->getUserIdentifier(), $previous?->getUserIdentifier());
 
             $this->audit->log('password.changed', [
                 'target_email' => $result->getEmail(),
