@@ -63,6 +63,8 @@ final class OrderPriceProcessor implements ProcessorInterface
             return $this->persistProcessor->process($data, $operation, $uriVariables, $context);
         }
 
+        $this->assertItemsBelongToThisOrder($data);
+
         $authenticatedUser = $this->security->getUser();
         $modifiedBy = null;
 
@@ -612,6 +614,33 @@ final class OrderPriceProcessor implements ProcessorInterface
                 'This order has already been submitted and can no longer be changed (%s).',
                 implode(', ', array_unique($changed))
             ));
+        }
+    }
+
+    /**
+     * An `items` entry may name an existing line (IRI, nested "@id" or "id"); API
+     * Platform then loads it and Order::addItem moves it into this order. That would
+     * change another order behind the rules above, which look only at the order being
+     * written: a placed order would lose a line while its totals, budget debit and abas
+     * payload stay as they are. A line therefore never leaves the order it belongs to,
+     * for admins too.
+     */
+    private function assertItemsBelongToThisOrder(Order $order): void
+    {
+        $items = $order->getItems();
+        if ($items instanceof PersistentCollection && !$items->isInitialized()) {
+            return; // the request did not touch the lines
+        }
+
+        $unitOfWork = $this->entityManager->getUnitOfWork();
+        foreach ($items as $item) {
+            if (!$unitOfWork->isInIdentityMap($item)) {
+                continue; // a new line
+            }
+            $persistedOrder = $unitOfWork->getOriginalEntityData($item)['orderRef'] ?? null;
+            if ($persistedOrder !== null && $persistedOrder !== $order) {
+                throw new AccessDeniedHttpException('An order line of another order cannot be moved into this order.');
+            }
         }
     }
 

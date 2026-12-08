@@ -24,9 +24,10 @@ use Symfony\Bundle\SecurityBundle\Security;
  * A user without a client is restricted to their own records, never everyone's,
  * mirroring the null-client handling in ClientOwnershipExtension.
  *
- * This guards reads and item lookups. Cross-tenant create/attach on write
- * (e.g. POSTing an OrderItem onto another client's order) is blocked by
- * OrderAccessVoter via securityPostDenormalize on the write operations.
+ * This guards reads and item lookups, IRI resolution in a request body included:
+ * a line of another company's order does not resolve. Inside the own company,
+ * OrderPriceProcessor refuses a line that belongs to another order, and the
+ * order PATCH and DELETE operations check OrderAccessVoter.
  */
 final class OrderClientExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface
 {

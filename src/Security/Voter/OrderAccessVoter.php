@@ -9,12 +9,12 @@ use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
 
 /**
- * Tenant-ownership check for the Order family, used on write operations via
- * securityPostDenormalize. After denormalization the submitted object carries its
- * linked order (directly or through orderRef), so this catches
- * cross-tenant create/attach that the read-side Doctrine extension cannot see
- * (there is no query on a plain POST). Admins pass; a user with a client must match
- * the owning order's client; a user without a client must be the order's own user.
+ * Tenant-ownership check for the Order family: the `security` of the order PATCH
+ * and DELETE operations (`is_granted('OWN_ORDER', object)`) and the PDF and document
+ * controllers. Admins pass; a user with a client must match the owning order's
+ * client; a user without a client must be the order's own user. Lines named in the
+ * `items` of an order write are checked by OrderPriceProcessor (a line never leaves
+ * the order it belongs to).
  */
 class OrderAccessVoter extends Voter
 {

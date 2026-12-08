@@ -302,6 +302,47 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         }
     }
 
+    public function testLineOfAPlacedOrderCannotBeMovedIntoAnotherOrder(): void
+    {
+        $placedLine = (int) $this->dbValue('SELECT id FROM order_item WHERE order_ref_id = :o', ['o' => $this->orderA->getId()]);
+        $draftLine = (int) $this->dbValue('SELECT id FROM order_item WHERE order_ref_id = :o', ['o' => $this->draftA->getId()]);
+        $placedIri = '/api/v1/order_items/' . $placedLine;
+
+        // A colleague's new draft, by bare IRI and by nested "@id"; an admin as well.
+        foreach (['colleague' => $this->adminA, 'admin' => $this->admin] as $label => $user) {
+            foreach ([$placedIri, ['@id' => $placedIri]] as $item) {
+                $create = $this->request('POST', '/api/v1/orders', $user, ['isDraft' => true, 'items' => [$item]]);
+                self::assertSame(403, $create['status'], $label . ': ' . json_encode($create['body']));
+            }
+        }
+
+        // The owner's own draft. A bare IRI loads the line and is refused; an "id" entry does
+        // not load it (it becomes a new line without a product and fails validation).
+        $draftUrl = $this->iri('orders', $this->draftA);
+        $attempts = [[403, [$placedIri]], [422, [['id' => $placedLine]]], [422, [['id' => $placedIri]]]];
+        foreach ($attempts as [$expected, $items]) {
+            $patch = $this->request('PATCH', $draftUrl, $this->userA, ['items' => $items]);
+            self::assertSame($expected, $patch['status'], json_encode($items) . ': ' . json_encode($patch['body']));
+        }
+
+        self::assertSame($this->orderA->getId(), (int) $this->dbValue(
+            'SELECT order_ref_id FROM order_item WHERE id = :i',
+            ['i' => $placedLine]
+        ), 'the line must stay in the placed order');
+        self::assertSame(1, (int) $this->dbValue(
+            'SELECT COUNT(*) FROM order_item WHERE order_ref_id = :o',
+            ['o' => $this->orderA->getId()]
+        ));
+
+        // Control: naming the draft's own line keeps working.
+        $own = $this->request('PATCH', $draftUrl, $this->userA, ['items' => ['/api/v1/order_items/' . $draftLine]]);
+        self::assertSame(200, $own['status'], json_encode($own['body']));
+        self::assertSame($this->draftA->getId(), (int) $this->dbValue(
+            'SELECT order_ref_id FROM order_item WHERE id = :i',
+            ['i' => $draftLine]
+        ));
+    }
+
     // --- order logs ---------------------------------------------------------------
 
     public function testOrderLogsOfAnotherCompanyAreHidden(): void
