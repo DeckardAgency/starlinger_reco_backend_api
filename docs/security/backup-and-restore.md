@@ -176,6 +176,18 @@ uploads; then do only the matching steps). Write down the time of every step.
 - [ ] Decide which backup to restore: the newest one from **before** the damage.
 - [ ] If the old database still exists, dump it before overwriting it, even when it is damaged.
 - [ ] Stop the services that write data: `sudo systemctl stop reco-messenger php8.3-fpm`.
+- [ ] Pause the two abas cron lines (`app:erp:send-pending` and `app:erp:fetch-confirmations`, see `README.md`): comment them out with `crontab -e` for the user they run as. Otherwise the next run, at most 15 minutes after the import, sends restored orders to abas again as real orders (`incident-response.md`, section 4.3, says the same). They go back in at the end of step 6, after the checks of step 4.
+- [ ] On a new server, check the prerequisites first (list below).
+
+**Prerequisites of a new server**
+
+- [ ] PHP 8.3 with PHP-FPM and Composer, and the extensions CI installs (`PHP_EXTENSIONS` in `.github/workflows/ci.yml`; check with `php -m`).
+- [ ] MySQL 8.0 (the version the code and CI are built for).
+- [ ] nginx with TLS certificates for the API, webshop and admin host names.
+- [ ] `wkhtmltopdf` (order PDFs), `age` (backups), `git`.
+- [ ] Node 24 (`.nvmrc` of the two frontends) for the webshop's server-side rendering (`reco-ssr`) and to build the two frontends.
+- [ ] The repositories to check out (backend, admin app, webshop) and the access to clone them.
+- TODO(owner): where the systemd units (`reco-messenger`, `reco-ssr`) and the nginx configuration are kept, so they can be recreated.
 
 **Step 1: Get and decrypt the backup** (the private key is needed)
 
@@ -192,12 +204,18 @@ Remove the private key from the server again when the restore is finished.
 **Step 2: Code** (skip if the application is still installed and intact)
 
 Check out the backend at the commit from `deployed-commit.txt`, so the code matches the
-database, then install the dependencies:
+database, then install the dependencies. `APP_ENV=prod` matters: before step 3 restores
+`.env.local`, the committed `.env` says `dev`, and composer's `cache:clear` would then boot
+the dev kernel, whose bundles `--no-dev` does not install, and stop with an error.
+
+Run every console command of this procedure as the user PHP-FPM runs as (see step 5),
+for example `sudo -u www-data php bin/console ...`, not as root: commands run as root
+leave `var/cache` owned by root and PHP-FPM cannot write it.
 
 ```bash
 cd <backend-root>
 git checkout <commit from deployed-commit.txt>
-composer install --no-dev --optimize-autoloader
+APP_ENV=prod composer install --no-dev --optimize-autoloader
 ```
 
 - TODO(owner): the normal deployment procedure for the three applications (the deploy scripts are not in the repositories): link or describe it here, including how the admin app and webshop are built and how `reco-ssr` is started.
@@ -210,32 +228,47 @@ tar -C <backend-root> -xzf /root/restore/secrets.tar.gz     # config/jwt/*.pem, 
 
 On a new server, check `DATABASE_URL`, `CLIENT_APP_URL`, `ADMIN_APP_URL`, `DEFAULT_URI`
 and `ERP_MIDDLEWARE_URL` in `.env.local` (see `.env.local.dist`) and `CORS_ALLOW_ORIGIN`
-in `.env.prod.local`. If the address of the API changes, the operator of the ERP middleware
+in `.env.prod.local`. If `.env.local.php` exists, Symfony reads only that file: delete
+it, or regenerate it with `composer dump-env prod` after editing `.env.local`. If the
+host names change, the two frontends must be rebuilt with the new API address
+(`apiBaseUrl` in `src/environments/environment.prod.ts` and `environment.staging.ts` of
+the admin app and the webshop), and the webshop's SSR process needs the new `APP_ORIGIN`
+and `API_ORIGIN`. If the address of the API changes, the operator of the ERP middleware
 must point its callbacks (`/webhook/...`) at the new address: the order message does not
 carry a callback address. If the backup
 follows a security incident, do **not** reuse the old secrets: create new ones
 (`incident-response.md`, section 4.3 D).
 
 If the JWT keys are missing or must not be reused: set `JWT_PASSPHRASE` in `.env.local`
-and run `php bin/console lexik:jwt:generate-keypair`. All users then log in again.
+and run `php bin/console lexik:jwt:generate-keypair --overwrite` (without `--overwrite`
+it stops when the restored keys are there). All users then log in again.
 
 **Step 4: Database**
 
 ```bash
 mysql -e "CREATE DATABASE IF NOT EXISTS <db-name> CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 gunzip -c /root/restore/db.sql.gz | mysql <db-name>
+# On a new server: the application user of DATABASE_URL and the backup user (section 3)
+mysql -e "CREATE USER IF NOT EXISTS '<app-user>'@'localhost' IDENTIFIED BY '<password from DATABASE_URL>'"
+mysql -e "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, DROP, REFERENCES, LOCK TABLES ON <db-name>.* TO '<app-user>'@'localhost'"
+mysql -e "CREATE USER IF NOT EXISTS 'reco_backup'@'localhost' IDENTIFIED BY '<password from /root/.my.cnf>'"
+mysql -e "GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES ON <db-name>.* TO 'reco_backup'@'localhost'"
 ```
 
 Do **not** run `doctrine:migrations:migrate` or `doctrine:schema:update` to "repair" the
 schema: the dump already contains the complete schema and the list of applied migrations.
 
 Messages that were waiting to be sent when the backup was taken are in the dump and would
-be sent again when the worker starts (duplicate order e-mails). Look at them first:
+be sent again when the worker starts (duplicate order e-mails, and abas handoffs). Look at
+them first. Drop the waiting abas handoffs unless each was checked against abas; drop the
+rest too unless they are known to be still needed:
 
 ```bash
 cd <backend-root>
 php bin/console messenger:stats
-# To drop the waiting messages instead of sending them:
+# Default: drop the waiting abas handoffs (SendOrderToErpMessage)
+php bin/console dbal:run-sql "DELETE FROM messenger_messages WHERE queue_name = 'default' AND body LIKE '%SendOrderToErpMessage%'"
+# To drop every waiting message instead of sending it:
 php bin/console dbal:run-sql "DELETE FROM messenger_messages WHERE queue_name = 'default'"
 ```
 
@@ -285,9 +318,11 @@ sudo systemctl restart reco-ssr            # webshop server-side rendering
 sudo systemctl reload nginx
 ```
 
+Only now, after the checks of step 4, put the two abas cron lines back (`crontab -e`).
+
 **Step 7: Verify**
 
-- [ ] `curl -s https://<api-host>/health` returns `{"status":"ok","db":true,"failedMessages":0}`.
+- [ ] `curl -s https://<api-host>/health` returns `"status":"ok"` (see `incident-response.md`, section 2.2, for "degraded").
 - [ ] `systemctl status reco-messenger reco-ssr php8.3-fpm nginx`: all active.
 - [ ] Log in to the admin app. Open a user list and an order.
 - [ ] Log in to the webshop as a customer. Open a product with an image (checks `public/uploads/`), put it in the cart.
@@ -301,6 +336,7 @@ sudo systemctl reload nginx
 - [ ] Tell the customer IT contact what was restored, from which backup, and which period of data is missing.
 - [ ] Orders and changes made after the backup are lost: agree with the customer how they are re-entered.
 - [ ] Delete `/root/restore` (it holds unencrypted data and secrets).
+- [ ] On a new server: recreate the backup job (section 3: `/root/.my.cnf`, the script, `/etc/cron.d/reco-backup`, the public key in `AGE_RECIPIENT`).
 - [ ] Run the backup script once and confirm it completes.
 - [ ] Record the restore in the table in section 5.
 
