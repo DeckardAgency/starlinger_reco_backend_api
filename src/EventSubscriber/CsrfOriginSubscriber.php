@@ -21,9 +21,9 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *  - Safe methods (GET/HEAD/OPTIONS) are never checked.
  *  - Requests without the BEARER cookie are skipped: API clients that
  *    authenticate with the Authorization header are not exposed to CSRF.
- *    Login and refresh are the exception: they issue the cookies, so a foreign
- *    page must not drive them either (it could log the visitor into another
- *    account), and they are checked with or without a cookie.
+ *    Login, refresh and logout are the exception: they issue or end the cookies,
+ *    so a foreign page must not drive them either (it could log the visitor into
+ *    another account, or out), and they are checked with or without a cookie.
  *  - Only enforced when an Origin header is present. Browsers always send Origin
  *    on cross-site POST/PUT/PATCH/DELETE, so a mismatching Origin is rejected
  *    while same-origin requests that omit it pass.
@@ -32,8 +32,8 @@ final class CsrfOriginSubscriber implements EventSubscriberInterface
 {
     private const AUTH_COOKIE = 'BEARER';
     private const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
-    /** Routes that issue the auth cookies: checked even without a BEARER cookie. */
-    private const SESSION_ROUTES = ['api_login_check', 'gesdinet_jwt_refresh_token'];
+    /** Routes that issue or end the auth cookies: checked even without a BEARER cookie. */
+    private const SESSION_ROUTES = ['api_login_check', 'gesdinet_jwt_refresh_token', 'api_logout'];
 
     public function __construct(private readonly string $allowedOriginRegex)
     {

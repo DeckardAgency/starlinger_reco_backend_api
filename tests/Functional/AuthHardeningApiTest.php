@@ -476,7 +476,7 @@ final class AuthHardeningApiTest extends WebTestCase
         $user = $this->makeUser('logout', ['ROLE_CLIENT'], $this->companyA);
         $this->makeRefreshToken($user);
 
-        $this->request('POST', '/api/logout', $user, []);
+        $this->request('POST', '/api/token/refresh/logout', $user, []);
         $response = $this->client->getResponse();
         self::assertSame(200, $response->getStatusCode());
 

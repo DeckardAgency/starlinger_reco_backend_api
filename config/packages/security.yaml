@@ -80,6 +80,15 @@ security:
             refresh_jwt:
                 check_path: /api/token/refresh
 
+        # Logout comes after the access token has expired as often as before: on the
+        # jwt firewall it answered 401 and left the refresh token alive. Its path lies
+        # below the refresh cookie's path, so that cookie arrives; LogoutController
+        # identifies and ends the session itself.
+        logout:
+            pattern: ^/api/token/refresh/logout$
+            stateless: true
+            security: false
+
         api:
             pattern: ^/api
             stateless: true

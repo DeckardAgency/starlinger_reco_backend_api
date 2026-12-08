@@ -427,6 +427,8 @@ final class AuthFlowsApiTest extends WebTestCase
 
     // --- logout -----------------------------------------------------------------
 
+    private const LOGOUT = '/api/token/refresh/logout';
+
     public function testLogoutEndsTheCookieSessionAndKillsTheRefreshToken(): void
     {
         $user = $this->makeUser('logout', ['ROLE_CLIENT'], $this->makeClient('A'));
@@ -434,7 +436,7 @@ final class AuthFlowsApiTest extends WebTestCase
         $bearer = (string) $login['cookies']['BEARER']->getValue();
         $refresh = (string) $login['cookies']['refresh_token']->getValue();
 
-        $logout = $this->call('POST', '/api/logout', [], ['BEARER' => $bearer], ['HTTP_ORIGIN' => self::ALLOWED_ORIGIN]);
+        $logout = $this->call('POST', self::LOGOUT, [], ['BEARER' => $bearer], ['HTTP_ORIGIN' => self::ALLOWED_ORIGIN]);
 
         self::assertSame(200, $logout['status']);
         self::assertTrue($logout['cookies']['BEARER']->isCleared());
@@ -451,15 +453,37 @@ final class AuthFlowsApiTest extends WebTestCase
         $this->makeRefreshToken($user);
         $bearer = $this->bearer($user);
 
-        $forged = $this->call('POST', '/api/logout', [], ['BEARER' => $bearer], ['HTTP_ORIGIN' => 'https://attacker.example']);
+        $forged = $this->call('POST', self::LOGOUT, [], ['BEARER' => $bearer], ['HTTP_ORIGIN' => 'https://attacker.example']);
 
         self::assertSame(403, $forged['status']);
         self::assertSame(1, $this->countRefreshTokens($user), 'a cross-site request cannot log the user out');
     }
 
-    public function testLogoutWithoutASessionIsUnauthorized(): void
+    public function testLogoutAfterTheAccessTokenExpiredStillEndsTheSession(): void
     {
-        self::assertSame(401, $this->call('POST', '/api/logout', [])['status']);
+        $user = $this->makeUser('late', ['ROLE_CLIENT'], $this->makeClient('A'));
+        $login = $this->login($user->getEmail(), self::PASSWORD);
+        $refresh = (string) $login['cookies']['refresh_token']->getValue();
+        $otherDevice = $this->makeRefreshToken($user);
+
+        // The browser still sends its stale access cookie; the refresh cookie identifies the session.
+        $logout = $this->call('POST', self::LOGOUT, [], ['BEARER' => 'expired.or.forged', 'refresh_token' => $refresh]);
+
+        self::assertSame(200, $logout['status'], json_encode($logout['body']));
+        self::assertTrue($logout['cookies']['BEARER']->isCleared());
+        self::assertTrue($logout['cookies']['refresh_token']->isCleared());
+        self::assertSame(0, $this->countRefreshTokens($user), 'every refresh session of the user ends');
+        self::assertSame(401, $this->call('POST', '/api/token/refresh', null, ['refresh_token' => $refresh])['status']);
+        self::assertSame(401, $this->call('POST', '/api/token/refresh', null, ['refresh_token' => $otherDevice])['status']);
+    }
+
+    public function testLogoutWithoutASessionOnlyClearsTheCookies(): void
+    {
+        $logout = $this->call('POST', self::LOGOUT, []);
+
+        self::assertSame(200, $logout['status']);
+        self::assertTrue($logout['cookies']['BEARER']->isCleared());
+        self::assertTrue($logout['cookies']['refresh_token']->isCleared());
     }
 
     // --- /api/me ----------------------------------------------------------------

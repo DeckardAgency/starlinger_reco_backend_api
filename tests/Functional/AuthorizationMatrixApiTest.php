@@ -335,7 +335,9 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'api_dashboard_performance_overview' => ['GET', '/api/dashboard/performance-overview', null, self::READ_ANY_USER],
         'api_dashboard_order_status_distribution' => ['GET', '/api/v1/dashboard/order-status-distribution', null, self::READ_ANY_USER],
         'api_me' => ['GET', '/api/me', null, self::READ_ANY_USER],
-        'api_logout' => ['POST', '/api/logout', [], self::READ_ANY_USER],
+        // Below the refresh cookie path, on a firewall without the jwt authenticator: it
+        // also ends a session whose access token expired, and answers 200 to anybody.
+        'api_logout' => ['POST', '/api/token/refresh/logout', [], self::PUBLIC_200],
 
         // --- public authentication endpoints: credentials make no difference -----------
         // Unknown account, so no mail is sent; the answer never tells.

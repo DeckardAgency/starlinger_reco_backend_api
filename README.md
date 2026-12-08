@@ -194,8 +194,10 @@ database dump is tracked.
   - `POST /api/token/refresh` sets a new `BEARER` cookie and a new refresh
     cookie, like the login, and answers `204` without a body. Refresh tokens
     are single use. A call without a valid refresh token answers `401`.
-  - `POST /api/logout` clears both cookies and revokes the user's refresh
-    tokens.
+  - `POST /api/token/refresh/logout` clears both cookies and revokes the
+    user's refresh tokens. It lies below the refresh cookie's path and needs no
+    valid access token, so it also ends a session whose access token expired;
+    it answers `200` whether or not a session was found.
   - Non-browser clients may send the access token as
     `Authorization: Bearer <token>`.
 - Unsafe requests that carry the `BEARER` cookie must come from an origin

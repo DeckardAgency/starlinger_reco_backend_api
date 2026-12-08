@@ -189,7 +189,7 @@ final class SecurityAuditApiTest extends WebTestCase
         self::assertSame(['id' => $this->customer->getId(), 'email' => $this->customer->getEmail()], $login[0]->context['actor']);
 
         $this->client->getCookieJar()->clear();
-        $this->json('POST', '/api/logout', $this->customer, []);
+        $this->json('POST', '/api/token/refresh/logout', $this->customer, []);
         self::assertSame(200, $this->client->getResponse()->getStatusCode());
         self::assertCount(1, $this->records('logout'));
 
