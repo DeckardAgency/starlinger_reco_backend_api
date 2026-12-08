@@ -171,9 +171,12 @@ sha256sum * > SHA256SUMS 2>/dev/null
 
 **A. Deactivate one account** (account taken over, or a user who must lose access)
 
-The admin app's Users screens have no "inactive" switch at the time of writing, so this
-is done on the server (an admin can also send `PATCH /api/v1/users/{id}` with
-`{"isActive": false}`, which writes `user.active_changed` to the audit log):
+In the admin app: Users, the row's menu, **Deactivate** (or the **Active** switch in the
+user's form). This writes `user.active_changed` to the audit log and deletes the user's
+refresh tokens, so the next token refresh fails.
+
+If the admin app cannot be used (for example the admin account itself was taken over),
+do it on the server:
 
 ```bash
 cd <backend-root>
@@ -185,6 +188,10 @@ The direct SQL change is **not** written to the audit log; note it in the incide
 
 An inactive account is rejected at login, on every API call and on token refresh
 (`App\Security\UserChecker` in `config/packages/security.yaml`), so this works at once.
+The same holds for every user of a company that is switched off (Customers or Agents,
+the company's **Is active** switch off; an archived company counts as off too),
+administrators excepted: use that when a whole customer account must lose access. Their
+refresh tokens are not deleted by this, but every refresh is refused.
 
 **B. Log everyone out** (stolen tokens, leaked JWT key, admin takeover, unsure how far it went)
 
