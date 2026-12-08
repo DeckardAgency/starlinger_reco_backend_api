@@ -665,6 +665,9 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             $payload = is_string($body) ? $this->payload($body, $actor) : $body;
             $server['CONTENT_TYPE'] = $method === 'PATCH' ? 'application/merge-patch+json' : 'application/ld+json';
             $content = json_encode((object) $payload, JSON_THROW_ON_ERROR);
+        } else {
+            // No body, no content type, like a browser's call (the test client would add a form type).
+            $server['CONTENT_TYPE'] = '';
         }
 
         try {

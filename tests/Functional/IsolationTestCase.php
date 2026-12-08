@@ -179,6 +179,9 @@ abstract class IsolationTestCase extends WebTestCase
         if ($json !== null) {
             $server['CONTENT_TYPE'] = $contentType ?? ($method === 'PATCH' ? 'application/merge-patch+json' : 'application/ld+json');
             $content = json_encode($json, JSON_THROW_ON_ERROR);
+        } else {
+            // No body, no content type, like a browser's call (the test client would add a form type).
+            $server['CONTENT_TYPE'] = $contentType ?? '';
         }
 
         // Entities a previous request left in the shared EntityManager must not leak into this one.

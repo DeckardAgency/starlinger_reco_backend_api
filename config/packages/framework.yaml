@@ -2,6 +2,10 @@
 framework:
     secret: '%env(APP_SECRET)%'
 
+    # No client uses "_method": with the override on, a cross-site form POST with
+    # _method=DELETE reached every DELETE route.
+    http_method_override: false
+
     # Note that the session will be started ONLY if you read or write from it.
     session: true
 

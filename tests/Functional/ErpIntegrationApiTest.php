@@ -674,9 +674,8 @@ final class ErpIntegrationApiTest extends WebTestCase
             'HTTP_AUTHORIZATION' => 'Bearer ' . self::getContainer()->get(JWTTokenManagerInterface::class)->create($user),
             'HTTP_ACCEPT' => 'application/ld+json',
         ];
-        if ($contentType) {
-            $headers['CONTENT_TYPE'] = $contentType;
-        }
+        // Without a body no content type, like a browser's call (the test client would add a form type).
+        $headers['CONTENT_TYPE'] = $contentType ?? '';
 
         return $headers;
     }

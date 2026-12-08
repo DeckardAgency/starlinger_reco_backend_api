@@ -24,9 +24,12 @@ use Symfony\Component\HttpKernel\KernelEvents;
  *    Login, refresh and logout are the exception: they issue or end the cookies,
  *    so a foreign page must not drive them either (it could log the visitor into
  *    another account, or out), and they are checked with or without a cookie.
- *  - Only enforced when an Origin header is present. Browsers always send Origin
- *    on cross-site POST/PUT/PATCH/DELETE, so a mismatching Origin is rejected
- *    while same-origin requests that omit it pass.
+ *  - Enforced on the Origin header. Browsers always send Origin on cross-site
+ *    POST/PUT/PATCH/DELETE, so a mismatching Origin is rejected; without Origin a
+ *    request is refused only when Sec-Fetch-Site says cross-site. Requests from
+ *    the same origin that omit both pass.
+ *  - ApiWriteContentTypeSubscriber refuses the content types a cross-site form can
+ *    send, as a second line behind this check.
  */
 final class CsrfOriginSubscriber implements EventSubscriberInterface
 {
@@ -65,6 +68,12 @@ final class CsrfOriginSubscriber implements EventSubscriberInterface
 
         $origin = $request->headers->get('Origin');
         if ($origin === null || $origin === '') {
+            // Browsers send Origin on every cross-site write; should one not, its
+            // Fetch Metadata still tells a cross-site request apart.
+            if ($request->headers->get('Sec-Fetch-Site') === 'cross-site') {
+                throw new AccessDeniedHttpException('Cross-origin state-changing request rejected.');
+            }
+
             return;
         }
 

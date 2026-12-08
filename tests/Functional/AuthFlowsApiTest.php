@@ -351,7 +351,7 @@ final class AuthFlowsApiTest extends WebTestCase
         $query = $this->call('POST', '/api/token/refresh?refresh_token=' . $token);
         self::assertSame(401, $query['status']);
         $form = $this->call('POST', '/api/token/refresh', null, [], ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'], 'refresh_token=' . $token);
-        self::assertSame(401, $form['status']);
+        self::assertSame(415, $form['status'], 'a form body is refused before anything reads it');
         self::assertSame([], $form['cookies']);
 
         // Control: the token is still unused and works from the cookie.

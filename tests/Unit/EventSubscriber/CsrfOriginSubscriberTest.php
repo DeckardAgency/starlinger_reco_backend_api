@@ -71,6 +71,20 @@ final class CsrfOriginSubscriberTest extends TestCase
         (new CsrfOriginSubscriber(self::REGEX))->onKernelRequest($this->event($method, true, $origin));
     }
 
+    public function testWithoutAnOriginACrossSiteFetchMetadataIsRejectedAndSameSiteIsNot(): void
+    {
+        foreach (['same-origin', 'same-site', 'none'] as $site) {
+            $request = $this->event('POST', true, null)->getRequest();
+            $request->headers->set('Sec-Fetch-Site', $site);
+            (new CsrfOriginSubscriber(self::REGEX))->onKernelRequest(new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST));
+        }
+
+        $request = $this->event('POST', true, null)->getRequest();
+        $request->headers->set('Sec-Fetch-Site', 'cross-site');
+        $this->expectException(AccessDeniedHttpException::class);
+        (new CsrfOriginSubscriber(self::REGEX))->onKernelRequest(new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST));
+    }
+
     public function testEmptyAllowListRejectsEveryOrigin(): void
     {
         $this->expectException(AccessDeniedHttpException::class);
