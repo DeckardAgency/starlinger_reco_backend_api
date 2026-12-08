@@ -8,8 +8,10 @@ use Symfony\Component\Security\Core\User\UserCheckerInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
- * Rejects deactivated accounts on the firewalls that carry an existing session
- * (JWT api, refresh). Wired via `user_checker` in security.yaml.
+ * Rejects deactivated accounts, and the users of a company that is inactive or
+ * archived (Client::allowsAccess(); administrators excepted), on the firewalls that
+ * carry an existing session (JWT api, refresh) and, through LoginUserChecker, at
+ * login. Wired via `user_checker` in security.yaml.
  *
  * The lockout is deliberately not checked here: it is a brute-force brake on the
  * login form (see LoginUserChecker). Enforcing it on live sessions would let anyone
@@ -22,7 +24,16 @@ class UserChecker implements UserCheckerInterface
 {
     public function checkPreAuth(UserInterface $user): void
     {
-        if ($user instanceof User && !$user->getIsActive()) {
+        if (!$user instanceof User) {
+            return;
+        }
+
+        if (!$user->getIsActive()) {
+            throw new CustomUserMessageAccountStatusException('Invalid credentials.');
+        }
+
+        $company = $user->getClient();
+        if ($company !== null && !$company->allowsAccess() && !in_array(Roles::ADMIN, $user->getRoles(), true)) {
             throw new CustomUserMessageAccountStatusException('Invalid credentials.');
         }
     }

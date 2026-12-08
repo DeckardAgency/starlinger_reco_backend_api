@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Entity\Client;
 use App\Entity\User;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -39,7 +40,11 @@ class ManagedClientsController extends AbstractController
             throw new AccessDeniedHttpException('Your company is not configured as a client agent.');
         }
 
-        $managedClients = $client->getManagedClients()->toArray();
+        // A switched-off customer cannot be ordered for, so it is not offered either.
+        $managedClients = array_values(array_filter(
+            $client->getManagedClients()->toArray(),
+            static fn (Client $managed): bool => $managed->allowsAccess()
+        ));
 
         $this->logger->info('Agent fetching managed clients', [
             'agentUserId' => $user->getId(),

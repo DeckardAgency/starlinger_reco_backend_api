@@ -105,6 +105,13 @@ class UserInvitationController extends AbstractController
             ], Response::HTTP_CONFLICT);
         }
 
+        if ($invitation->getClient() !== null && !$invitation->getClient()->allowsAccess()) {
+            // The invitation stays pending: it can be completed if the company is switched on again.
+            return $this->json([
+                'error' => 'This company is not active. Please contact your administrator.',
+            ], Response::HTTP_FORBIDDEN);
+        }
+
         $user = new User();
         $user->setEmail($invitation->getEmail());
         $user->setFirstName($invitation->getFirstName());

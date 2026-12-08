@@ -13,7 +13,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * A user may set `onBehalfOfClient` (on an order) only when:
  *   1. they hold {@see self::ROLE_CLIENT_AGENT}, and
  *   2. their own company is flagged {@see Client::getIsClientAgent()}, and
- *   3. that company manages the target client ({@see Client::managesClient()}).
+ *   3. that company manages the target client ({@see Client::managesClient()}), and
+ *   4. the target client is switched on ({@see Client::allowsAccess()}).
  *
  * Admins bypass the check.
  *
@@ -60,6 +61,10 @@ final class ClientAgentAuthorization
 
         if (!$this->agentCompanyOf($user)->managesClient($client)) {
             throw new AccessDeniedHttpException(self::NOT_MANAGED);
+        }
+
+        if (!$client->allowsAccess()) {
+            throw new AccessDeniedHttpException('This client is not active.');
         }
     }
 

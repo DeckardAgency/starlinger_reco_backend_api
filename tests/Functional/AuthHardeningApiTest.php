@@ -9,6 +9,7 @@ use App\Entity\RefreshToken;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -72,6 +73,39 @@ final class AuthHardeningApiTest extends WebTestCase
     }
 
     // --- locked / inactive accounts -------------------------------------------
+
+    /** @return iterable<string, array{string}> */
+    public static function switchedOffCompanyStates(): iterable
+    {
+        yield 'inactive' => ['is_active = 0, is_archived = 0'];
+        yield 'archived' => ['is_active = 0, is_archived = 1'];
+        yield 'archived but still flagged active' => ['is_active = 1, is_archived = 1'];
+    }
+
+    #[DataProvider('switchedOffCompanyStates')]
+    public function testUsersOfASwitchedOffCompanyCannotLogInUseAJwtOrRefresh(string $state): void
+    {
+        $user = $this->makeUser('member', ['ROLE_CLIENT'], $this->companyA);
+        $admin = $this->makeUser('staff', ['ROLE_ADMIN'], $this->companyA);
+        $refresh = $this->makeRefreshToken($user);
+        self::assertContains($this->login($user->getEmail(), self::PASSWORD)['status'], [200, 204], 'control');
+
+        $company = ['id' => $this->companyA->getId()];
+        $this->em->getConnection()->executeStatement('UPDATE client SET ' . $state . ' WHERE id = :id', $company);
+
+        $login = $this->login($user->getEmail(), self::PASSWORD);
+        self::assertSame(401, $login['status']);
+        self::assertSame('Invalid credentials.', $login['body']['message'] ?? null, 'must not reveal the company state');
+        self::assertSame(401, $this->request('GET', '/api/me', $user)['status'], 'existing JWT must stop working');
+        self::assertSame(401, $this->refresh($refresh)['status'], 'refresh must be refused');
+
+        // Starlinger administrators are not locked out by a company flag.
+        self::assertSame(200, $this->request('GET', '/api/me', $admin)['status']);
+
+        // Control: the same refresh token works once the company is switched on again.
+        $this->em->getConnection()->executeStatement('UPDATE client SET is_active = 1, is_archived = 0 WHERE id = :id', $company);
+        self::assertContains($this->refresh($refresh)['status'], [200, 204]);
+    }
 
     public function testLockedUserCannotLogInWithTheCorrectPasswordAndStaysLocked(): void
     {

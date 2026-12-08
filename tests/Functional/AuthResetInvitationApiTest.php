@@ -615,6 +615,23 @@ final class AuthResetInvitationApiTest extends WebTestCase
 
     // --- invitations: complete ----------------------------------------------------
 
+    public function testInvitationIntoASwitchedOffCompanyCannotBeCompleted(): void
+    {
+        $company = $this->makeClient('A');
+        $token = $this->makeInvitation('late', roles: ['ROLE_USER', 'ROLE_CLIENT'], clientId: $company->getId());
+        $this->em->getConnection()->executeStatement(
+            'UPDATE client SET is_active = 0, is_archived = 1 WHERE id = :id',
+            ['id' => $company->getId()]
+        );
+
+        $answer = $this->complete($token, 'Brand-New-Pass-7');
+
+        self::assertSame(403, $answer['status'], json_encode($answer['body']));
+        $this->em->clear();
+        self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $this->email('late')]));
+        self::assertSame(UserInvitation::STATUS_PENDING, $this->invitation('late')->getStatus(), 'it can be completed once the company is back');
+    }
+
     public function testCompletingAnInvitationCreatesTheAccountOnce(): void
     {
         $company = $this->makeClient('A');

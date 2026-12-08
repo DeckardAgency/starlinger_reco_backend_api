@@ -116,6 +116,23 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
         self::assertSame(1, (int) $this->dbValue('SELECT COUNT(*) FROM address WHERE client_id = :c', ['c' => $this->managed->getId()]));
     }
 
+    public function testAgentCannotActForASwitchedOffCompany(): void
+    {
+        self::assertSame([$this->managed->getId()], $this->ids($this->get('/api/v1/agent/managed-clients', $this->agent)), 'control');
+
+        $this->em->getConnection()->executeStatement(
+            'UPDATE client SET is_active = 0 WHERE id = :id',
+            ['id' => $this->managed->getId()]
+        );
+
+        self::assertSame([], $this->ids($this->get('/api/v1/agent/managed-clients', $this->agent)), 'no longer offered');
+        $priced = $this->get($this->iri('products', $this->product) . '?forClient=' . $this->managed->getId(), $this->agent);
+        self::assertSame(403, $priced['status'], json_encode($priced['body']));
+        $checkout = $this->checkout($this->agent, $this->managed, $this->addressM);
+        self::assertSame(403, $checkout['status'], json_encode($checkout['body']));
+        self::assertSame(1, $this->ordersPlacedBy($this->agent), 'only the fixture order exists');
+    }
+
     public function testRoleWithoutAnAgentCompanySeesOnlyItsOwnCompany(): void
     {
         $list = $this->get('/api/v1/addresses', $this->roleOnly);

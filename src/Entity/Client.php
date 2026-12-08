@@ -494,6 +494,17 @@ class Client
         return $this->isArchived;
     }
 
+    /**
+     * Whether the company is switched on: active and not archived. A switched-off
+     * company locks out its users (UserChecker), cannot be ordered for by an agent
+     * (ClientAgentAuthorization) and takes no new users through an invitation.
+     * Starlinger administrators are not affected.
+     */
+    public function allowsAccess(): bool
+    {
+        return $this->isActive && !$this->isArchived;
+    }
+
     public function setIsArchived(bool $isArchived): static
     {
         $this->isArchived = $isArchived;
