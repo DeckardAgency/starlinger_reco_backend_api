@@ -40,7 +40,10 @@ class DhlShipmentDocumentController extends AbstractController
             throw new NotFoundHttpException('Document not found.');
         }
 
-        $response = new BinaryFileResponse($path);
+        // Not public: the file carries names, addresses and prices, and is only for whoever
+        // passed the checks above; no shared cache or browser history may keep it.
+        $response = new BinaryFileResponse($path, 200, [], false);
+        $response->headers->set('Cache-Control', 'private, no-store');
         $response->headers->set('Content-Type', 'application/pdf');
         // inline: the admin UI opens it in a new tab to print
         $response->setContentDisposition(

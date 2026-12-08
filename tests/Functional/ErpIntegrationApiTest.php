@@ -343,6 +343,11 @@ final class ErpIntegrationApiTest extends WebTestCase
         $this->client->request('GET', $documents[0]['url'], [], [], $this->headers($this->customer));
         self::assertSame(200, $this->httpStatus());
         self::assertStringStartsWith('application/pdf', (string) $this->client->getResponse()->headers->get('Content-Type'));
+        $download = $this->client->getResponse();
+        $cacheControl = (string) $download->headers->get('Cache-Control');
+        self::assertStringContainsString('no-store', $cacheControl, 'no cache or browser history may keep it');
+        self::assertStringContainsString('private', $cacheControl);
+        self::assertStringNotContainsString('public', $cacheControl);
 
         $this->client->request('GET', $documents[0]['url'], [], [], $this->headers($this->otherCustomer));
         self::assertContains($this->httpStatus(), [403, 404]);

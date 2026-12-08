@@ -96,6 +96,10 @@ final class DhlShipmentAccessApiTest extends WebTestCase
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('application/pdf', $response->headers->get('Content-Type'));
         self::assertStringContainsString('inline', (string) $response->headers->get('Content-Disposition'));
+        $cacheControl = (string) $response->headers->get('Cache-Control');
+        self::assertStringContainsString('no-store', $cacheControl, 'no cache or browser history may keep it');
+        self::assertStringContainsString('private', $cacheControl);
+        self::assertStringNotContainsString('public', $cacheControl);
     }
 
     public function testCustomerCannotDownloadLabelOfOwnOrder(): void

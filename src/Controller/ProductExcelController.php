@@ -127,7 +127,7 @@ class ProductExcelController extends AbstractController
             $filename = 'products_' . date('Y-m-d_H-i-s') . '.xlsx';
             $response->headers->set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
             $response->headers->set('Content-Disposition', 'attachment; filename="' . $filename . '"');
-            $response->headers->set('Cache-Control', 'max-age=0');
+            $response->headers->set('Cache-Control', 'private, no-store');
 
             return $response;
 

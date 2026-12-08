@@ -471,6 +471,7 @@ final class IsolationOrdersApiTest extends IsolationTestCase
             foreach (['user' => $this->userA, 'client admin' => $this->adminA, 'finance' => $this->financeA] as $label => $user) {
                 $response = $this->get($url, $user);
                 self::assertSame(200, $response['status'], "$url as $label");
+                self::assertStringContainsString('no-store', (string) $this->client->getResponse()->headers->get('Cache-Control'), $url);
                 $cells = $this->spreadsheetText($response['raw']);
                 self::assertStringNotContainsString($this->orderB->getOrderNumber(), $cells, "$url as $label");
                 self::assertStringNotContainsString($this->userB->getEmail(), $cells, "$url as $label");
