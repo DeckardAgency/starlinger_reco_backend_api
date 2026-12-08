@@ -781,6 +781,22 @@ final class OrderPriceProcessor implements ProcessorInterface
             $amounts[$clientId]['amount'] = round($amounts[$clientId]['amount'] + (float) $item->getSubtotal(), 2);
         }
 
+        // The delivery charge is part of the open payment, as in the old shop
+        // (product decision, 8 Dec 2026). It is owed by the order's company: the
+        // customer named on the order, else the one customer all lines are for, else
+        // the user's own company. Fixed at placement, so debit and credit match.
+        $delivery = (float) ($order->getDeliveryCost() ?? 0);
+        if ($delivery > 0) {
+            $deliveryClient = $order->getOnBehalfOfClient()
+                ?? (count($amounts) === 1 ? reset($amounts)['client'] : null)
+                ?? $order->getUser()?->getClient();
+            if ($deliveryClient !== null && $deliveryClient->getId() !== null) {
+                $id = $deliveryClient->getId();
+                $amounts[$id] ??= ['client' => $deliveryClient, 'amount' => 0.0];
+                $amounts[$id]['amount'] = round($amounts[$id]['amount'] + $delivery, 2);
+            }
+        }
+
         return $amounts;
     }
 

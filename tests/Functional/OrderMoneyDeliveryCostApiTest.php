@@ -259,6 +259,45 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         self::assertStringContainsString($euros(100.0 + (float) $shown['body']['totalShippingCost']), $pdf);
     }
 
+    public function testTheDeliveryChargeCountsAgainstThePurchaseLimit(): void
+    {
+        // 7.5 kg x 1.2 = 9 kg: 20.00 x 2.00 fuel = 40.00 delivery (no packaging rows in the test database)
+        $product = $this->makeProduct('LIMITED', 100.0)->setWeight('7.5');
+        $roomy = $this->makeClient('ROOMY', '150.00');
+        $tight = $this->makeClient('TIGHT', '120.00');
+        $roomyUser = $this->makeUser('roomy', ['ROLE_CLIENT'], $roomy);
+        $tightUser = $this->makeUser('tight', ['ROLE_CLIENT'], $tight);
+        $roomyAddress = $this->makeAddress($roomy, 'Roomy Street 1', $this->attached($this->country));
+        $tightAddress = $this->makeAddress($tight, 'Tight Street 1', $this->attached($this->country));
+        $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
+        $this->em->flush();
+        $order = fn (User $as, int $addressId): array => $this->request('POST', '/api/v1/orders', $as, [
+            'isDraft' => false,
+            'shippingAddressId' => $addressId,
+            'deliveryType' => '/api/v1/delivery_types/' . $this->packed->getId(),
+            'items' => [['product' => $this->iri($product), 'quantity' => 1]],
+        ]);
+
+        // 100.00 items + 40.00 delivery = 140.00 fits a limit of 150.00 ...
+        $placed = $order($roomyUser, (int) $roomyAddress->getId());
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+        self::assertEquals(40.0, $placed['body']['deliveryCost']);
+        self::assertSame(140.0, $this->amountSpent($roomy), 'Open payment = items + delivery.');
+
+        // ... but not one of 120.00, although the items alone would.
+        $refused = $order($tightUser, (int) $tightAddress->getId());
+        self::assertSame(400, $refused['status'], json_encode($refused['body']));
+        self::assertSame(0.0, $this->amountSpent($tight));
+
+        // Cancelling gives back exactly what was counted.
+        $cancelled = $this->request('PATCH', '/api/v1/orders/' . $placed['body']['id'], $admin, [
+            'status' => 'canceled',
+            'cancellationReason' => 'Test',
+        ]);
+        self::assertSame(200, $cancelled['status'], json_encode($cancelled['body']));
+        self::assertSame(0.0, $this->amountSpent($roomy));
+    }
+
     public function testCountryIsRequiredAndMustExist(): void
     {
         $missing = $this->calculate(['weight' => '5']);

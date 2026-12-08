@@ -5,6 +5,7 @@ namespace App\Command;
 use App\Command\Support\FixturePassword;
 use App\Enum\ProductLinkRelationType;
 use App\Entity\OrderDocument;
+use App\Service\OpenPayments;
 use App\Service\OrderDocumentStorage;
 use App\Service\OrderNumberSequence;
 use Doctrine\DBAL\Connection;
@@ -44,6 +45,7 @@ class ImportProductionDataCommand extends Command
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly OrderNumberSequence $orderNumbers,
         private readonly OrderDocumentStorage $documentStorage,
+        private readonly OpenPayments $openPayments,
     ) {
         parent::__construct();
     }
@@ -360,7 +362,7 @@ class ImportProductionDataCommand extends Command
     /**
      * amount_spent means OPEN PAYMENTS here (Nov 2026), not the old shop's lifetime
      * total: delivered orders count as paid (the rule of migration Version20261115120000),
-     * and each company starts with its unpaid, not cancelled orders.
+     * and each company starts with items + delivery of its unpaid, not cancelled orders.
      */
     private function settleOpenPayments(Connection $conn): void
     {
@@ -374,22 +376,8 @@ class ImportProductionDataCommand extends Command
         $paid = $conn->executeStatement(
             "UPDATE `order` SET paid_at = COALESCE(updated_at, created_at, NOW()) WHERE status = 'delivered' AND paid_at IS NULL"
         );
-        $conn->executeStatement(<<<'SQL'
-UPDATE client c
-LEFT JOIN (
-    SELECT COALESCE(oi.on_behalf_of_client_id, o.on_behalf_of_client_id, u.client_id) AS client_id,
-           SUM(oi.subtotal) AS open_amount
-    FROM order_item oi
-    JOIN `order` o ON o.id = oi.order_ref_id
-    LEFT JOIN user u ON u.id = o.user_id
-    WHERE o.paid_at IS NULL
-      AND o.is_draft = 0
-      AND o.status NOT IN ('draft', 'canceled', 'reversal')
-    GROUP BY COALESCE(oi.on_behalf_of_client_id, o.on_behalf_of_client_id, u.client_id)
-) open_orders ON open_orders.client_id = c.id
-SET c.amount_spent = COALESCE(open_orders.open_amount, 0)
-SQL);
-        $this->io->writeln(sprintf('  %d delivered orders marked paid; amount spent = open payments per company', $paid));
+        $this->openPayments->recompute($conn);
+        $this->io->writeln(sprintf('  %d delivered orders marked paid; amount spent = open payments (items + delivery) per company', $paid));
     }
 
     /**
