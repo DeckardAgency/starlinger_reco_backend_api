@@ -13,6 +13,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 #[AsCommand(
@@ -21,6 +22,33 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 )]
 class ImportProductionDataCommand extends Command
 {
+    /** Tables a full run empties and refills from the legacy shop (reverse dependency order). */
+    private const IMPORTED_TABLES = [
+        'product_discount', 'import_manual_entity', 'order_log', 'order_item', 'order',
+        'order_info_message', 'order_info_request',
+        'client_product_price', 'product_product_link',
+        'fuel_surcharge', 'delivery_price', 'product', 'product_group',
+        'delivery_type', 'address', 'user', 'warehouse',
+        'client', 'country',
+        'discount_client', 'discount', 'packaging_price', 'payment_type',
+        'import_manual_type_entity', 'import_manual_status_entity', 'tax_type',
+    ];
+
+    /**
+     * Tables the import does not fill whose rows point at users, companies or orders.
+     * The import gives those ids out again from the legacy data, so these rows are
+     * emptied in the same run: a reset link, an invitation, a session, an agent link,
+     * a ticket or a shipment must never end up belonging to another person or order.
+     */
+    private const DEPENDENT_TABLES = [
+        'password_reset_token', 'user_invitation', 'refresh_tokens', 'client_agent_managed_clients',
+        'support_ticket', 'order_info_message_media_item', 'order_document', 'tracking_event',
+        'dhl_shipment', 'erp_log',
+    ];
+
+    /** Legacy tables that must be readable and hold rows before anything is emptied. */
+    private const LEGACY_CORE_TABLES = ['account_entity', 'user_entity', 'country_entity', 'product_entity', 'order_entity'];
+
     private SymfonyStyle $io;
     private bool $dryRun = false;
     private int $batchSize = 100;
@@ -39,6 +67,8 @@ class ImportProductionDataCommand extends Command
         private readonly EntityManagerInterface $entityManager,
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly OrderNumberSequence $orderNumbers,
+        #[Autowire('%kernel.environment%')]
+        private readonly string $environment,
     ) {
         parent::__construct();
     }
@@ -50,7 +80,8 @@ class ImportProductionDataCommand extends Command
             ->addOption('entity', null, InputOption::VALUE_OPTIONAL, 'Import only a specific entity (e.g. tax_type, product)')
             ->addOption('batch-size', null, InputOption::VALUE_OPTIONAL, 'Batch size for large tables', 100)
             ->addOption('store-id', null, InputOption::VALUE_OPTIONAL, 'Filter by store ID (from show_on_store)', null)
-            ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (prod default: random, users reset it; dev default otherwise)');
+            ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (prod default: random, users reset it; dev default otherwise)')
+            ->addOption('force', null, InputOption::VALUE_NONE, 'Allow a writing run outside dev and test, or a full run without a terminal outside prod');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -68,35 +99,22 @@ class ImportProductionDataCommand extends Command
         }
 
         $entityFilter = $input->getOption('entity');
+        $fullRun = !$this->dryRun && !$entityFilter;
         $legacy = $this->legacyConnection;
         $conn = $this->entityManager->getConnection();
 
+        if (!$this->dryRun && !$this->confirmWrite($input, $fullRun, $conn)) {
+            return Command::FAILURE;
+        }
+
         try {
+            // Nothing is emptied unless the source can be read: a missing or wrong
+            // LEGACY_DATABASE_URL must end the run, not leave an empty database.
+            $this->assertLegacySourceIsReadable($legacy);
             $this->buildLookupMaps($legacy);
 
-            // Truncate all target tables before import (reverse dependency order)
-            if (!$this->dryRun && !$entityFilter) {
-                $this->io->section('Clearing existing data');
-                $conn->executeStatement('SET FOREIGN_KEY_CHECKS = 0');
-                $tablesToTruncate = [
-                    'product_discount', 'import_manual_entity', 'order_log', 'order_item', '`order`',
-                    'order_info_message', 'order_info_request',
-                    'client_product_price', 'product_product_link',
-                    'fuel_surcharge', 'delivery_price', 'product', 'product_group',
-                    'delivery_type', 'address', '`user`', 'warehouse',
-                    'client', 'country',
-                    'discount_client', 'discount', 'packaging_price', 'payment_type',
-                    'import_manual_type_entity', 'import_manual_status_entity', 'tax_type',
-                ];
-                foreach ($tablesToTruncate as $table) {
-                    try {
-                        $conn->executeStatement("TRUNCATE TABLE {$table}");
-                    } catch (\Exception $e) {
-                        // Table may not exist yet, skip
-                    }
-                }
-                $conn->executeStatement('SET FOREIGN_KEY_CHECKS = 1');
-                $this->io->writeln('  All tables truncated');
+            if ($fullRun) {
+                $this->emptyTables($conn);
             }
 
             // Import in dependency order
@@ -154,6 +172,94 @@ class ImportProductionDataCommand extends Command
             $this->io->error(['Import failed:', $e->getMessage(), $e->getTraceAsString()]);
             return Command::FAILURE;
         }
+    }
+
+    /**
+     * A writing run needs a deliberate operator. Outside dev and test it needs --force.
+     * A full run (it empties the database) and any writing run in prod also need the
+     * database name typed at the prompt; without a terminal only a non-prod full run
+     * with --force goes ahead.
+     */
+    private function confirmWrite(InputInterface $input, bool $fullRun, Connection $conn): bool
+    {
+        $database = (string) $conn->getDatabase();
+        $isDevelopment = in_array($this->environment, ['dev', 'test'], true);
+        $isProduction = $this->environment === 'prod';
+        $what = $fullRun
+            ? sprintf(
+                'empty %d tables of the database "%s" and refill them from the legacy shop',
+                count(self::IMPORTED_TABLES) + count(self::DEPENDENT_TABLES),
+                $database
+            )
+            : sprintf('write into the database "%s"', $database);
+
+        if (!$isDevelopment && !$input->getOption('force')) {
+            $this->io->error(sprintf('This run would %s (APP_ENV=%s). Pass --force to run it here. Nothing was changed.', $what, $this->environment));
+
+            return false;
+        }
+
+        if (!$fullRun && !$isProduction) {
+            return true;
+        }
+
+        if (!$input->isInteractive()) {
+            if ($isProduction || !$input->getOption('force')) {
+                $this->io->error(sprintf(
+                    'This run would %s. Confirm it at a terminal%s. Nothing was changed.',
+                    $what,
+                    $isProduction ? '' : ' or pass --force'
+                ));
+
+                return false;
+            }
+
+            return true;
+        }
+
+        $answer = $this->io->ask(sprintf('This run will %s. Type the database name to continue', $what));
+        if ($answer !== $database) {
+            $this->io->error('The name did not match. Nothing was changed.');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function assertLegacySourceIsReadable(Connection $legacy): void
+    {
+        foreach (self::LEGACY_CORE_TABLES as $table) {
+            try {
+                $rows = (int) $legacy->fetchOne(sprintf('SELECT COUNT(*) FROM %s', $table));
+            } catch (\Throwable $e) {
+                throw new \RuntimeException(sprintf('The legacy database cannot be read (%s). Nothing was changed.', $table), 0, $e);
+            }
+            if ($rows === 0) {
+                throw new \RuntimeException(sprintf('The legacy table %s is empty. Nothing was changed.', $table));
+            }
+        }
+    }
+
+    /** Empties the imported and the dependent tables. A table that does not exist yet is skipped; any other failure ends the run. */
+    private function emptyTables(Connection $conn): void
+    {
+        $this->io->section('Clearing existing data');
+        $existing = array_map('strtolower', $conn->fetchFirstColumn(
+            'SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()'
+        ));
+
+        $conn->executeStatement('SET FOREIGN_KEY_CHECKS = 0');
+        try {
+            foreach ([...self::DEPENDENT_TABLES, ...self::IMPORTED_TABLES] as $table) {
+                if (in_array($table, $existing, true)) {
+                    $conn->executeStatement('TRUNCATE TABLE ' . $conn->quoteIdentifier($table));
+                }
+            }
+        } finally {
+            $conn->executeStatement('SET FOREIGN_KEY_CHECKS = 1');
+        }
+        $this->io->writeln('  All tables emptied');
     }
 
     private function buildLookupMaps(Connection $legacy): void
