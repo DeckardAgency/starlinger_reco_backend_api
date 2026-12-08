@@ -358,6 +358,23 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         self::assertSame(200, $this->request('PATCH', $this->iri('users', $this->userA), $this->admin, ['isActive' => false])['status']);
     }
 
+    public function testDeletingAnOrderLeavesARecordOfIt(): void
+    {
+        $answer = $this->request('DELETE', $this->iri('orders', $this->orderA), $this->admin);
+        self::assertSame(204, $answer['status'], json_encode($answer['body']));
+
+        $records = array_values(array_filter(
+            self::getContainer()->get('monolog.handler.audit_test')->getRecords(),
+            static fn ($record): bool => $record->message === 'order.deleted'
+        ));
+        self::assertCount(1, $records);
+        self::assertSame($this->orderA->getId(), $records[0]->context['order_id']);
+        self::assertSame('new', $records[0]->context['status']);
+        self::assertFalse($records[0]->context['is_draft']);
+        self::assertSame($this->clientA->getId(), $records[0]->context['client_id']);
+        self::assertSame($this->admin->getId(), $records[0]->context['actor']['id']);
+    }
+
     // --- order logs ---------------------------------------------------------------
 
     public function testOrderLogsOfAnotherCompanyAreHidden(): void
