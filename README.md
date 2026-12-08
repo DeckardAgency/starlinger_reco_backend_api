@@ -203,8 +203,10 @@ database dump is tracked.
 - The API documentation is public at `/api/v1/docs` (Swagger UI; add
   `?ui=re_doc` for ReDoc).
 - `GET /health` is public. It returns `200` with
-  `{"status":"ok","db":true,"failedMessages":<n>}` when the database answers
-  and `503` otherwise.
+  `{"status":"ok","db":true,"failedMessages":<n>,"erpAttention":<n>}` when the
+  database answers and `503` otherwise. `erpAttention` counts the placed orders
+  that need a person before they reach abas (failed, rejected, or waiting
+  longer than 30 minutes); monitoring should alert when it is above 0.
 - Uploaded files are served from `/uploads/` under `public/`.
 - Ordering (`POST /orders`, `/orders/checkout`, `/orders/{id}/save-draft`,
   `/orders/{id}/submit`, `PATCH /orders/{id}`) needs an ordering role: see
@@ -312,6 +314,10 @@ order. A test or staging server must stay on `off` or `log`.
   failed send is repeated with growing pauses, from one minute up to four
   hours. After the last automatic attempt an admin resends the order, or
   `app:erp:send-pending` picks it up.
+- `ORDER_ADMIN_EMAIL` gets a mail when the automatic attempts are used up, when
+  an order cannot be turned into a valid message, and when abas rejects an
+  order. The admin's order list shows such orders on the "Not in abas" tab. Who
+  pressed "Send to ERP" is in the audit log (`erp.order_sent_manually`).
 - An order is not sent while it has no numeric order number, the customer
   company has no abas customer number (client code), a product has no article
   number, or the delivery type has no remote code for the delivery line. The
@@ -441,8 +447,11 @@ Defaults are in `.env`; `.env.local.dist` is the template for a server.
 
   ```cron
   */10 * * * * cd <backend-root> && php bin/console app:erp:fetch-confirmations -q
-  */15 * * * * cd <backend-root> && php bin/console app:erp:send-pending -q
+  */15 * * * * cd <backend-root> && php bin/console app:erp:send-pending -q || echo "app:erp:send-pending: orders could not be sent, see the Not in abas tab"
   ```
+
+  `app:erp:send-pending` exits with a non-zero code when an order could not be
+  sent; `-q` hides its table, so the `echo` gives cron something to mail.
 
   `app:erp:fetch-confirmations` asks the middleware for confirmations of
   orders that are with abas and have none yet (for 30 days after the order

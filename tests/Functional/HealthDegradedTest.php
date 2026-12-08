@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Functional;
 
 use App\Controller\HealthController;
+use App\Repository\OrderRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Result;
 use PHPUnit\Framework\TestCase;
@@ -21,11 +22,11 @@ final class HealthDegradedTest extends TestCase
         $connection->method('executeQuery')->willThrowException(new \RuntimeException('SQLSTATE[HY000] [2002] Connection refused at 10.0.0.5'));
         $connection->expects(self::never())->method('fetchOne');
 
-        $response = (new HealthController($connection))();
+        $response = (new HealthController($connection, $this->orders(3)))();
 
         self::assertSame(503, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'error', 'db' => false, 'failedMessages' => null],
+            ['status' => 'error', 'db' => false, 'failedMessages' => null, 'erpAttention' => null],
             json_decode((string) $response->getContent(), true)
         );
         self::assertStringNotContainsString('SQLSTATE', (string) $response->getContent());
@@ -39,11 +40,11 @@ final class HealthDegradedTest extends TestCase
         $connection->method('executeQuery')->willReturn($this->createStub(Result::class));
         $connection->method('fetchOne')->willThrowException(new \RuntimeException("Table 'messenger_messages' doesn't exist"));
 
-        $response = (new HealthController($connection))();
+        $response = (new HealthController($connection, $this->orders(3)))();
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'ok', 'db' => true, 'failedMessages' => null],
+            ['status' => 'ok', 'db' => true, 'failedMessages' => null, 'erpAttention' => 3],
             json_decode((string) $response->getContent(), true)
         );
     }
@@ -56,13 +57,35 @@ final class HealthDegradedTest extends TestCase
             ->with(self::stringContains('messenger_messages'), ['queue' => 'failed'])
             ->willReturn('7');
 
-        $response = (new HealthController($connection))();
+        $response = (new HealthController($connection, $this->orders(3)))();
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'ok', 'db' => true, 'failedMessages' => 7],
+            ['status' => 'ok', 'db' => true, 'failedMessages' => 7, 'erpAttention' => 3],
             json_decode((string) $response->getContent(), true)
         );
         self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    public function testAnUnanswerableOrderCountIsUnknownNotUnhealthy(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('executeQuery')->willReturn($this->createStub(Result::class));
+        $connection->method('fetchOne')->willReturn('0');
+        $orders = $this->createStub(OrderRepository::class);
+        $orders->method('countNeedingErpAttention')->willThrowException(new \RuntimeException('Unknown column'));
+
+        $response = (new HealthController($connection, $orders))();
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertNull(json_decode((string) $response->getContent(), true)['erpAttention']);
+    }
+
+    private function orders(int $needingAttention): OrderRepository
+    {
+        $orders = $this->createStub(OrderRepository::class);
+        $orders->method('countNeedingErpAttention')->willReturn($needingAttention);
+
+        return $orders;
     }
 }

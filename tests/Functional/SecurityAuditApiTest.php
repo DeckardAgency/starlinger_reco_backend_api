@@ -73,7 +73,7 @@ final class SecurityAuditApiTest extends WebTestCase
 
     // --- health -------------------------------------------------------------------
 
-    public function testHealthEndpointIsPublicAndReportsDatabaseAndFailedMessages(): void
+    public function testHealthEndpointIsPublicAndReportsDatabaseFailedMessagesAndAbasAttention(): void
     {
         // A stale auth cookie must not matter either (the endpoint has no firewall).
         $this->client->request('GET', '/health', [], [], ['HTTP_COOKIE' => 'BEARER=not-a-jwt']);
@@ -81,10 +81,11 @@ final class SecurityAuditApiTest extends WebTestCase
 
         self::assertSame(200, $response->getStatusCode(), $response->getContent() ?: '');
         $body = json_decode($response->getContent() ?: 'null', true);
-        self::assertSame(['status', 'db', 'failedMessages'], array_keys($body), 'nothing but the three documented fields');
+        self::assertSame(['status', 'db', 'failedMessages', 'erpAttention'], array_keys($body), 'nothing but the four documented fields');
         self::assertSame('ok', $body['status']);
         self::assertTrue($body['db']);
         self::assertTrue($body['failedMessages'] === null || is_int($body['failedMessages']));
+        self::assertIsInt($body['erpAttention']);
     }
 
     // --- security headers -----------------------------------------------------------

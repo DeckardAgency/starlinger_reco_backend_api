@@ -2,7 +2,6 @@
 
 namespace App\Command;
 
-use App\Entity\Order;
 use App\Repository\OrderRepository;
 use App\Service\Erp\ErpOrderSender;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -46,17 +45,10 @@ final class ErpSendPendingCommand extends Command
             return Command::SUCCESS;
         }
 
-        /** @var list<Order> $orders */
-        $orders = $this->orderRepository->createQueryBuilder('o')
-            ->where('o.isDraft = false')
-            ->andWhere('o.erpStatus IN (:statuses)')
-            ->andWhere('o.erpAttempts < :maxAttempts')
-            ->setParameter('statuses', [Order::ERP_PENDING, Order::ERP_FAILED])
-            ->setParameter('maxAttempts', (int) $input->getOption('max-attempts'))
-            ->orderBy('o.id', 'ASC')
-            ->setMaxResults((int) $input->getOption('limit'))
-            ->getQuery()
-            ->getResult();
+        $orders = $this->orderRepository->findWaitingForErp(
+            (int) $input->getOption('max-attempts'),
+            (int) $input->getOption('limit')
+        );
 
         if ($orders === []) {
             $io->success('Nothing waiting.');
@@ -65,11 +57,22 @@ final class ErpSendPendingCommand extends Command
         }
 
         $rows = [];
+        $notSent = 0;
         foreach ($orders as $order) {
             $result = $input->getOption('dry-run') ? 'would send' : $this->sender->send($order);
+            if (in_array($result, [ErpOrderSender::RESULT_FAILED, ErpOrderSender::RESULT_INVALID], true)) {
+                ++$notSent;
+            }
             $rows[] = [$order->getOrderNumber(), $order->getErpStatus(), $order->getErpAttempts(), $result, (string) $order->getErpError()];
         }
         $io->table(['Order', 'ERP status', 'Attempts', 'Result', 'Error'], $rows);
+
+        // A non-zero exit code lets cron (and its mail) report the orders that still did not go out.
+        if ($notSent > 0) {
+            $io->error(sprintf('%d of %d orders could not be sent.', $notSent, count($orders)));
+
+            return Command::FAILURE;
+        }
 
         return Command::SUCCESS;
     }

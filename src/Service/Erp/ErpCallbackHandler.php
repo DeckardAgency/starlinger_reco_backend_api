@@ -33,6 +33,7 @@ class ErpCallbackHandler
         private readonly ErpConfirmationImporter $confirmationImporter,
         private readonly EntityManagerInterface $entityManager,
         private readonly LoggerInterface $logger,
+        private readonly ErpAttentionNotifier $attention,
     ) {
     }
 
@@ -60,11 +61,13 @@ class ErpCallbackHandler
         $order->setErpResultAt(new \DateTime());
         $confirmed = $order->getErpStatus() === Order::ERP_CONFIRMED;
 
+        $rejected = false;
         if (($data['error'] ?? false) === true || ($data['error'] ?? false) === 'true') {
             $error = trim(trim((string) ($data['errorCode'] ?? '')) . ' ' . trim((string) ($data['errorMsg'] ?? '')));
             $order->setErpError($error !== '' ? $error : 'Rejected by abas without a reason.');
             if (!$confirmed) {
                 $order->setErpStatus(Order::ERP_REJECTED);
+                $rejected = true;
             }
         } else {
             $abasReference = trim((string) ($data['ABASRefID'] ?? ''));
@@ -78,6 +81,10 @@ class ErpCallbackHandler
         }
 
         $this->entityManager->flush();
+
+        if ($rejected) {
+            $this->attention->notify($order, ErpAttentionNotifier::REASON_REJECTED);
+        }
 
         return self::OUTCOME_RECEIVED;
     }

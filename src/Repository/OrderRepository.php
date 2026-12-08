@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Entity\Order;
 use App\Entity\User;
+use App\Service\Erp\ErpAttention;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -38,5 +39,34 @@ class OrderRepository extends ServiceEntityRepository
             ['user' => $user, 'isDraft' => true],
             ['lastSavedAt' => 'DESC']
         );
+    }
+
+    /**
+     * Placed orders the catch-up run (app:erp:send-pending) sends: never sent or failed,
+     * with fewer than $maxAttempts attempts, oldest first.
+     *
+     * @return list<Order>
+     */
+    public function findWaitingForErp(int $maxAttempts, int $limit): array
+    {
+        return $this->createQueryBuilder('o')
+            ->where('o.isDraft = false')
+            ->andWhere('o.erpStatus IN (:statuses)')
+            ->andWhere('o.erpAttempts < :maxAttempts')
+            ->setParameter('statuses', [Order::ERP_PENDING, Order::ERP_FAILED])
+            ->setParameter('maxAttempts', $maxAttempts)
+            ->orderBy('o.id', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** Placed orders that need a person before they reach abas (see ErpAttention). */
+    public function countNeedingErpAttention(): int
+    {
+        return (int) ErpAttention::restrict($this->createQueryBuilder('o'), 'o')
+            ->select('COUNT(o.id)')
+            ->getQuery()
+            ->getSingleScalarResult();
     }
 }

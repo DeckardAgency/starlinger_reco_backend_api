@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Repository\OrderRepository;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -9,8 +10,10 @@ use Symfony\Component\HttpKernel\Attribute\AsController;
 use Symfony\Component\Routing\Annotation\Route;
 
 /**
- * Public health probe for uptime monitoring: is the database reachable, and how many
- * messages (e-mails, notifications) ended up in the Messenger `failed` transport.
+ * Public health probe for uptime monitoring: is the database reachable, how many
+ * messages (e-mails, notifications) ended up in the Messenger `failed` transport, and
+ * how many placed orders need a person before they reach abas (`erpAttention`, see
+ * ErpAttention; a failed send is not a failed message, so the queue count misses it).
  *
  * 200 when the database answers, 503 otherwise. Deliberately no version, environment
  * or error details in the response.
@@ -18,8 +21,10 @@ use Symfony\Component\Routing\Annotation\Route;
 #[AsController]
 class HealthController
 {
-    public function __construct(private readonly Connection $connection)
-    {
+    public function __construct(
+        private readonly Connection $connection,
+        private readonly OrderRepository $orders,
+    ) {
     }
 
     #[Route('/health', name: 'health', methods: ['GET'])]
@@ -27,6 +32,7 @@ class HealthController
     {
         $dbOk = false;
         $failedMessages = null;
+        $erpAttention = null;
 
         try {
             $this->connection->executeQuery('SELECT 1')->fetchOne();
@@ -44,12 +50,19 @@ class HealthController
             } catch (\Throwable) {
                 // The transport table is created lazily; unknown is not unhealthy.
             }
+
+            try {
+                $erpAttention = $this->orders->countNeedingErpAttention();
+            } catch (\Throwable) {
+                // Unknown is reported as null, not as unhealthy.
+            }
         }
 
         $response = new JsonResponse([
             'status' => $dbOk ? 'ok' : 'error',
             'db' => $dbOk,
             'failedMessages' => $failedMessages,
+            'erpAttention' => $erpAttention,
         ], $dbOk ? Response::HTTP_OK : Response::HTTP_SERVICE_UNAVAILABLE);
         $response->headers->set('Cache-Control', 'no-store');
 

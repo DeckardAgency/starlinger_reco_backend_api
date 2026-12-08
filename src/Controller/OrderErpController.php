@@ -5,6 +5,7 @@ namespace App\Controller;
 use App\Entity\Order;
 use App\Repository\ErpLogRepository;
 use App\Repository\OrderRepository;
+use App\Service\AuditLogger;
 use App\Service\DeliveryCostCalculator;
 use App\Service\Erp\ErpOrderPayloadBuilder;
 use App\Service\Erp\ErpOrderSender;
@@ -18,7 +19,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 /**
  * Admin view of an order's ERP handoff: where it stands, the message that is
  * (or would be) sent, and the log of everything exchanged with the middleware.
- * Kept out of order:read on purpose: abas error texts are not for customers.
+ * Kept out of order:read on purpose: abas error texts are not for customers
+ * (order:read carries only erpStatus and erpAttempts, and only for admins).
  */
 #[IsGranted('ROLE_ADMIN')]
 final class OrderErpController extends AbstractController
@@ -29,6 +31,7 @@ final class OrderErpController extends AbstractController
         private readonly ErpOrderSender $sender,
         private readonly ErpOrderPayloadBuilder $payloadBuilder,
         private readonly DeliveryCostCalculator $deliveryCostCalculator,
+        private readonly AuditLogger $audit,
     ) {
     }
 
@@ -55,6 +58,13 @@ final class OrderErpController extends AbstractController
         }
 
         $result = $this->sender->send($order, true);
+        // erp_log has no user column: the audit log records who pressed "Send to ERP".
+        $this->audit->log('erp.order_sent_manually', [
+            'order_id' => $order->getId(),
+            'order_number' => $order->getOrderNumber(),
+            'result' => $result,
+            'erp_status' => $order->getErpStatus(),
+        ]);
         if ($result === ErpOrderSender::RESULT_SKIPPED) {
             return $this->json([
                 'error' => sprintf('The order is already with abas (status "%s") and is not sent again.', $order->getErpStatus()),

@@ -28,6 +28,7 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Console\Tester\CommandTester;
+use Monolog\LogRecord;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Mime\Email;
@@ -505,9 +506,73 @@ final class ErpIntegrationApiTest extends WebTestCase
         self::assertSame('Webshop-lite-Dev-00050', $this->json()['erpReference']);
         self::assertNotEmpty($this->json()['logs']);
 
+        $audit = array_values(array_filter(
+            self::getContainer()->get('monolog.handler.audit_test')->getRecords(),
+            static fn (LogRecord $record): bool => $record->message === 'erp.order_sent_manually'
+        ));
+        self::assertCount(1, $audit, 'who pressed "Send to ERP" is on record');
+        self::assertSame($this->admin->getId(), $audit[0]->context['actor']['id']);
+        self::assertSame([$order->getId(), 'sent'], [$audit[0]->context['order_id'], $audit[0]->context['result']]);
+
         $this->client->request('POST', '/api/v1/orders/' . $order->getId() . '/erp/send', [], [], $this->headers($this->admin));
         self::assertSame(409, $this->httpStatus(), 'An order abas already has is not sent again');
         self::assertCount(1, $this->requests);
+    }
+
+    public function testOrdersThatDoNotReachAbasAreReportedToTheOrderDesk(): void
+    {
+        $desk = (string) ($_SERVER['ORDER_ADMIN_EMAIL'] ?? $_ENV['ORDER_ADMIN_EMAIL'] ?? '');
+        self::assertNotSame('', $desk);
+
+        // No abas customer number: the message cannot be built.
+        $noCode = (new Client())->setName('No Code GmbH ' . $this->suffix)->setCode('');
+        $this->em->persist($noCode);
+        $this->customer->setClient($noCode);
+        $this->em->flush();
+        $invalid = $this->placeOrder(1);
+
+        $mail = $this->captureMail(fn () => $this->runWorker($invalid), $desk);
+        self::assertStringContainsString($invalid->getOrderNumber(), (string) $mail->getSubject());
+        self::assertStringContainsString('cannot be turned into a valid message', (string) $mail->getTextBody());
+        self::assertStringContainsString('/admin/shop-orders/' . $invalid->getId() . '/edit', (string) $mail->getTextBody());
+
+        // abas rejects an order.
+        $rejected = $this->sentOrder('Webshop-lite-Dev-00061');
+        $mail = $this->captureMail(fn () => $this->webhook('/webhook/cupo/shp0?abasError=true', [
+            'portalRefID' => 'Webshop-lite-Dev-00061',
+            'ABASRefID' => '',
+            'errorCode' => 'E42',
+            'error' => true,
+            'errorMsg' => "Customer doesn't exist.",
+        ]), $desk);
+        self::assertSame(200, $this->httpStatus());
+        self::assertStringContainsString($rejected->getOrderNumber(), (string) $mail->getSubject());
+        self::assertStringContainsString('abas rejected it', (string) $mail->getTextBody());
+        self::assertStringContainsString("E42 Customer doesn't exist.", (string) $mail->getTextBody());
+    }
+
+    public function testAdminsListTheOrdersThatNeedAPersonAndCustomersSeeNoAbasState(): void
+    {
+        $failed = $this->placeOrder(1);
+        $this->responses['POST /cupo/shp0'][] = new MockResponse('<html>Bad gateway</html>', ['http_code' => 502]);
+        $this->runWorker($failed);
+        $sent = $this->sentOrder('Webshop-lite-Dev-00062');
+
+        $this->client->request('GET', '/api/v1/orders?erpAttention=1&itemsPerPage=100&order[id]=desc', [], [], $this->headers($this->admin));
+        self::assertSame(200, $this->httpStatus(), json_encode($this->json()));
+        $rows = array_column($this->json()['member'], null, 'id');
+        self::assertSame(Order::ERP_FAILED, $rows[$failed->getId()]['erpStatus'] ?? null);
+        self::assertSame(1, $rows[$failed->getId()]['erpAttempts'] ?? null);
+        self::assertArrayNotHasKey($sent->getId(), $rows, 'a sent order needs nobody');
+
+        $this->client->request('GET', '/api/v1/orders?erpAttention=1&itemsPerPage=100', [], [], $this->headers($this->customer));
+        self::assertSame(200, $this->httpStatus());
+        $rows = array_column($this->json()['member'], null, 'id');
+        self::assertArrayHasKey($sent->getId(), $rows, 'the parameter does nothing for customers');
+        foreach ($rows as $row) {
+            self::assertArrayNotHasKey('erpStatus', $row);
+            self::assertArrayNotHasKey('erpAttempts', $row);
+        }
     }
 
     public function testTheLegacyComparisonSpotsEveryDifference(): void

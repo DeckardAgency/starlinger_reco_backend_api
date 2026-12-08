@@ -16,6 +16,7 @@ use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
 use ApiPlatform\OpenApi\Model;
 use ApiPlatform\OpenApi\Model\Operation;
+use App\Filter\ErpAttentionFilter;
 use App\Filter\OrderSearchFilter;
 use App\Controller\OrderCheckoutController;
 use App\Controller\OrderPdfController;
@@ -216,6 +217,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ApiFilter(DateFilter::class, properties: ['createdAt'])]
 #[ApiFilter(BooleanFilter::class, properties: ['isDraft'])]
 #[ApiFilter(OrderSearchFilter::class)]
+#[ApiFilter(ErpAttentionFilter::class)]
 class Order
 {
     public const STATUS_DRAFT = 'draft';
@@ -346,12 +348,17 @@ class Order
     /**
      * Where the order stands towards abas (ERP middleware handoff). Null for
      * orders that never entered the handoff (drafts, imported legacy orders).
-     * Admin-only: exposed through GET /orders/{id}/erp, not order:read.
+     * Admins only: serialized for them (the order list shows it); the error text
+     * and the exchange log come from GET /orders/{id}/erp.
      */
     #[ORM\Column(length: 20, nullable: true)]
+    #[Groups(['order:read'])]
+    #[ApiProperty(security: "is_granted('ROLE_ADMIN')")]
     private ?string $erpStatus = null;
 
     #[ORM\Column(options: ['default' => 0])]
+    #[Groups(['order:read'])]
+    #[ApiProperty(security: "is_granted('ROLE_ADMIN')")]
     private int $erpAttempts = 0;
 
     /** Last send failure or abas rejection (error code + message). */
