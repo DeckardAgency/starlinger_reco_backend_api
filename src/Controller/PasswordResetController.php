@@ -121,10 +121,12 @@ class PasswordResetController extends AbstractController
     /**
      * Public endpoint to validate a password reset token
      */
-    #[Route('/api/auth/validate-reset-token/{token}', name: 'validate_reset_token', methods: ['GET'])]
-    public function validateToken(string $token): JsonResponse
+    #[Route('/api/auth/validate-reset-token', name: 'validate_reset_token', methods: ['POST'])]
+    public function validateToken(Request $request): JsonResponse
     {
-        $resetToken = $this->passwordResetService->validateToken($token);
+        // The token comes in the body, never in the URL: paths end up in access logs.
+        $token = trim((string) RequestInput::string(RequestInput::json($request)['token'] ?? null));
+        $resetToken = $token === '' ? null : $this->passwordResetService->validateToken($token);
 
         if (!$resetToken) {
             return $this->json([

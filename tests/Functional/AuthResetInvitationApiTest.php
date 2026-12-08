@@ -9,6 +9,7 @@ use App\Entity\PasswordResetToken;
 use App\Entity\User;
 use App\Entity\UserInvitation;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
@@ -95,19 +96,38 @@ final class AuthResetInvitationApiTest extends WebTestCase
         self::assertSame('Password Reset Request - Starlinger RECO', $mails[0]->getSubject());
     }
 
-    public function testRepeatedResetRequestResendsTheSameLink(): void
+    public function testRepeatedResetRequestSendsANewLinkAndKeepsTheEarlierOne(): void
     {
         $user = $this->makeUser('twice', ['ROLE_CLIENT'], $this->makeClient('A'));
 
         $this->forgot($user->getEmail());
-        $first = $this->resetTokens($user);
         $this->forgot($user->getEmail());
-        $second = $this->resetTokens($user);
 
-        self::assertCount(1, $second, 'no second token is minted while one is pending');
-        self::assertSame($first[0]['token'], $second[0]['token']);
-        self::assertSame('pending', $second[0]['status']);
-        self::assertCount(2, $this->queuedMailsTo($user->getEmail()), 'the link is mailed again');
+        // Whichever mail the user opens works: both links stay valid.
+        [$first, $second] = $this->linkTokensMailedTo($user->getEmail());
+        self::assertNotSame($first, $second);
+        self::assertSame(['pending', 'pending'], array_column($this->resetTokens($user), 'status'));
+        foreach ([$first, $second] as $token) {
+            self::assertTrue($this->call('POST', '/api/auth/validate-reset-token', ['token' => $token])['body']['valid']);
+        }
+
+        // Using one ends the other.
+        self::assertSame(200, $this->reset($second, 'Brand-New-Pass-7')['status']);
+        self::assertFalse($this->call('POST', '/api/auth/validate-reset-token', ['token' => $first])['body']['valid']);
+    }
+
+    public function testOnlyTheHashOfAResetTokenIsStored(): void
+    {
+        $user = $this->makeUser('hashed', ['ROLE_CLIENT'], $this->makeClient('A'));
+        $this->forgot($user->getEmail());
+
+        [$token] = $this->linkTokensMailedTo($user->getEmail());
+        $stored = $this->resetTokens($user)[0]['token'];
+        self::assertSame(hash('sha256', $token), $stored);
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM password_reset_token WHERE token = :t',
+            ['t' => $token]
+        ), 'the token the link carries is nowhere in the table');
     }
 
     /** @return iterable<string, array{string}> */
@@ -143,8 +163,8 @@ final class AuthResetInvitationApiTest extends WebTestCase
         $requested = $this->call('POST', '/api/auth/forgot-password', ['email' => $user->getEmail()], $stale, ['HTTP_ORIGIN' => self::ALLOWED_ORIGIN]);
         self::assertSame(200, $requested['status']);
 
-        $token = $this->resetTokens($user)[0]['token'];
-        $validated = $this->call('GET', '/api/auth/validate-reset-token/' . $token, null, $stale);
+        [$token] = $this->linkTokensMailedTo($user->getEmail());
+        $validated = $this->call('POST', '/api/auth/validate-reset-token', ['token' => $token], $stale);
         self::assertSame(200, $validated['status']);
         self::assertTrue($validated['body']['valid']);
     }
@@ -156,7 +176,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         $user = $this->makeUser('masked', ['ROLE_CLIENT'], $this->makeClient('A'));
         $token = $this->makeResetToken($user);
 
-        $answer = $this->call('GET', '/api/auth/validate-reset-token/' . $token);
+        $answer = $this->call('POST', '/api/auth/validate-reset-token', ['token' => $token]);
 
         self::assertSame(200, $answer['status']);
         self::assertSame(['valid', 'email', 'expiresAt'], array_keys($answer['body']));
@@ -178,7 +198,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         ];
 
         foreach ($tokens as $name => $token) {
-            $answer = $this->call('GET', '/api/auth/validate-reset-token/' . $token);
+            $answer = $this->call('POST', '/api/auth/validate-reset-token', ['token' => $token]);
             self::assertSame(200, $answer['status'], $name);
             self::assertSame(['valid' => false, 'error' => 'Invalid or expired token'], $answer['body'], $name);
         }
@@ -212,7 +232,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         self::assertSame(400, $again['status']);
         self::assertSame(['error' => 'Invalid or expired password reset token.'], $again['body']);
         self::assertTrue($this->passwordIs($user, 'Brand-New-Pass-7'));
-        self::assertSame(['valid' => false, 'error' => 'Invalid or expired token'], $this->call('GET', '/api/auth/validate-reset-token/' . $token)['body']);
+        self::assertSame(['valid' => false, 'error' => 'Invalid or expired token'], $this->call('POST', '/api/auth/validate-reset-token', ['token' => $token])['body']);
     }
 
     /** @return iterable<string, array{string, string}> password and a fragment of the expected explanation */
@@ -310,15 +330,16 @@ final class AuthResetInvitationApiTest extends WebTestCase
         self::assertStringNotContainsString($this->resetTokens($target)[0]['token'], json_encode($first['body'], JSON_THROW_ON_ERROR), 'the token goes to the mailbox only');
         self::assertCount(1, $this->queuedMailsTo($target->getEmail()));
 
-        // A second request replaces the first link.
-        $firstToken = $this->resetTokens($target)[0]['token'];
+        // A second request by an admin replaces the first link.
+        [$firstToken] = $this->linkTokensMailedTo($target->getEmail());
         self::assertSame(200, $this->asUser($admin, 'POST', $url, [])['status']);
         $rows = $this->resetTokens($target);
         self::assertCount(2, $rows);
         self::assertSame(['pending', 'revoked'], array_column($rows, 'status'), 'newest first');
-        self::assertFalse($this->call('GET', '/api/auth/validate-reset-token/' . $firstToken)['body']['valid']);
+        self::assertFalse($this->call('POST', '/api/auth/validate-reset-token', ['token' => $firstToken])['body']['valid']);
 
-        self::assertSame(200, $this->reset($rows[0]['token'], 'Brand-New-Pass-7')['status']);
+        $secondToken = $this->linkTokensMailedTo($target->getEmail())[1];
+        self::assertSame(200, $this->reset($secondToken, 'Brand-New-Pass-7')['status']);
         $notices = $this->queuedMailsTo($admin->getEmail());
         self::assertCount(1, $notices);
         self::assertSame('Password Reset Completed - Starlinger RECO', $notices[0]->getSubject());
@@ -407,7 +428,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         self::assertArrayNotHasKey('token', $created['body']);
 
         $invitation = $this->invitation('new');
-        self::assertSame(128, strlen((string) $invitation->getToken()));
+        self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', (string) $invitation->getToken(), 'only the SHA-256 is stored');
         self::assertStringNotContainsString((string) $invitation->getToken(), json_encode($created['body'], JSON_THROW_ON_ERROR));
         self::assertSame($company->getId(), $invitation->getClient()?->getId());
         self::assertSame($admin->getId(), $invitation->getCreatedBy()?->getId());
@@ -586,7 +607,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         $token = $this->makeInvitation('fresh');
 
         // A stale session cookie in the invitee's browser must not get in the way.
-        $answer = $this->call('GET', '/api/user_invitations/verify/' . $token, null, ['BEARER' => 'stale.access.cookie']);
+        $answer = $this->call('POST', '/api/user_invitations/verify', ['token' => $token], ['BEARER' => 'stale.access.cookie']);
 
         self::assertSame(200, $answer['status']);
         self::assertSame([
@@ -608,7 +629,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         ];
 
         foreach ($tokens as $name => $token) {
-            $verify = $this->call('GET', '/api/user_invitations/verify/' . $token);
+            $verify = $this->call('POST', '/api/user_invitations/verify', ['token' => $token]);
             self::assertSame(404, $verify['status'], $name);
             self::assertSame(['valid' => false, 'error' => 'This invitation link is invalid or has expired.'], $verify['body'], $name);
 
@@ -672,7 +693,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         // The link is single use.
         $again = $this->complete($token, 'Another-Pass-8');
         self::assertSame(400, $again['status']);
-        self::assertSame(404, $this->call('GET', '/api/user_invitations/verify/' . $token)['status']);
+        self::assertSame(404, $this->call('POST', '/api/user_invitations/verify', ['token' => $token])['status']);
         self::assertTrue($this->passwordIs($user, 'Brand-New-Pass-7'));
         self::assertSame(1, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM user WHERE email = :e', ['e' => $this->email('joiner')]));
     }
@@ -746,7 +767,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
 
         self::assertSame(204, $this->asUser($admin, 'DELETE', '/api/v1/user_invitations/' . $id)['status']);
 
-        self::assertSame(404, $this->call('GET', '/api/user_invitations/verify/' . $token)['status']);
+        self::assertSame(404, $this->call('POST', '/api/user_invitations/verify', ['token' => $token])['status']);
         self::assertSame(400, $this->complete($token, 'Brand-New-Pass-7')['status']);
         self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $this->email('withdrawn')]));
     }
@@ -853,7 +874,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         $this->em->persist($invitation);
         $this->em->flush();
 
-        return (string) $invitation->getToken();
+        return (string) $invitation->getPlainToken();
     }
 
     /** Stores a reset token directly and returns its value. */
@@ -868,7 +889,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
         $this->em->persist($token);
         $this->em->flush();
 
-        return (string) $token->getToken();
+        return (string) $token->getPlainToken();
     }
 
     /** @return list<array<string, mixed>> reset tokens of a user, newest first */
@@ -883,5 +904,25 @@ final class AuthResetInvitationApiTest extends WebTestCase
     private function passwordIs(User $user, string $plain): bool
     {
         return self::getContainer()->get(UserPasswordHasherInterface::class)->isPasswordValid($this->reload($user), $plain);
+    }
+
+    /**
+     * The tokens of the reset links mailed to an address, oldest first. Only their hash
+     * is stored, so the mail is where a test, like the user, finds them.
+     *
+     * @return list<string>
+     */
+    private function linkTokensMailedTo(string $address): array
+    {
+        $tokens = [];
+        foreach ($this->queuedMailsTo($address) as $mail) {
+            // A queued templated mail is rendered when it is sent: the link is in its context.
+            $text = $mail instanceof TemplatedEmail ? (string) ($mail->getContext()['resetUrl'] ?? '') : (string) $mail->getHtmlBody();
+            if (preg_match('/[?&]token=([0-9a-f]{128})/', $text, $match)) {
+                $tokens[] = $match[1];
+            }
+        }
+
+        return $tokens;
     }
 }

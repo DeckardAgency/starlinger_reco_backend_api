@@ -39,8 +39,15 @@ class PasswordResetToken
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?User $user = null;
 
+    /**
+     * SHA-256 of the token the link carries (hashToken()). The token itself is never
+     * stored: whoever reads the database, a dump or a log of it cannot use a link.
+     */
     #[ORM\Column(length: 128, unique: true)]
     private ?string $token = null;
+
+    /** The token itself: only in memory, right after it was made, for the mail. */
+    private ?string $plainToken = null;
 
     #[ORM\Column(length: 20)]
     private string $status = self::STATUS_PENDING;
@@ -91,16 +98,30 @@ class PasswordResetToken
         return $this;
     }
 
+    /** The stored SHA-256 of the token, not the token itself. */
     public function getToken(): ?string
     {
         return $this->token;
     }
 
+    /** Sets the token the link carries; only its hash is stored. */
     public function setToken(string $token): static
     {
-        $this->token = $token;
+        $this->plainToken = $token;
+        $this->token = self::hashToken($token);
 
         return $this;
+    }
+
+    /** The token for the link: set only in the request that made it. */
+    public function getPlainToken(): ?string
+    {
+        return $this->plainToken;
+    }
+
+    public static function hashToken(string $token): string
+    {
+        return hash('sha256', $token);
     }
 
     public function getStatus(): string
@@ -184,9 +205,7 @@ class PasswordResetToken
      */
     public function generateToken(): static
     {
-        $this->token = bin2hex(random_bytes(64));
-
-        return $this;
+        return $this->setToken(bin2hex(random_bytes(64)));
     }
 
     /**

@@ -342,9 +342,9 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         // --- public authentication endpoints: credentials make no difference -----------
         // Unknown account, so no mail is sent; the answer never tells.
         'forgot_password' => ['POST', '/api/auth/forgot-password', 'forgotPassword', self::PUBLIC_200],
-        'validate_reset_token' => ['GET', '/api/auth/validate-reset-token/matrix-unknown-token', null, self::PUBLIC_200],
+        'validate_reset_token' => ['POST', '/api/auth/validate-reset-token', ['token' => 'matrix-unknown-token'], self::PUBLIC_200],
         'reset_password' => ['POST', '/api/auth/reset-password', ['token' => 'matrix-unknown-token', 'newPassword' => 'Matrix-Pass-1'], self::PUBLIC_400],
-        'user_invitation_verify' => ['GET', '/api/user_invitations/verify/{invitationToken}', null, self::PUBLIC_200],
+        'user_invitation_verify' => ['POST', '/api/user_invitations/verify', 'invitationToken', self::PUBLIC_200],
         'user_invitation_complete' => ['POST', '/api/user_invitations/complete', ['token' => 'matrix-unknown-token', 'password' => 'Matrix-Pass-1'], self::PUBLIC_400],
         // Wrong credentials and a missing refresh token: reached by everyone, accepted for no one.
         'api_login_check' => ['POST', '/api/login_check', 'login', self::PUBLIC_401],
@@ -689,6 +689,14 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         return $response->getStatusCode();
     }
 
+    /** The token of the shared fixture invitation (only its hash is stored, so it is kept here). */
+    private function invitationToken(): string
+    {
+        $this->fixture('invitation');
+
+        return (string) self::$invitationToken;
+    }
+
     private function resolveUrl(string $url, string $actor): string
     {
         return preg_replace_callback('/\{(\+?)(\w+)\}/', function (array $m) use ($actor): string {
@@ -780,6 +788,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
                 'roles' => ['ROLE_CLIENT'],
             ] + ($isAdmin ? ['client' => $this->iri('clients', 'clientA')] : []),
             'forgotPassword' => ['email' => 'am-nobody' . $tag . '@example.test'],
+            'invitationToken' => ['token' => $this->invitationToken()],
             'login' => ['username' => 'am-nobody' . $tag . '@example.test', 'password' => 'Wrong-Password-1'],
         };
     }
@@ -913,7 +922,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             $this->rows[] = [$table, $id];
         }
         if ($name === 'invitation' && $this->shared) {
-            self::$invitationToken = $entity->getToken();
+            self::$invitationToken = $entity->getPlainToken();
         }
 
         return $id;

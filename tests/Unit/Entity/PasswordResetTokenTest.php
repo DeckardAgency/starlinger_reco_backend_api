@@ -19,8 +19,9 @@ final class PasswordResetTokenTest extends TestCase
         self::assertTrue($token->isPending());
         self::assertTrue($token->canBeUsed());
         self::assertFalse($token->isExpired());
-        self::assertMatchesRegularExpression('/^[0-9a-f]{128}$/', (string) $token->getToken());
-        self::assertNotSame($token->getToken(), (new PasswordResetToken())->getToken());
+        self::assertMatchesRegularExpression('/^[0-9a-f]{128}$/', (string) $token->getPlainToken());
+        self::assertSame(hash('sha256', (string) $token->getPlainToken()), $token->getToken(), 'only the SHA-256 is stored');
+        self::assertNotSame($token->getPlainToken(), (new PasswordResetToken())->getPlainToken());
         self::assertSame(1, PasswordResetToken::DEFAULT_EXPIRATION_HOURS);
         self::assertEqualsWithDelta(time() + 3600, $token->getExpiresAt()->getTimestamp(), 2);
     }

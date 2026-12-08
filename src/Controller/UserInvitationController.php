@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Entity\UserInvitation;
 use App\Repository\UserInvitationRepository;
 use App\Repository\UserRepository;
 use App\Service\AuditLogger;
@@ -40,10 +41,12 @@ class UserInvitationController extends AbstractController
     ) {
     }
 
-    #[Route('/api/user_invitations/verify/{token}', name: 'user_invitation_verify', methods: ['GET'])]
-    public function verify(string $token): JsonResponse
+    #[Route('/api/user_invitations/verify', name: 'user_invitation_verify', methods: ['POST'])]
+    public function verify(Request $request): JsonResponse
     {
-        $invitation = $this->invitationRepository->findOneBy(['token' => $token]);
+        // The token comes in the body, never in the URL: paths end up in access logs.
+        $token = trim((string) RequestInput::string(RequestInput::json($request)['token'] ?? null));
+        $invitation = $token === '' ? null : $this->findByToken($token);
 
         if (!$invitation || !$invitation->canBeCompleted()) {
             // One generic answer for unknown, completed, revoked and expired tokens:
@@ -73,7 +76,7 @@ class UserInvitationController extends AbstractController
             return $this->json(['error' => 'Token and password are required.'], Response::HTTP_BAD_REQUEST);
         }
 
-        $invitation = $this->invitationRepository->findOneBy(['token' => $token]);
+        $invitation = $this->findByToken($token);
         if (!$invitation || !$invitation->canBeCompleted()) {
             return $this->json([
                 'error' => 'This invitation link is invalid or has expired.',
@@ -151,5 +154,11 @@ class UserInvitationController extends AbstractController
         ], $user->getId());
 
         return $this->json(['success' => true], Response::HTTP_CREATED);
+    }
+
+    /** Only the hash of the token is stored. */
+    private function findByToken(string $token): ?UserInvitation
+    {
+        return $this->invitationRepository->findOneBy(['token' => UserInvitation::hashToken($token)]);
     }
 }

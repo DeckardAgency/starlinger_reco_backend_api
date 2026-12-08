@@ -13,6 +13,7 @@ use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
 use Monolog\Handler\TestHandler;
 use Monolog\Level;
 use Monolog\LogRecord;
+use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Mailer\Messenger\SendEmailMessage;
@@ -108,7 +109,8 @@ final class AuditTrailEventsApiTest extends WebTestCase
 
         $records = $this->records('password.reset.requested');
         self::assertCount(2, $records);
-        self::assertSame(['link_sent', 'existing_link_resent'], array_map(static fn (LogRecord $r) => $r->context['outcome'], $records));
+        self::assertSame(['link_sent', 'link_sent'], array_map(static fn (LogRecord $r) => $r->context['outcome'], $records));
+        self::assertSame([0, 1], array_map(static fn (LogRecord $r) => $r->context['earlier_links_still_valid'], $records));
         foreach ($records as $record) {
             self::assertSame('self', $record->context['initiated_by']);
             self::assertSame($email, $record->context['identifier']);
@@ -116,7 +118,7 @@ final class AuditTrailEventsApiTest extends WebTestCase
             self::assertSame('anonymous', $record->context['actor']);
             self::assertNotEmpty($record->context['ip']);
         }
-        self::assertSame($records[0]->context['token_id'], $records[1]->context['token_id'], 'the same link is sent again');
+        self::assertNotSame($records[0]->context['token_id'], $records[1]->context['token_id'], 'a second request sends a new link');
 
         $this->assertNoResetTokenInTheLog();
     }
@@ -210,7 +212,7 @@ final class AuditTrailEventsApiTest extends WebTestCase
         $invitation->setCreatedBy($this->admin);
         $this->em->persist($invitation);
         $this->em->flush();
-        $token = (string) $invitation->getToken();
+        $token = (string) $invitation->getPlainToken();
         $invitationId = $invitation->getId();
 
         $this->json('POST', '/api/user_invitations/complete', null, ['token' => $token, 'password' => 'weak']);
@@ -318,18 +320,35 @@ final class AuditTrailEventsApiTest extends WebTestCase
             ['s' => '%-' . $this->suffix . '@example.test']
         );
         self::assertNotEmpty($tokens);
+        // The tokens themselves (only in the links of the queued mails) and their stored hashes.
+        foreach ($this->em->getConnection()->fetchFirstColumn(
+            "SELECT body FROM messenger_messages WHERE body LIKE '%reset-password?token=%'"
+        ) as $body) {
+            if (preg_match_all('/token=([0-9a-f]{128})/', (string) $body, $links)) {
+                array_push($tokens, ...$links[1]);
+            }
+        }
         foreach ($tokens as $token) {
             self::assertStringNotContainsString((string) $token, $this->dump(), 'the reset token must not be logged');
             self::assertStringNotContainsString(substr((string) $token, 0, 12), $this->dump(), 'not even a prefix of it');
         }
     }
 
+    /** The token of the newest reset link queued for the user (only its hash is stored). */
     private function resetTokenOf(User $user): string
     {
-        return (string) $this->em->getConnection()->fetchOne(
-            "SELECT token FROM password_reset_token WHERE user_id = :id AND status = 'pending' ORDER BY id DESC LIMIT 1",
-            ['id' => $user->getId()]
+        $bodies = $this->em->getConnection()->fetchFirstColumn(
+            "SELECT body FROM messenger_messages WHERE body LIKE '%reset-password?token=%' ORDER BY id DESC"
         );
+        foreach ($bodies as $body) {
+            $message = (new PhpSerializer())->decode(['body' => $body])->getMessage();
+            $mail = $message instanceof SendEmailMessage ? $message->getMessage() : null;
+            if ($mail instanceof TemplatedEmail && $mail->getTo()[0]->getAddress() === $user->getEmail()
+                && preg_match('/token=([0-9a-f]{128})/', (string) ($mail->getContext()['resetUrl'] ?? ''), $match)) {
+                return $match[1];
+            }
+        }
+        self::fail('No reset link was queued for ' . $user->getEmail());
     }
 
     /** @return int[] ids of queued e-mails addressed to the fixtures of this test */

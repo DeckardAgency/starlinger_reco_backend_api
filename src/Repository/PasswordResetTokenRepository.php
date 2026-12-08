@@ -18,7 +18,8 @@ class PasswordResetTokenRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find a valid (pending and not expired) token by its value
+     * Find a valid (pending and not expired) token by the value the link carries
+     * (only its hash is stored).
      */
     public function findValidToken(string $token): ?PasswordResetToken
     {
@@ -26,7 +27,7 @@ class PasswordResetTokenRepository extends ServiceEntityRepository
             ->where('prt.token = :token')
             ->andWhere('prt.status = :status')
             ->andWhere('prt.expiresAt > :now')
-            ->setParameter('token', $token)
+            ->setParameter('token', PasswordResetToken::hashToken($token))
             ->setParameter('status', PasswordResetToken::STATUS_PENDING)
             ->setParameter('now', new \DateTime())
             ->getQuery()

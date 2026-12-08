@@ -218,15 +218,17 @@ final class MessagingDispatchApiTest extends WebTestCase
         self::assertCount(1, $mails);
         self::assertSame('Password Reset Request - Starlinger RECO', $mails[0]->getSubject());
 
-        $token = (string) $this->em->getConnection()->fetchOne(
+        $stored = (string) $this->em->getConnection()->fetchOne(
             'SELECT token FROM password_reset_token WHERE user_id = :id',
             ['id' => $this->customer->getId()]
         );
-        self::assertNotSame('', $token);
+        self::assertNotSame('', $stored);
         // The body is rendered by the worker: the queued mail carries template and context.
         self::assertInstanceOf(TemplatedEmail::class, $mails[0]);
         self::assertSame('emails/user/password_reset.html.twig', $mails[0]->getHtmlTemplate());
-        self::assertStringEndsWith('/reset-password?token=' . $token, (string) ($mails[0]->getContext()['resetUrl'] ?? ''));
+        // The link carries the token, the table only its SHA-256.
+        self::assertSame(1, preg_match('#/reset-password\?token=([0-9a-f]{128})$#', (string) ($mails[0]->getContext()['resetUrl'] ?? ''), $link));
+        self::assertSame(hash('sha256', $link[1]), $stored);
 
         $unknownAddress = 'nobody-' . $this->suffix . '@example.test';
         $unknown = $this->request('POST', '/api/auth/forgot-password', null, ['email' => $unknownAddress]);

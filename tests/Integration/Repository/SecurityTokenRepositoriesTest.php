@@ -43,15 +43,16 @@ final class SecurityTokenRepositoriesTest extends DatabaseTestCase
         $markedExpired = $this->makeToken($this->jane, status: PasswordResetToken::STATUS_EXPIRED);
         $this->em->clear();
 
-        self::assertSame($valid->getId(), $this->tokens->findValidToken($valid->getToken())?->getId());
-        self::assertNull($this->tokens->findValidToken($expired->getToken()));
-        self::assertNull($this->tokens->findValidToken($used->getToken()));
-        self::assertNull($this->tokens->findValidToken($revoked->getToken()));
-        self::assertNull($this->tokens->findValidToken($markedExpired->getToken()));
+        self::assertSame($valid->getId(), $this->tokens->findValidToken($valid->getPlainToken())?->getId());
+        self::assertNull($this->tokens->findValidToken($expired->getPlainToken()));
+        self::assertNull($this->tokens->findValidToken($used->getPlainToken()));
+        self::assertNull($this->tokens->findValidToken($revoked->getPlainToken()));
+        self::assertNull($this->tokens->findValidToken($markedExpired->getPlainToken()));
         self::assertNull($this->tokens->findValidToken('no-such-token-' . $this->suffix));
         self::assertNull($this->tokens->findValidToken(''));
-        self::assertNull($this->tokens->findValidToken(substr($valid->getToken(), 0, 64)), 'a prefix is not enough');
-        self::assertNull($this->tokens->findValidToken($valid->getToken() . "' OR '1'='1"));
+        self::assertNull($this->tokens->findValidToken(substr((string) $valid->getPlainToken(), 0, 64)), 'a prefix is not enough');
+        self::assertNull($this->tokens->findValidToken($valid->getPlainToken() . "' OR '1'='1"));
+        self::assertNull($this->tokens->findValidToken((string) $valid->getToken()), 'the stored hash is not a token');
     }
 
     public function testFindActiveByUserReturnsThatUsersUsableTokensNewestFirst(): void
@@ -97,7 +98,7 @@ final class SecurityTokenRepositoriesTest extends DatabaseTestCase
         self::assertSame(PasswordResetToken::STATUS_REVOKED, $this->tokens->find($pendingButExpired->getId())->getStatus());
         self::assertSame(PasswordResetToken::STATUS_USED, $this->tokens->find($used->getId())->getStatus());
         self::assertSame(PasswordResetToken::STATUS_PENDING, $this->tokens->find($othersPending->getId())->getStatus());
-        self::assertNull($this->tokens->findValidToken($pending->getToken()), 'a revoked link is dead');
+        self::assertNull($this->tokens->findValidToken($pending->getPlainToken()), 'a revoked link is dead');
         self::assertSame(0, $this->tokens->revokeAllForUser($this->jane), 'nothing left to revoke');
     }
 

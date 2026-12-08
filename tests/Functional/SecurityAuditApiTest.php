@@ -349,8 +349,13 @@ final class SecurityAuditApiTest extends WebTestCase
 
         $invitation = $this->em->getRepository(UserInvitation::class)->findOneBy(['email' => $email]);
         self::assertNotNull($invitation);
-        $token = (string) $invitation->getToken();
-        self::assertNotSame('', $token);
+        // Only the hash is stored; the token itself travels in the queued mail message.
+        $queued = (string) $this->em->getConnection()->fetchOne(
+            "SELECT body FROM messenger_messages WHERE body LIKE '%UserInvitedMessage%' ORDER BY id DESC LIMIT 1"
+        );
+        self::assertSame(1, preg_match('/[0-9a-f]{128}/', $queued, $match), 'the queued message carries the token');
+        $token = $match[0];
+        self::assertSame(hash('sha256', $token), $invitation->getToken());
 
         $created = $this->records('invitation.created');
         self::assertCount(1, $created);

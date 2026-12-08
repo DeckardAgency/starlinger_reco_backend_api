@@ -117,24 +117,12 @@ class PasswordResetService
             ));
         }
 
-        // If a pending, unexpired token already exists, RE-SEND the same link
-        // instead of minting a new one. Requesting twice (impatience, e-mail
-        // latency, Gmail threading) would otherwise revoke the earlier link,
-        // so whichever e-mail the user opens might carry a dead token.
-        $existing = $this->tokenRepository->findActiveByUser($user)[0] ?? null;
-        if ($existing !== null) {
-            $this->sendPasswordResetEmail($existing);
-            $this->audit->log('password.reset.requested', [
-                'identifier' => $identifier,
-                'initiated_by' => 'self',
-                'outcome' => 'existing_link_resent',
-                'token_id' => $existing->getId(),
-            ], $user->getId());
-            return $existing;
-        }
-
-        // Revoke any expired/stale pending tokens for this user
-        $this->tokenRepository->revokeAllForUser($user);
+        // A second request sends a new link and leaves the earlier ones valid until
+        // they expire or one of them is used: requesting twice (impatience, e-mail
+        // latency, Gmail threading) must not kill the link in whichever e-mail the
+        // user opens. The earlier link cannot simply be sent again, because only the
+        // hash of its token is stored. MAX_REQUESTS_PER_HOUR caps the number of links.
+        $earlierLinks = count($this->tokenRepository->findActiveByUser($user));
 
         // Create new token - user is their own "creator" for self-service resets
         $token = new PasswordResetToken();
@@ -151,6 +139,7 @@ class PasswordResetService
             'identifier' => $identifier,
             'initiated_by' => 'self',
             'outcome' => 'link_sent',
+            'earlier_links_still_valid' => $earlierLinks,
             'token_id' => $token->getId(),
             'expires_at' => $token->getExpiresAt()->format(\DateTimeInterface::ATOM),
         ], $user->getId());
@@ -221,6 +210,9 @@ class PasswordResetService
 
         $this->entityManager->flush();
 
+        // A used link ends the user's other open links (a second request leaves both open).
+        $this->tokenRepository->revokeAllForUser($user);
+
         // Revoke any outstanding refresh tokens so a previously-stolen token cannot
         // survive the reset (access tokens are stateless and expire on their own).
         $this->sessions->revokeRefreshTokens($user->getUserIdentifier());
@@ -244,7 +236,9 @@ class PasswordResetService
     private function sendPasswordResetEmail(PasswordResetToken $token): void
     {
         $user = $token->getUser();
-        $resetUrl = sprintf('%s/reset-password?token=%s', $this->clientAppUrl, $token->getToken());
+        $plain = $token->getPlainToken()
+            ?? throw new \LogicException('A reset link can only be sent in the request that made its token.');
+        $resetUrl = sprintf('%s/reset-password?token=%s', $this->clientAppUrl, $plain);
 
         $email = (new TemplatedEmail())
             ->from(sprintf('%s <%s>', $this->mailFromName, $this->mailFromAddress))

@@ -122,7 +122,7 @@ class InvitationCreatedProcessor implements ProcessorInterface
 
         // Dispatch message to send invitation email asynchronously
         try {
-            $this->messageBus->dispatch(new UserInvitedMessage($data->getId()));
+            $this->messageBus->dispatch(new UserInvitedMessage($data->getId(), $data->getPlainToken()));
 
             $this->logger->info('UserInvitedMessage dispatched', [
                 'invitation_id' => $data->getId()            ]);

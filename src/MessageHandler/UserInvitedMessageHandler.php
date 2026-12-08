@@ -2,6 +2,7 @@
 
 namespace App\MessageHandler;
 
+use App\Entity\UserInvitation;
 use App\Message\UserInvitedMessage;
 use App\Repository\UserInvitationRepository;
 use Psr\Log\LoggerInterface;
@@ -57,7 +58,17 @@ class UserInvitedMessageHandler
                 'expires_at' => $invitation->getExpiresAt()?->format('Y-m-d H:i:s')
             ]);
 
-            $this->sendInvitationEmail($invitation);
+            $token = $message->getRegistrationToken();
+            if ($token === null || UserInvitation::hashToken($token) !== $invitation->getToken()) {
+                // A message queued before tokens were hashed, or one that does not match:
+                // without the token there is no link to send.
+                $this->logger->error('Invitation message without a usable token; revoke and invite again', [
+                    'invitation_id' => $invitationId,
+                ]);
+                return;
+            }
+
+            $this->sendInvitationEmail($invitation, $token);
 
         } catch (\Exception $e) {
             $this->logger->error('Error in UserInvitedMessageHandler', [
@@ -68,13 +79,13 @@ class UserInvitedMessageHandler
         }
     }
 
-    private function sendInvitationEmail($invitation): void
+    private function sendInvitationEmail(UserInvitation $invitation, string $token): void
     {
         try {
             $registrationUrl = sprintf(
                 '%s/register?token=%s',
                 rtrim($this->clientAppUrl, '/'),
-                $invitation->getToken()
+                $token
             );
 
             $now = new \DateTime();
@@ -95,11 +106,10 @@ class UserInvitedMessageHandler
                 ->subject('You\'ve been invited to Starlinger RECO')
                 ->html($htmlContent);
 
+            // Never the link: its token creates the account.
             $this->logger->info('Sending invitation email', [
-                'from' => $this->senderEmail,
+                'invitation_id' => $invitation->getId(),
                 'to' => $invitation->getEmail(),
-                'subject' => $email->getSubject(),
-                'registration_url' => $registrationUrl
             ]);
 
             $this->mailer->send($email);

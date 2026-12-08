@@ -456,7 +456,7 @@ final class EmailNotificationHandlersTest extends KernelTestCase
     {
         $invitation = $this->makeInvitation('invitee');
 
-        $this->invitationHandler()(new UserInvitedMessage((int) $invitation->getId()));
+        $this->invitationHandler()(new UserInvitedMessage((int) $invitation->getId(), $invitation->getPlainToken()));
 
         self::assertSame(
             [$invitation->getEmail() => "You've been invited to Starlinger RECO"],
@@ -467,7 +467,8 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         self::assertSame('Starlinger RECO', $email->getFrom()[0]->getName());
         self::assertSame('Ina Vited', $email->getTo()[0]->getName());
         $html = (string) $email->getHtmlBody();
-        self::assertStringContainsString('https://shop.example.test/register?token=' . $invitation->getToken(), $html);
+        self::assertStringContainsString('https://shop.example.test/register?token=' . $invitation->getPlainToken(), $html);
+        self::assertStringNotContainsString((string) $invitation->getToken(), $html, 'the link carries the token, not its hash');
         self::assertStringContainsString('Ina', $html);
     }
 

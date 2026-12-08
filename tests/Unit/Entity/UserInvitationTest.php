@@ -16,8 +16,9 @@ final class UserInvitationTest extends TestCase
         self::assertSame(UserInvitation::STATUS_PENDING, $invitation->getStatus());
         self::assertTrue($invitation->canBeCompleted());
         self::assertFalse($invitation->getIsExpired());
-        self::assertMatchesRegularExpression('/^[0-9a-f]{128}$/', (string) $invitation->getToken());
-        self::assertNotSame($invitation->getToken(), (new UserInvitation())->getToken());
+        self::assertMatchesRegularExpression('/^[0-9a-f]{128}$/', (string) $invitation->getPlainToken());
+        self::assertSame(hash('sha256', (string) $invitation->getPlainToken()), $invitation->getToken(), 'only the SHA-256 is stored');
+        self::assertNotSame($invitation->getPlainToken(), (new UserInvitation())->getPlainToken());
         self::assertEqualsWithDelta(time() + 7 * 86400, $invitation->getExpiresAt()->getTimestamp(), 2);
         self::assertSame(['ROLE_USER', 'ROLE_CLIENT'], $invitation->getRoles(), 'default is a plain customer');
     }

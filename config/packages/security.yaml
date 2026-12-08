@@ -39,7 +39,7 @@ security:
         # would fail for any browser still carrying an old cookie.
         public_auth:
             # Anchored: only these exact endpoints leave the authenticated firewall.
-            pattern: ^/api/(auth/(forgot-password|reset-password)|user_invitations/complete|(auth/validate-reset-token|user_invitations/verify)/[^/]+)$
+            pattern: ^/api/(auth/(forgot-password|reset-password|validate-reset-token)|user_invitations/(complete|verify))$
             stateless: true
             security: false
 
