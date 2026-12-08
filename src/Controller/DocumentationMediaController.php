@@ -26,7 +26,6 @@ class DocumentationMediaController extends AbstractController
         private DocumentationRepository $documentationRepository,
         private SerializerInterface $serializer,
         private MediaUploader $uploader,
-        private string $uploadDirectory
     ) {}
 
     /**
@@ -77,7 +76,7 @@ class DocumentationMediaController extends AbstractController
     /**
      * Delete a media item from documentation
      */
-    #[Route('/{docId}/media/{mediaId}', name: 'documentation_delete_media', methods: ['DELETE'])]
+    #[Route('/{docId}/media/{mediaId}', name: 'documentation_delete_media', methods: ['DELETE'], requirements: ['docId' => '\d+', 'mediaId' => '\d+'])]
     #[IsGranted('ROLE_ADMIN')]
     public function deleteMedia(string $docId, string $mediaId): Response
     {
@@ -99,10 +98,10 @@ class DocumentationMediaController extends AbstractController
             throw new NotFoundHttpException('Media item not found in this documentation');
         }
 
-        $filesystem = new Filesystem();
-        $filePath = $this->uploadDirectory . str_replace('/uploads', '', $mediaItem->getFilePath());
-        if ($filesystem->exists($filePath)) {
-            $filesystem->remove($filePath);
+        // Only a regular file inside the upload directory is ever removed.
+        $file = $this->uploader->storedFileOf($mediaItem);
+        if ($file !== null) {
+            (new Filesystem())->remove($file);
         }
 
         $this->entityManager->remove($mediaItem);

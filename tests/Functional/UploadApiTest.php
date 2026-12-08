@@ -327,6 +327,65 @@ final class UploadApiTest extends WebTestCase
         }
     }
 
+    public function testADocumentationMediaDeleteNeverRemovesAnythingOutsideTheUploadDirectory(): void
+    {
+        $upload = $this->upload('documentation', $this->source('png'), 'guard-' . $this->suffix . '.png', 'image/png');
+        self::assertSame(201, $upload['status'], json_encode($upload['body']));
+        $mediaId = (int) $upload['body']['id'];
+        $stored = (string) $upload['body']['filePath'];
+
+        $projectDir = (string) self::getContainer()->getParameter('kernel.project_dir');
+        $canary = $projectDir . '/var/b4-02-canary-' . $this->suffix . '.txt';
+        $canaryDir = $projectDir . '/var/b4-02-canary-dir-' . $this->suffix;
+        file_put_contents($canary, 'keep');
+        mkdir($canaryDir);
+        file_put_contents($canaryDir . '/inside.txt', 'keep');
+        try {
+            // The path is not writable through the API (only the uploader sets it).
+            $this->client->request('PATCH', '/api/v1/media_items/' . $mediaId, [], [], [
+                'HTTP_AUTHORIZATION' => 'Bearer ' . self::getContainer()->get(JWTTokenManagerInterface::class)->create($this->admin),
+                'CONTENT_TYPE' => 'application/merge-patch+json',
+                'HTTP_ACCEPT' => 'application/ld+json',
+            ], json_encode(['filePath' => '/uploads/../../var/b4-02-canary-' . $this->suffix . '.txt', 'mimeType' => 'text/html', 'filename' => 'renamed.png']));
+            self::assertSame(200, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->getContent());
+            $row = $this->em->getConnection()->fetchAssociative('SELECT file_path, mime_type, filename FROM media_item WHERE id = :id', ['id' => $mediaId]);
+            self::assertSame([$stored, 'image/png', 'renamed.png'], [$row['file_path'], $row['mime_type'], $row['filename']]);
+
+            // Even a stored path that leads out (an old row, a mistake) removes nothing outside.
+            foreach (['/uploads/../../var/b4-02-canary-' . $this->suffix . '.txt', '/uploads/../../var/b4-02-canary-dir-' . $this->suffix, '/uploads'] as $i => $path) {
+                $target = $i === 0 ? $mediaId : $this->documentationMedia($path);
+                $this->em->getConnection()->executeStatement('UPDATE media_item SET file_path = :p WHERE id = :id', ['p' => $path, 'id' => $target]);
+                $this->client->request('DELETE', '/api/v1/documentations/' . $this->documentationId . '/media/' . $target, [], [], [
+                    'HTTP_AUTHORIZATION' => 'Bearer ' . self::getContainer()->get(JWTTokenManagerInterface::class)->create($this->admin),
+                ]);
+                self::assertSame(204, $this->client->getResponse()->getStatusCode(), $path);
+            }
+
+            self::assertFileExists($canary);
+            self::assertFileExists($canaryDir . '/inside.txt');
+            self::assertDirectoryExists($this->uploadDirectory);
+            // The uploaded image itself stays where it was: its row no longer points at it.
+            self::assertFileExists($this->uploadDirectory . substr($stored, strlen('/uploads')));
+            unlink($this->uploadDirectory . substr($stored, strlen('/uploads')));
+        } finally {
+            @unlink($canary);
+            @unlink($canaryDir . '/inside.txt');
+            @rmdir($canaryDir);
+        }
+    }
+
+    /** A media row attached to this test's documentation page, for the delete probes. */
+    private function documentationMedia(string $path): int
+    {
+        $conn = $this->em->getConnection();
+        $conn->executeStatement(
+            "INSERT INTO media_item (filename, mime_type, file_path, documentation_id, created_at, updated_at) VALUES ('probe.png', 'image/png', :p, :d, NOW(), NOW())",
+            ['p' => $path, 'd' => $this->documentationId]
+        );
+
+        return (int) $conn->lastInsertId();
+    }
+
     public function testCustomerCannotUploadMediaOrDocumentationImages(): void
     {
         $file = fn () => $this->uploadedFile($this->source('png'), 'customer-' . $this->suffix . '.png', 'image/png');

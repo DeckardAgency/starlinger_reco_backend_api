@@ -26,7 +26,6 @@ services:
 
     App\Controller\DocumentationMediaController:
         arguments:
-            $uploadDirectory: '%media_directory%'
             $serializer: '@serializer'
 
     App\MessageHandler\OrderCreatedMessageHandler:

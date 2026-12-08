@@ -107,4 +107,25 @@ final class MediaUploader
             ->setFilePath(rtrim('/uploads/' . $subdirectory, '/') . '/' . $filename)
             ->setFileSize($size);
     }
+
+    /**
+     * The file behind a stored media path ("/uploads/..."), or null. Only a regular
+     * file inside the upload directory counts: a path that leads out of it (../), to a
+     * directory or to nothing is refused, so nothing outside can ever be deleted.
+     */
+    public function storedFileOf(MediaItem $media): ?string
+    {
+        $stored = (string) $media->getFilePath();
+        if (!str_starts_with($stored, '/uploads/')) {
+            return null;
+        }
+
+        $root = realpath($this->uploadDirectory);
+        $file = realpath($this->uploadDirectory . substr($stored, strlen('/uploads')));
+        if ($root === false || $file === false || !is_file($file)) {
+            return null;
+        }
+
+        return str_starts_with($file, $root . DIRECTORY_SEPARATOR) ? $file : null;
+    }
 }

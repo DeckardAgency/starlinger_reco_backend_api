@@ -84,16 +84,19 @@ class MediaItem
     #[Groups(['media_item:read', 'media_item:write', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
     private ?string $filename = null;
 
+    // Set by MediaUploader from the uploaded file only: not writable through the API.
     #[ORM\Column(length: 255)]
     #[Assert\Length(max: 255)]
-    #[Assert\NotBlank(groups: ['media_item:write', 'media_item:create'])]
-    #[Groups(['media_item:read', 'media_item:write', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
+    #[Assert\NotBlank(groups: ['media_item:create'])]
+    #[Groups(['media_item:read', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
     private ?string $mimeType = null;
 
+    // Set by MediaUploader only: it decides which file a delete removes, so it must
+    // never be writable through the API.
     #[ORM\Column(length: 255)]
     #[Assert\Length(max: 255)]
-    #[Assert\NotBlank(groups: ['media_item:write', 'media_item:create'])]
-    #[Groups(['media_item:read', 'media_item:write', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
+    #[Assert\NotBlank(groups: ['media_item:create'])]
+    #[Groups(['media_item:read', 'documentation:read', 'documentation:item', 'payment_type:read', 'delivery_type:read', 'warehouse:read'])]
     private ?string $filePath = null;
 
     #[ORM\Column(type: 'integer', nullable: true)]
