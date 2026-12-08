@@ -622,7 +622,7 @@ class ImportProductionDataCommand extends Command
      * RECO stores a signed adjustment (negative = discount, positive = markup) and
      * has no validity window: a legacy discount outside its window or without a
      * percent is imported inactive so it cannot start applying (the same rule
-     * migration Version20261018140000 applies to existing data).
+     * the former migration Version20261018140000 applied to existing data).
      */
     private function importDiscounts(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -776,7 +776,7 @@ class ImportProductionDataCommand extends Command
     /**
      * Discount-to-client targeting. Legacy has direct account links and account-group
      * links; RECO only has direct links, so group links are expanded into one row per
-     * client of the group (as migration Version20261018140000 does for existing data).
+     * client of the group (as the former migration Version20261018140000 did for existing data).
      * A discount left without any client applies to nobody and is deactivated.
      */
     private function importDiscountClients(Connection $legacy, Connection $conn, string $defaultPassword): void

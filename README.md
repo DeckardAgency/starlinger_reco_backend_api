@@ -58,26 +58,48 @@ live in separate repositories: the admin app and the customer webshop.
 
    ```bash
    php bin/console doctrine:database:create --if-not-exists
-   php bin/console doctrine:schema:create
-   php bin/console messenger:setup-transports
-   php bin/console doctrine:migrations:version --add --all --no-interaction
-   ```
-
-   A fresh database is built from the entity mapping with
-   `doctrine:schema:create`, as the CI workflow does. The committed migrations
-   cannot build the schema from an empty database, so they are marked as
-   executed with `doctrine:migrations:version --add --all`. From then on, apply
-   new migrations with:
-
-   ```bash
    php bin/console doctrine:migrations:migrate
    ```
+
+   The migrations build an empty database completely: every table, the queue
+   table and the order number counter. CI checks that the result is exactly
+   the schema the entity mapping describes. Run the same command after every
+   update. See [Database migrations](#database-migrations).
 
    Do not use `doctrine:schema:update`: it does not work with the current
    DBAL and MySQL combination.
 
-   `messenger:setup-transports` creates the queue table. The default transport
-   DSN has `auto_setup=0`, so the table is not created on first use.
+### Database migrations
+
+- `Version20261117130000` is a baseline. It replaced the 18 migrations up to
+  `Version20261117120000`, which started from the UUID schema of February 2026
+  and could not build an empty database (the move to integer ids was made by
+  hand). On an empty database it creates the whole schema; on an existing one
+  it changes nothing and is only recorded. An existing database must already
+  have `Version20261117120000`; an older one is refused. Bring it up to date
+  first with the migration files from before the baseline (git history of
+  `migrations/`).
+- On a database built by the old migrations, `doctrine:migrations:migrate`
+  warns that 18 previously executed migrations are not registered. That is
+  expected. Once no branch with the old files is in use any more, remove
+  their records:
+
+  ```bash
+  php bin/console dbal:run-sql "DELETE FROM doctrine_migration_versions WHERE SUBSTRING_INDEX(version, 'Version', -1) < '20261117130000'"
+  ```
+
+- `Version20261208140000` adds the unique index on `user.username` (the
+  username is a login name). If two accounts share a username, it stops and
+  changes nothing. Find them, give each account its own username or none (in
+  the admin app, or set it to `NULL`), tell the people concerned, and run the
+  migration again:
+
+  ```bash
+  php bin/console dbal:run-sql "SELECT username, COUNT(*) FROM user WHERE username IS NOT NULL AND TRIM(username) <> '' GROUP BY username HAVING COUNT(*) > 1"
+  ```
+
+- A change to an entity needs a migration in the same commit. The CI step
+  "Check that the migrations built the mapped schema" fails otherwise.
 
 ## Running
 
@@ -153,8 +175,7 @@ database once:
 
 ```bash
 APP_ENV=test php bin/console doctrine:database:create --if-not-exists
-APP_ENV=test php bin/console doctrine:schema:create
-APP_ENV=test php bin/console messenger:setup-transports
+APP_ENV=test php bin/console doctrine:migrations:migrate --no-interaction
 APP_ENV=test php bin/console app:create-agent-fixtures
 ```
 

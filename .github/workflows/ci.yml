@@ -67,14 +67,12 @@ jobs:
   #  - config/packages/doctrine.yaml appends "_test" to the database name in the
   #    test environment, so DATABASE_URL names "starlinger_reco" and the tests
   #    use "starlinger_reco_test" (created by the service container below).
-  #  - The schema is created from the entity mapping (doctrine:schema:create).
-  #    Do NOT switch this to doctrine:migrations:migrate: the committed migrations
-  #    cannot build the schema from an empty database (Version20260423210006
-  #    fails on a foreign key).
-  #  - order_number_sequence is a plain counter table, not an entity (see the
-  #    schema_filter in doctrine.yaml), so schema:create does not know it. It is
-  #    created here with the statement of migration Version20261117120000 and
-  #    starts at 4000000, like on a database without numbered orders.
+  #  - The schema is built by the committed migrations (doctrine:migrations:migrate),
+  #    as on a new server: the baseline Version20261117130000 creates every table,
+  #    including the queue table and the order number counter (starting at
+  #    4000000), and the later migrations add the rest. Do NOT switch this back to
+  #    doctrine:schema:create: the next step proves that the migrations build
+  #    exactly the schema the entity mapping describes.
   #  - The tests create and delete their own fixtures; no seed data is imported.
   #    app:create-agent-fixtures is loaded because ClientAgentApiTest is skipped
   #    without it.
@@ -130,13 +128,15 @@ jobs:
         # config/jwt/*.pem is gitignored; the real keys exist only on the servers.
         run: php bin/console lexik:jwt:generate-keypair --skip-if-exists
 
-      - name: Create the schema
+      - name: Build the schema with the migrations
         run: |
           php bin/console doctrine:database:create --if-not-exists
-          php bin/console doctrine:schema:create
-          php bin/console dbal:run-sql "CREATE TABLE order_number_sequence (id INT UNSIGNED AUTO_INCREMENT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (id)) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci ENGINE = InnoDB"
-          php bin/console dbal:run-sql "INSERT INTO order_number_sequence (id) VALUES (4000000)"
-          php bin/console messenger:setup-transports
+          php bin/console doctrine:migrations:migrate --no-interaction
+
+      - name: Check that the migrations built the mapped schema
+        # Fails when an entity changed without a migration, or a migration
+        # builds something the mapping does not describe.
+        run: php bin/console doctrine:schema:validate
 
       - name: Load the client-agent demo fixtures
         run: php bin/console app:create-agent-fixtures

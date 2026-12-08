@@ -26,13 +26,12 @@ and both frontends (admin app, webshop).
 
 - TODO(owner): server configuration that is not in git: nginx site files, the systemd units `reco-ssr` and `reco-messenger` (including their environment variables such as the SSR service's `APP_ORIGIN` / `API_ORIGIN`), TLS certificates, cron jobs. List the paths and add them to the backup, or record how they are recreated.
 
-### Known constraint: the database backup is the only way back
+### Known constraint: the database backup is the only way back for the data
 
-The database schema **cannot currently be rebuilt from the committed migrations alone**:
-on an empty database, migration `Version20260423210006` fails on a foreign key. An empty
-schema can be created from the entity mapping (`doctrine:schema:create`), but that gives
-empty tables. **If the database is lost and there is no usable dump, the data is gone.**
-A tested database backup is therefore the single recovery path for this system.
+The committed migrations build the complete schema on an empty database
+(`doctrine:migrations:migrate`; CI checks the result against the entity mapping), but
+that gives empty tables. **If the database is lost and there is no usable dump, the data
+is gone.** A tested database backup is therefore the single recovery path for the data.
 
 ## 2. Schedule and retention (proposals)
 

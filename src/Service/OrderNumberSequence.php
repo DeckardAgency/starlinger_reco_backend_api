@@ -11,8 +11,9 @@ use Doctrine\DBAL\Connection;
  * so concurrent checkouts never collide and no lock is needed; a rolled-back
  * checkout just leaves a gap, which the ERP doesn't mind.
  *
- * Seeding: migration Version20261117120000 starts the counter after the highest
- * imported number, and app:import-production calls skipPastExistingOrders()
+ * Seeding: the baseline migration starts the counter at 4000000 (on the servers,
+ * the former migration Version20261117120000 started it after the highest
+ * imported number), and app:import-production calls skipPastExistingOrders()
  * after every order import, so re-importing fresher legacy data never hands out
  * a number an imported order already has.
  */
