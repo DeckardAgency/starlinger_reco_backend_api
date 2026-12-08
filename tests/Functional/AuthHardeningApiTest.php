@@ -487,6 +487,51 @@ final class AuthHardeningApiTest extends WebTestCase
         self::assertSame(['ROLE_CLIENT'], array_values(array_diff($this->reload($finance)->getRoles(), ['ROLE_USER'])));
     }
 
+    public function testAClientAdminCannotDemoteDeactivateOrDeleteAnAdministratorOfItsCompany(): void
+    {
+        $clientAdmin = $this->makeUser('cadmin', ['ROLE_CLIENT_ADMIN'], $this->companyA);
+        $staff = $this->makeUser('staff', ['ROLE_ADMIN'], $this->companyA);
+        $url = '/api/v1/users/' . $staff->getId();
+
+        foreach ([
+            'demote and take over' => ['roles' => ['ROLE_CLIENT'], 'plainPassword' => 'Taken-Over-9'],
+            'deactivate' => ['roles' => ['ROLE_CLIENT'], 'isActive' => false],
+            'rename' => ['firstName' => 'Renamed'],
+        ] as $label => $payload) {
+            $answer = $this->request('PATCH', $url, $clientAdmin, $payload);
+            self::assertSame(403, $answer['status'], $label . ': ' . json_encode($answer['body']));
+        }
+        self::assertSame(403, $this->request('DELETE', $url, $clientAdmin)['status'], 'delete');
+
+        $reloaded = $this->reload($staff);
+        self::assertContains('ROLE_ADMIN', $reloaded->getRoles());
+        self::assertTrue($reloaded->getIsActive());
+        self::assertSame(self::$passwordHash, $reloaded->getPassword());
+
+        // Control: a Starlinger admin still manages it.
+        $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
+        self::assertSame(200, $this->request('PATCH', $url, $admin, ['firstName' => 'Renamed'])['status']);
+    }
+
+    public function testAClientAdminCannotCreateUsersBeyondTheCompanysLimitByLeavingOutTheCompany(): void
+    {
+        $clientAdmin = $this->makeUser('cadmin', ['ROLE_CLIENT_ADMIN'], $this->companyA);
+        $this->em->find(\App\Entity\Client::class, $this->companyA->getId())->setMaxActiveUsers(1);
+        $this->em->flush();
+        $email = 'beyond-' . $this->suffix . '@example.test';
+
+        $answer = $this->request('POST', '/api/v1/users', $clientAdmin, [
+            'email' => $email,
+            'plainPassword' => 'Beyond-Limit-7',
+            'firstName' => 'Beyond',
+            'lastName' => 'Limit',
+            'roles' => ['ROLE_CLIENT'],
+        ]);
+
+        self::assertSame(422, $answer['status'], json_encode($answer['body']));
+        self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $email]));
+    }
+
     public function testAdminMayStillChangeClientActiveStateAndEmail(): void
     {
         $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);

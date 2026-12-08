@@ -18,6 +18,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * @implements ProcessorInterface<User, User|void>
@@ -33,6 +34,7 @@ final  class UserPasswordHasher implements ProcessorInterface
         private readonly AuditLogger $audit,
         private readonly SessionRevoker $sessions,
         private readonly AccountChangeNotifier $notifier,
+        private readonly ValidatorInterface $validator,
     )
     {
     }
@@ -47,9 +49,20 @@ final  class UserPasswordHasher implements ProcessorInterface
         // $data is the authenticated user object and is already mutated.
         $previous = ($context['previous_data'] ?? null) instanceof User ? $context['previous_data'] : null;
 
+        $this->protectAdministratorAccounts($previous);
         $this->enforceRolePolicy($data, $previous);
         $this->enforceClientPolicy($data, $previous);
         $this->enforceSelfEditPolicy($data, $previous);
+
+        // A new user of a client admin is attached to its company only above, after API
+        // Platform validated it without one: validate again, so the company's user limit
+        // (ActiveUserLimit) applies to it as well.
+        if ($previous === null) {
+            $violations = $this->validator->validate($data, null, ['Default', 'user:create']);
+            if (count($violations) > 0) {
+                throw new ValidationException($violations);
+            }
+        }
 
         if (!$data->getPlainPassword()) {
             $data->eraseCredentials();
@@ -149,6 +162,19 @@ final  class UserPasswordHasher implements ProcessorInterface
      *  - users who are neither admin nor client-admin (e.g. a customer editing
      *    their own profile) cannot change their roles at all.
      */
+    /**
+     * A client admin reaches every account of its company, which may include an
+     * administrator attached to it. Such an account (judged by its roles before this
+     * request, so removing ROLE_ADMIN in the same request does not help) is changed by
+     * administrators only: no demotion, password, deactivation or e-mail by a customer.
+     */
+    private function protectAdministratorAccounts(?User $previous): void
+    {
+        if ($previous !== null && !$this->security->isGranted('ROLE_ADMIN') && in_array(Roles::ADMIN, $previous->getRoles(), true)) {
+            throw new AccessDeniedHttpException('Administrator accounts are changed by administrators only.');
+        }
+    }
+
     private function enforceRolePolicy(User $data, ?User $previous): void
     {
         $isAdmin = $this->security->isGranted('ROLE_ADMIN');

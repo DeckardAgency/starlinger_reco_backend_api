@@ -47,7 +47,9 @@ use App\Security\Roles;
             security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN') or object == user",
             processor: UserPasswordHasher::class
         ),
-        new Delete(security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN')"),
+        // A client admin reaches every account of its company, but never one that holds
+        // ROLE_ADMIN (an administrator attached to the company): only admins delete those.
+        new Delete(security: "is_granted('ROLE_ADMIN') or (is_granted('ROLE_CLIENT_ADMIN') and 'ROLE_ADMIN' not in object.getRoles())"),
     ],
     normalizationContext: ['groups' => ['user:read']],
     denormalizationContext: ['groups' => ['user:create', 'user:update']],
