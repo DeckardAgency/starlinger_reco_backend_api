@@ -363,7 +363,11 @@ Checklist:
   ```
 - [ ] Unpack `uploads.tar.gz`; open three images, one of them uploaded recently.
 - [ ] Unpack `secrets.tar.gz`; `config/jwt/private.pem`, `config/jwt/public.pem`, `.env.local` and `.env.prod.local` are there.
-- [ ] If possible, start the backend against the restored database and check `/health` and a login. In the test copy, first set `MAILER_DSN=null://null` and `ERP_SEND_MODE=off` in `.env.local`, empty the `DHL_EXPRESS_*` login values, and do **not** start the worker or any cron job, so no e-mail reaches real customers, no order reaches abas and nothing is booked at DHL.
+- [ ] If possible, start the backend against the restored database and check `/health` and a login. In the test copy, first make it harmless, so no e-mail reaches real customers, no order reaches abas and nothing is booked at DHL:
+  - delete `.env.local.php` if the archive contained it (Symfony would read only that file);
+  - write `MAILER_DSN=null://null`, `ERP_SEND_MODE=off` and empty `DHL_EXPRESS_*` login values into `.env.prod.local`, which wins over `.env.local`; make sure no unit or pool sets them as real environment variables;
+  - check before the first login: `php bin/console app:erp:send-pending --dry-run` prints `ERP_SEND_MODE: off` and sends nothing;
+  - do **not** start the worker or any cron job.
 - [ ] Measure the time from "start" to "login works"; compare it with the RTO.
 - [ ] Destroy the test machine and every decrypted file.
 - [ ] Record the result below. If anything failed: fix it and repeat the test within two weeks.
