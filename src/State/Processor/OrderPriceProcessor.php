@@ -26,6 +26,7 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
  * Custom processor that ensures client-specific prices are applied to order items
@@ -53,7 +54,8 @@ final class OrderPriceProcessor implements ProcessorInterface
         private Security $security,
         private MessageBusInterface $messageBus,
         private WorkflowInterface $orderStateMachine,
-        private ClientAgentAuthorization $agentAuth
+        private ClientAgentAuthorization $agentAuth,
+        private ValidatorInterface $validator,
     ) {
     }
 
@@ -253,10 +255,24 @@ final class OrderPriceProcessor implements ProcessorInterface
             }
         }
 
-        // Purchase limit enforcement + client spending ledger (amountSpent).
-        $this->enforcePurchaseLimitAndTrackSpending($data, $originalOrder, $isNewOrder, $becomesSubmitted);
+        // API Platform validated the request before this processor replaced the address
+        // text and the prices: validate the result again before any money moves, so a
+        // too-long composed address answers 422 instead of debiting the budget and then
+        // failing the insert.
+        $violations = $this->validator->validate($data);
+        if (count($violations) > 0) {
+            throw new ValidationException($violations);
+        }
 
-        $result = $this->persistProcessor->process($data, $operation, $uriVariables, $context);
+        // Purchase limit enforcement + client spending ledger (amountSpent), in one
+        // transaction with the insert: a failed persist rolls the debit back.
+        $result = $this->entityManager->getConnection()->transactional(
+            function () use ($data, $originalOrder, $isNewOrder, $becomesSubmitted, $operation, $uriVariables, $context) {
+                $this->enforcePurchaseLimitAndTrackSpending($data, $originalOrder, $isNewOrder, $becomesSubmitted);
+
+                return $this->persistProcessor->process($data, $operation, $uriVariables, $context);
+            }
+        );
 
         // Dispatch messages after persistence, unless a batch caller (checkout)
         // asked to defer it until its surrounding transaction commits.
@@ -758,9 +774,8 @@ final class OrderPriceProcessor implements ProcessorInterface
      * limit the whole order is rejected and every debit rolls back, so a mixed-client
      * order never leaves some clients charged and others not. Each debit is a single
      * conditional UPDATE, so concurrent submissions for the same client can't both
-     * pass the limit (the row update is serialized). Debits commit before the order is
-     * persisted; a subsequent persist failure would leave a small over-count, which is
-     * far rarer and more recoverable than concurrent overspend.
+     * pass the limit (the row update is serialized). The caller runs it in one
+     * transaction with the persist, so a failed insert leaves no debit behind.
      *
      * @param array<int, array{client: \App\Entity\Client, amount: float}> $amountsByClient
      */
