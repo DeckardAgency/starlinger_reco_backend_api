@@ -6,7 +6,9 @@ namespace App\Tests\Unit\EventSubscriber;
 
 use App\Entity\User;
 use App\EventSubscriber\LoginRateLimitSubscriber;
+use App\Repository\UserRepository;
 use App\Service\AuditLogger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\Request;
@@ -40,7 +42,15 @@ final class LoginRateLimitSubscriberTest extends TestCase
         $security = $this->createStub(Security::class);
         $security->method('getUser')->willReturnCallback(fn () => $this->currentUser);
 
+        // One known account (id 41) that logs in by e-mail or by username.
+        $account = (new User())->setId(41)->setEmail('known@example.test');
+        $users = $this->createStub(UserRepository::class);
+        $users->method('loadUserByIdentifier')->willReturnCallback(
+            static fn (string $id): ?User => in_array(mb_strtolower($id), ['known@example.test', 'known'], true) ? $account : null
+        );
+
         $this->subscriber = new LoginRateLimitSubscriber(
+            $users,
             $this->factory('login', 5, '1 minute'),
             $this->factory('login_username', 10, '15 minutes'),
             $this->factory('sensitive_operations', 3, '5 minutes'),
@@ -101,6 +111,45 @@ final class LoginRateLimitSubscriberTest extends TestCase
 
         // A different identifier from a fresh address still gets through.
         $this->subscriber->onAuthSensitiveRequest($this->login('other@example.test', '198.51.100.201'));
+    }
+
+    public function testEMailUsernameAndPaddedSpellingsOfOneAccountShareOneBucket(): void
+    {
+        $spellings = ['known@example.test', 'known', ' KNOWN@example.test ', 'Known'];
+        for ($i = 1; $i <= 10; ++$i) {
+            $this->subscriber->onAuthSensitiveRequest($this->login($spellings[$i % 4], '198.51.100.' . $i));
+        }
+
+        $this->expectException(TooManyRequestsHttpException::class);
+        $this->subscriber->onAuthSensitiveRequest($this->login('known', '198.51.100.99'));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function encodedLoginPaths(): iterable
+    {
+        yield 'encoded underscore' => ['/api/login%5Fcheck'];
+        yield 'encoded letter of the prefix' => ['/%61pi/login_check'];
+    }
+
+    #[DataProvider('encodedLoginPaths')]
+    public function testAnEncodedPathIsTheSameLoginForTheLimiter(string $path): void
+    {
+        for ($i = 1; $i <= 5; ++$i) {
+            $this->subscriber->onAuthSensitiveRequest($this->event($path, 'POST', '198.51.100.77', '{"username":"x' . $i . '@example.test"}'));
+        }
+
+        $this->expectException(TooManyRequestsHttpException::class);
+        $this->subscriber->onAuthSensitiveRequest($this->event($path, 'POST', '198.51.100.77', '{"username":"x6@example.test"}'));
+    }
+
+    public function testAnEncodedApiPathCountsAgainstTheBaseline(): void
+    {
+        for ($i = 1; $i <= 300; ++$i) {
+            $this->subscriber->onApiRequest($this->event('/%61pi/v1/products', 'GET', '198.51.100.78'));
+        }
+
+        $this->expectException(TooManyRequestsHttpException::class);
+        $this->subscriber->onApiRequest($this->event('/api/v1/products', 'GET', '198.51.100.78'));
     }
 
     public function testLoginBodyWithoutAUsableUsernameOnlyCountsPerIp(): void
@@ -196,6 +245,13 @@ final class LoginRateLimitSubscriberTest extends TestCase
     private function event(string $path, string $method, string $ip, ?string $body = null, int $type = HttpKernelInterface::MAIN_REQUEST): RequestEvent
     {
         $request = Request::create($path, $method, [], [], [], ['REMOTE_ADDR' => $ip], $body);
+        // What the router sets: it matches the decoded path.
+        $routes = [
+            '/api/login_check' => LoginRateLimitSubscriber::LOGIN_ROUTE,
+            '/api/auth/forgot-password' => LoginRateLimitSubscriber::FORGOT_PASSWORD_ROUTE,
+            '/api/auth/reset-password' => LoginRateLimitSubscriber::RESET_PASSWORD_ROUTE,
+        ];
+        $request->attributes->set('_route', $routes[rawurldecode($request->getPathInfo())] ?? null);
 
         return new RequestEvent($this->createStub(HttpKernelInterface::class), $request, $type);
     }

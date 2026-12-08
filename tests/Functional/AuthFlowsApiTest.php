@@ -236,6 +236,23 @@ final class AuthFlowsApiTest extends WebTestCase
         self::assertGreaterThan(0, (int) $throttled['headers']->get('Retry-After'));
     }
 
+    public function testAnEncodedLoginPathIsThrottledLikeThePlainOne(): void
+    {
+        $ip = '198.51.100.' . random_int(1, 254);
+        $this->willFill('limiter.login', $ip);
+        for ($i = 1; $i <= 6; ++$i) {
+            $this->willFill('limiter.login_username', 'login_' . $this->email('encoded' . $i));
+        }
+
+        foreach (['/api/login_check', '/api/login%5Fcheck', '/%61pi/login_check', '/api/login_check', '/%61pi/login%5Fcheck'] as $i => $path) {
+            $answer = $this->call('POST', $path, ['username' => $this->email('encoded' . ($i + 1)), 'password' => 'Wrong-Password-1'], [], ['REMOTE_ADDR' => $ip]);
+            self::assertSame(401, $answer['status'], $path . ' is a login');
+        }
+
+        $throttled = $this->call('POST', '/%61pi/login_check', ['username' => $this->email('encoded6'), 'password' => 'Wrong-Password-1'], [], ['REMOTE_ADDR' => $ip]);
+        self::assertSame(429, $throttled['status']);
+    }
+
     public function testFourthResetRequestFromOneAddressIsThrottled(): void
     {
         $ip = '198.51.100.' . random_int(1, 254);

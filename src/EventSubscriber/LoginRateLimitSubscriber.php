@@ -2,6 +2,8 @@
 
 namespace App\EventSubscriber;
 
+use App\Entity\User;
+use App\Repository\UserRepository;
 use App\Service\AuditLogger;
 use Psr\Log\LogLevel;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -11,16 +13,19 @@ use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
+use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
  * Throttles the API surface in two passes:
  *
- *  1. onAuthSensitiveRequest (priority 10, before the security firewall): tight limits
- *     on unauthenticated auth endpoints, so brute force is blocked before credentials
- *     are checked:
- *       - /api/login_check          : per IP and per username (credential stuffing)
+ *  1. onAuthSensitiveRequest (priority 10, after the router, before the security
+ *     firewall): tight limits on unauthenticated auth endpoints, so brute force is
+ *     blocked before credentials are checked:
+ *       - /api/login_check          : per IP and per account (credential stuffing)
  *       - /api/auth/forgot-password : per IP (email bombing / enumeration)
  *       - /api/auth/reset-password  : per IP (token probing)
+ *     They are matched by route name, not by the raw path: router and firewall decode
+ *     the path, so /%61pi/login_check is the same login and must hit the same limits.
  *
  *  2. onApiRequest (priority 7, after the firewall): a generous baseline limit on
  *     every /api request, keyed on the authenticated user identity (falling back to IP
@@ -31,7 +36,12 @@ use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
  */
 class LoginRateLimitSubscriber implements EventSubscriberInterface
 {
+    public const LOGIN_ROUTE = 'api_login_check';
+    public const FORGOT_PASSWORD_ROUTE = 'forgot_password';
+    public const RESET_PASSWORD_ROUTE = 'reset_password';
+
     public function __construct(
+        private UserRepository $users,
         private RateLimiterFactory $loginLimiter,
         private RateLimiterFactory $loginUsernameLimiter,
         private RateLimiterFactory $sensitiveOperationsLimiter,
@@ -60,28 +70,42 @@ class LoginRateLimitSubscriber implements EventSubscriberInterface
         }
 
         $request = $event->getRequest();
-        $path = $request->getPathInfo();
+        $route = $request->attributes->get('_route');
         $ip = $request->getClientIp() ?? 'unknown';
 
-        if ($path === '/api/login_check') {
+        if ($route === self::LOGIN_ROUTE) {
             $this->enforce($this->loginLimiter->create($ip), 'login_ip');
 
             $content = json_decode($request->getContent(), true);
             $username = is_array($content) ? ($content['username'] ?? null) : null;
-            if (is_string($username) && $username !== '') {
-                $this->enforce($this->loginUsernameLimiter->create('login_' . strtolower($username)), 'login_identifier', $username);
+            if (is_string($username) && trim($username) !== '') {
+                $this->enforce($this->loginUsernameLimiter->create(self::identifierKey($username, $this->users->loadUserByIdentifier(trim($username)))), 'login_identifier', $username);
             }
             return;
         }
 
-        if ($path === '/api/auth/forgot-password') {
+        if ($route === self::FORGOT_PASSWORD_ROUTE) {
             $this->enforce($this->sensitiveOperationsLimiter->create('forgot_' . $ip), 'forgot_password_ip');
             return;
         }
 
-        if ($path === '/api/auth/reset-password') {
+        if ($route === self::RESET_PASSWORD_ROUTE) {
             $this->enforce($this->sensitiveOperationsLimiter->create('reset_' . $ip), 'reset_password_ip');
         }
+    }
+
+    /**
+     * One bucket per account: an existing account is keyed on its id, so its e-mail, its
+     * username and every spelling the database collation treats as equal share it. An
+     * unknown identifier is keyed on its trimmed, lower-cased form.
+     */
+    public static function identifierKey(string $username, ?UserInterface $account): string
+    {
+        if ($account instanceof User && $account->getId() !== null) {
+            return 'login_user_' . $account->getId();
+        }
+
+        return 'login_' . mb_strtolower(trim($username));
     }
 
     public function onApiRequest(RequestEvent $event): void
@@ -91,7 +115,8 @@ class LoginRateLimitSubscriber implements EventSubscriberInterface
         }
 
         $request = $event->getRequest();
-        if (!str_starts_with($request->getPathInfo(), '/api')) {
+        // Decoded like the router and the firewall decode it: /%61pi/... is /api/...
+        if (!str_starts_with(rawurldecode($request->getPathInfo()), '/api')) {
             return;
         }
 

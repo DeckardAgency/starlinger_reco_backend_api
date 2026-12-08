@@ -197,7 +197,10 @@ final class AuthenticationSubscriberTest extends TestCase
     public function testRefreshIsAuditedAsARefresh(): void
     {
         $user = $this->knownUser('jane@example.test');
-        $this->requestStack->push(Request::create('/api/token/refresh', 'POST'));
+        // Matched like the router matches it: the subscriber looks at the route, not the raw path.
+        $refresh = Request::create('/api/token/refresh', 'POST');
+        $refresh->attributes->set('_route', 'gesdinet_jwt_refresh_token');
+        $this->requestStack->push($refresh);
 
         $this->subscriber->onAuthenticationSuccess(new AuthenticationSuccessEvent([], $user, new Response()));
 
