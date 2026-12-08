@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Entity\User;
 use App\Repository\UserRepository;
+use App\Security\ResponseTimeFloor;
 use App\Service\PasswordResetService;
 use App\Service\RequestInput;
 use App\Validator\PasswordPolicy;
@@ -31,7 +32,8 @@ class PasswordResetController extends AbstractController
         private readonly Security $security,
         private readonly ValidatorInterface $validator,
         private readonly EntityManagerInterface $entityManager,
-        private readonly LoggerInterface $logger
+        private readonly LoggerInterface $logger,
+        private readonly ResponseTimeFloor $responseTimeFloor,
     ) {
     }
 
@@ -92,29 +94,28 @@ class PasswordResetController extends AbstractController
             ], Response::HTTP_BAD_REQUEST);
         }
 
+        $startedAt = microtime(true);
         try {
             // This will return null if user not found, but we don't reveal that
             $this->passwordResetService->requestPasswordResetByEmail(
                 $identifier,
                 $request->getClientIp()
             );
-
-            // Always return success to prevent email enumeration
-            return $this->json([
-                'success' => true,
-                'message' => 'If an account with that email exists, you will receive a password reset link shortly.',
-            ], Response::HTTP_OK);
         } catch (\Exception $e) {
             // Never surface the error: a per-user rate-limit / internal error that only
             // fires for existing emails would otherwise re-enable enumeration. Log and
             // return the same generic success. Abusive IPs are already blocked upstream
             // by the sensitive_operations limiter (LoginRateLimitSubscriber).
             $this->logger->warning('forgotPassword suppressed error', ['exception' => $e]);
-            return $this->json([
-                'success' => true,
-                'message' => 'If an account with that email exists, you will receive a password reset link shortly.',
-            ], Response::HTTP_OK);
         }
+
+        // Same answer, and the same time, whether or not the account exists.
+        $this->responseTimeFloor->waitSince($startedAt);
+
+        return $this->json([
+            'success' => true,
+            'message' => 'If an account with that email exists, you will receive a password reset link shortly.',
+        ], Response::HTTP_OK);
     }
 
     /**

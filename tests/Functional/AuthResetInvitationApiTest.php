@@ -51,16 +51,24 @@ final class AuthResetInvitationApiTest extends WebTestCase
         $inactive->setIsActive(false);
         $this->em->flush();
 
-        $answers = [
-            'known e-mail' => $this->forgot($known->getEmail()),
-            'unknown e-mail' => $this->forgot($this->email('nobody')),
-            'inactive account' => $this->forgot($inactive->getEmail()),
-            'not an address' => $this->forgot("x' OR '1'='1"),
-        ];
+        $answers = [];
+        $seconds = [];
+        foreach ([
+            'known e-mail' => $known->getEmail(),
+            'unknown e-mail' => $this->email('nobody'),
+            'inactive account' => $inactive->getEmail(),
+            'not an address' => "x' OR '1'='1",
+        ] as $name => $identifier) {
+            $started = microtime(true);
+            $answers[$name] = $this->forgot($identifier);
+            $seconds[$name] = microtime(true) - $started;
+        }
 
         foreach ($answers as $name => $answer) {
             self::assertSame(200, $answer['status'], $name);
             self::assertSame(self::GENERIC_RESET_ANSWER, $answer['body'], $name);
+            // Every answer takes at least the floor, so timing does not tell the cases apart.
+            self::assertGreaterThanOrEqual(0.39, $seconds[$name], $name);
         }
 
         self::assertCount(1, $this->resetTokens($known));

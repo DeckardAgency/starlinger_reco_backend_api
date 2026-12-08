@@ -391,6 +391,7 @@ Defaults are in `.env`; `.env.local.dist` is the template for a server.
 | `DEFAULT_URI` | Base URL for links generated outside a request (console, worker). |
 | `DATABASE_URL` | Connection to the application database. |
 | `LEGACY_DATABASE_URL` | Connection to the legacy shop database. Used only by `app:import-production` and `app:investigate-production`. |
+| `AUTH_RESPONSE_FLOOR_MS` | Minimum answer time of `POST /api/auth/forgot-password` in milliseconds (default 400), so existing and missing accounts cannot be told apart by timing. |
 | `JWT_SECRET_KEY`, `JWT_PUBLIC_KEY` | Paths of the JWT keypair. |
 | `JWT_PASSPHRASE` | Passphrase of the JWT private key. |
 | `JWT_COOKIE_SECURE` | Whether the auth cookies carry the `Secure` flag. Must be `true` over https. |

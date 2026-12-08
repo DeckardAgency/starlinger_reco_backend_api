@@ -6,6 +6,7 @@ use App\Entity\User;
 use App\Repository\UserRepository;
 use App\Service\AuditLogger;
 use App\Service\LoginAttemptService;
+use App\Service\RequestInput;
 use Lexik\Bundle\JWTAuthenticationBundle\Event\AuthenticationFailureEvent;
 use Lexik\Bundle\JWTAuthenticationBundle\Event\AuthenticationSuccessEvent;
 use Lexik\Bundle\JWTAuthenticationBundle\Events;
@@ -13,14 +14,21 @@ use Psr\Log\LogLevel;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactoryInterface;
+use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 
 class AuthenticationSubscriber implements EventSubscriberInterface
 {
+    /** A hash of no real password, made once per process by the configured hasher. */
+    private ?string $dummyHash = null;
+
     public function __construct(
         private LoginAttemptService $loginAttemptService,
         private UserRepository $userRepository,
         private RequestStack $requestStack,
-        private AuditLogger $audit
+        private AuditLogger $audit,
+        private PasswordHasherFactoryInterface $hashers,
     ) {
     }
 
@@ -79,6 +87,14 @@ class AuthenticationSubscriber implements EventSubscriberInterface
             }
         }
 
+        // Only a wrong password of a usable account costs a hash check; an unknown,
+        // locked, inactive or switched-off account is refused before it. Spend the same
+        // check on a dummy hash then, so the response time does not tell them apart.
+        if (!self::passwordWasChecked($event->getException())) {
+            $body = $request ? json_decode($request->getContent(), true) : null;
+            $this->spendAHashCheck((string) RequestInput::string(is_array($body) ? ($body['password'] ?? null) : null));
+        }
+
         // The audit trail does record WHY (never the password); the response does not.
         $this->audit->log('login.failure', [
             'identifier' => $identifier,
@@ -89,5 +105,18 @@ class AuthenticationSubscriber implements EventSubscriberInterface
             'code' => 401,
             'message' => 'Invalid credentials.',
         ], 401));
+    }
+
+    /** A wrong password is a bare BadCredentialsException; refusals before the check differ. */
+    private static function passwordWasChecked(AuthenticationException $exception): bool
+    {
+        return $exception instanceof BadCredentialsException && $exception->getPrevious() === null;
+    }
+
+    private function spendAHashCheck(string $password): void
+    {
+        $hasher = $this->hashers->getPasswordHasher(User::class);
+        $this->dummyHash ??= $hasher->hash(bin2hex(random_bytes(16)));
+        $hasher->verify($this->dummyHash, $password);
     }
 }

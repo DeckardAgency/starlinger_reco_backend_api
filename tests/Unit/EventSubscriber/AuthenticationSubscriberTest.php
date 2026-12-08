@@ -19,7 +19,11 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactoryInterface;
+use Symfony\Component\PasswordHasher\PasswordHasherInterface;
 use Symfony\Component\Security\Core\Exception\BadCredentialsException;
+use Symfony\Component\Security\Core\Exception\CustomUserMessageAccountStatusException;
+use Symfony\Component\Security\Core\Exception\UserNotFoundException;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 
 /**
@@ -35,6 +39,8 @@ final class AuthenticationSubscriberTest extends TestCase
     private array $users = [];
     private RequestStack $requestStack;
     private AuthenticationSubscriber $subscriber;
+    /** password checks the subscriber spent on the dummy hash */
+    private int $dummyChecks = 0;
 
     protected function setUp(): void
     {
@@ -49,11 +55,24 @@ final class AuthenticationSubscriberTest extends TestCase
         $repository = $this->createStub(UserRepository::class);
         $repository->method('loadUserByIdentifier')->willReturnCallback(fn (string $id) => $this->users[$id] ?? null);
 
+        $this->dummyChecks = 0;
+        $hasher = $this->createStub(PasswordHasherInterface::class);
+        $hasher->method('hash')->willReturn('dummy-hash');
+        $hasher->method('verify')->willReturnCallback(function (string $hash): bool {
+            self::assertSame('dummy-hash', $hash);
+            ++$this->dummyChecks;
+
+            return false;
+        });
+        $hashers = $this->createStub(PasswordHasherFactoryInterface::class);
+        $hashers->method('getPasswordHasher')->willReturn($hasher);
+
         $this->subscriber = new AuthenticationSubscriber(
             new LoginAttemptService($this->createStub(EntityManagerInterface::class), new NullLogger(), $audit),
             $repository,
             $this->requestStack,
-            $audit
+            $audit,
+            $hashers
         );
     }
 
@@ -63,6 +82,25 @@ final class AuthenticationSubscriberTest extends TestCase
             [Events::AUTHENTICATION_SUCCESS => 'onAuthenticationSuccess', Events::AUTHENTICATION_FAILURE => 'onAuthenticationFailure'],
             AuthenticationSubscriber::getSubscribedEvents()
         );
+    }
+
+    public function testRefusalsBeforeThePasswordCheckSpendADummyCheckAndAWrongPasswordDoesNot(): void
+    {
+        $refusals = [
+            'unknown account' => new BadCredentialsException('Bad credentials.', 0, new UserNotFoundException()),
+            'locked, inactive or switched-off account' => new CustomUserMessageAccountStatusException('Invalid credentials.'),
+        ];
+        foreach ($refusals as $label => $exception) {
+            $this->dummyChecks = 0;
+            $this->requestStack->push(Request::create('/api/login_check', 'POST', [], [], [], [], '{"username":"x@example.test","password":"guess"}'));
+            $this->subscriber->onAuthenticationFailure(new AuthenticationFailureEvent($exception, new Response()));
+            self::assertSame(1, $this->dummyChecks, $label);
+        }
+
+        $this->dummyChecks = 0;
+        $this->requestStack->push(Request::create('/api/login_check', 'POST', [], [], [], [], '{"username":"x@example.test","password":"guess"}'));
+        $this->subscriber->onAuthenticationFailure(new AuthenticationFailureEvent(new BadCredentialsException('The presented password is invalid.'), new Response()));
+        self::assertSame(0, $this->dummyChecks, 'a wrong password was already checked against the real hash');
     }
 
     public function testWrongPasswordCountsAndAnswersWithTheGenericMessage(): void
