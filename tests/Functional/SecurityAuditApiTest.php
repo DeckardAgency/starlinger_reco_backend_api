@@ -81,7 +81,7 @@ final class SecurityAuditApiTest extends WebTestCase
 
         self::assertSame(200, $response->getStatusCode(), $response->getContent() ?: '');
         $body = json_decode($response->getContent() ?: 'null', true);
-        self::assertSame(['status', 'db', 'failedMessages', 'erpAttention'], array_keys($body), 'nothing but the four documented fields');
+        self::assertSame(['status', 'db', 'failedMessages', 'erpAttention', 'oldestWaitingMessageSeconds'], array_keys($body), 'nothing but the documented fields');
         // "degraded" when failed messages or orders for abas wait in the shared test data.
         self::assertContains($body['status'], ['ok', 'degraded']);
         self::assertTrue($body['db']);

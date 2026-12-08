@@ -82,12 +82,21 @@ cat audit-*.log | jq -c 'select(.message == "user.roles_changed" or .message == 
 
 `GET https://<api-host>/health` (public, `src/Controller/HealthController.php`):
 
-- `200 {"status":"ok","db":true,"failedMessages":0}`: database reachable.
-- `503 {"status":"error","db":false,"failedMessages":null}`: database not reachable.
-- `failedMessages` is the number of messages (e-mails, notifications) that failed after
-  all retries. It should be `0`. A rising number means e-mails are not being delivered.
+- `200 {"status":"ok","db":true,"failedMessages":0,"erpAttention":0,"oldestWaitingMessageSeconds":null}`:
+  everything fine.
+- `200` with `"status":"degraded"`: up, but something waits for a person:
+  - `failedMessages` above 0: messages (mostly e-mails) that failed after about three
+    hours of retries (`php bin/console messenger:failed:show`);
+  - `erpAttention` above 0: placed orders that did not reach abas (the admin's
+    "Not in abas" tab);
+  - `oldestWaitingMessageSeconds` above 300: due messages are not being handled, the
+    worker (`reco-messenger`) is not running. Mails, abas handoffs and tracking stop.
+- `503 {"status":"error","db":false,...}`: database not reachable.
 
-- TODO(owner): uptime monitor that calls `/health` (proposal: every minute; alert on anything but 200, and on `failedMessages > 0`).
+- TODO(owner): uptime monitor (proposal: every minute; alert on anything but `200` with
+  `"status":"ok"`), on three addresses: the API's `/health`, the webshop's start page
+  and the admin's start page (the webshop's Node process and the admin host are not
+  seen by `/health`).
 
 ### 2.3 Failed messages and services
 
@@ -115,7 +124,7 @@ The incident lead sets the level. When unsure, choose the higher one.
 |-------|---------|--------------------------|---------------|------------------------------------|
 | **S1 Critical** | Data exposed or changed by an attacker, or the shop is down and cannot be brought back quickly | Database or backup copied by an outsider; admin account taken over; JWT private key or `.env.local` leaked; server compromised; ransomware; database lost | Immediately, any hour | Yes, at once |
 | **S2 High** | A real weakness or a contained attack; no confirmed data loss | One customer account taken over; a user could see another company's orders or prices; credential-stuffing wave with lockouts; a secret committed to git; shop down for more than TODO(owner) hours | Within 1 hour in office hours, TODO(owner) otherwise | Yes, within 4 hours |
-| **S3 Medium** | Limited effect, no personal data involved | E-mails not sent (`failedMessages` rising); DHL tracking not updating; a dependency advisory that is exploitable in our setup | Same working day | Only if it gets worse |
+| **S3 Medium** | Limited effect, no personal data involved | E-mails not sent (worker stopped: `oldestWaitingMessageSeconds` rising; relay down: `failedMessages` rising); DHL tracking not updating; a dependency advisory that is exploitable in our setup | Same working day | Only if it gets worse |
 | **S4 Low** | No effect yet | Port scans, isolated failed logins, an advisory that does not apply to our setup | Next planned work | No |
 
 ## 4. First hour checklist

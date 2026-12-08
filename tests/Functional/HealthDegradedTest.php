@@ -26,7 +26,7 @@ final class HealthDegradedTest extends TestCase
 
         self::assertSame(503, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'error', 'db' => false, 'failedMessages' => null, 'erpAttention' => null],
+            ['status' => 'error', 'db' => false, 'failedMessages' => null, 'erpAttention' => null, 'oldestWaitingMessageSeconds' => null],
             json_decode((string) $response->getContent(), true)
         );
         self::assertStringNotContainsString('SQLSTATE', (string) $response->getContent());
@@ -44,7 +44,7 @@ final class HealthDegradedTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'ok', 'db' => true, 'failedMessages' => null, 'erpAttention' => 0],
+            ['status' => 'ok', 'db' => true, 'failedMessages' => null, 'erpAttention' => 0, 'oldestWaitingMessageSeconds' => null],
             json_decode((string) $response->getContent(), true)
         );
     }
@@ -61,7 +61,7 @@ final class HealthDegradedTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'degraded', 'db' => true, 'failedMessages' => 7, 'erpAttention' => 3],
+            ['status' => 'degraded', 'db' => true, 'failedMessages' => 7, 'erpAttention' => 3, 'oldestWaitingMessageSeconds' => null],
             json_decode((string) $response->getContent(), true)
         );
         self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
@@ -90,6 +90,22 @@ final class HealthDegradedTest extends TestCase
         $body = json_decode((string) (new HealthController($connection, $this->orders(2)))()->getContent(), true);
 
         self::assertSame('degraded', $body['status'], 'monitoring alerts when orders wait for a person');
+    }
+
+    public function testAMessageThatWaitsForTheWorkerTooLongMakesTheServiceDegraded(): void
+    {
+        $waiting = $this->createStub(Result::class);
+        $waiting->method('fetchOne')->willReturn(gmdate('Y-m-d H:i:s', time() - 600));
+        $connection = $this->createMock(Connection::class);
+        $connection->method('executeQuery')->willReturnCallback(
+            fn (string $sql) => str_contains($sql, 'messenger_messages') ? $waiting : $this->createStub(Result::class)
+        );
+        $connection->method('fetchOne')->willReturn('0');
+
+        $body = json_decode((string) (new HealthController($connection, $this->orders(0)))()->getContent(), true);
+
+        self::assertSame('degraded', $body['status'], 'a stopped worker shows');
+        self::assertGreaterThanOrEqual(600, $body['oldestWaitingMessageSeconds']);
     }
 
     private function orders(int $needingAttention): OrderRepository
