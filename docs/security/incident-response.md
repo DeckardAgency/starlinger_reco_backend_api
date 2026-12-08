@@ -50,8 +50,12 @@ from the login code; filter on the event name to skip them.
 | `password.reset.requested` / `password.reset.completed` | Password reset flow | Bursts of requests; a completed reset the user did not ask for |
 | `password.changed` | A password was changed | Reported by the user as not theirs |
 | `user.created`, `user.deleted` | Account created / deleted | Actor or time is unexpected |
-| `user.roles_changed` (`new_roles` and others) | Roles changed | Every change that grants `ROLE_ADMIN` or `ROLE_CLIENT_ADMIN` |
+| `user.roles_changed` (`new_roles` and others) | Roles changed | Every change that grants `ROLE_ADMIN`, `ROLE_CLIENT_ADMIN`, `ROLE_USER_CLIENT_AGENT` or `ROLE_FINANCE` |
 | `user.active_changed` (`old_is_active`, `new_is_active`) | Account activated / deactivated | A deactivated account is switched back on |
+| `user.client_changed` (`old_client_id`, `new_client_id`) | Account moved to another company | Every occurrence: the account takes its order history along |
+| `user.email_changed`, `user.username_changed` (old and new value) | Login identifier changed | Followed by a password reset for the new address |
+| `client.created`, `client.deleted`, `client.changed` (`fields`, `values`) | Company record created, deleted or changed | `isClientAgent` switched on, `isActive`/`isArchived` switched back, purchase limit raised |
+| `client.managed_clients_changed` (`added_client_ids`, `removed_client_ids`) | Companies an agent company may order for | Every added link |
 | `invitation.created`, `invitation.accepted` | User invitations | Invitations nobody recognises |
 | `data.export` (`export`, `path`) | Excel/PDF export of users, clients, orders or products | Many exports in a short time, or by an unexpected account |
 | `login.success`, `token.refresh.success`, `logout` | Normal activity | Login from an unexpected IP for an admin account |
@@ -68,7 +72,7 @@ jq -c --arg e "user@example.com" 'select((.context.actor | type == "object" and 
 cat $(ls audit-*.log | tail -7) | jq -r 'select(.message == "login.failure") | .context.ip' | sort | uniq -c | sort -rn | head
 
 # All privilege changes and exports
-cat audit-*.log | jq -c 'select(.message == "user.roles_changed" or .message == "data.export")'
+cat audit-*.log | jq -c 'select(.message == "user.roles_changed" or .message == "user.client_changed" or .message == "client.managed_clients_changed" or .message == "data.export")'
 ```
 
 - TODO(owner): who reviews the audit log, and how often (proposal: weekly, plus the alerts above).
