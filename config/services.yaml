@@ -122,6 +122,14 @@ services:
             $allowedOriginRegex: '%env(CORS_ALLOW_ORIGIN)%'
 
     # Rate limiting for login endpoint
+    # The refresh token is read from the HttpOnly cookie and from a JSON body only,
+    # never from the query string or a form field: otherwise a foreign page could log a
+    # visitor into the attacker's account. Redefining the bundle's parameter extractor
+    # without its tag takes it out of the extractor chain.
+    gesdinet.jwtrefreshtoken.request.extractor.request_parameter:
+        class: Gesdinet\JWTRefreshTokenBundle\Request\Extractor\RequestParameterExtractor
+        autoconfigure: false
+
     App\EventSubscriber\LoginRateLimitSubscriber:
         arguments:
             $loginLimiter: '@limiter.login'

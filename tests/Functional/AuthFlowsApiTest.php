@@ -336,6 +336,47 @@ final class AuthFlowsApiTest extends WebTestCase
         self::assertNotSame($token, (string) $response['cookies']['refresh_token']->getValue());
     }
 
+    public function testRefreshTakesTheTokenOnlyFromTheCookieOrAJsonBodyAndOnlyByPost(): void
+    {
+        $user = $this->makeUser('qs', ['ROLE_CLIENT'], $this->makeClient('A'));
+        $token = $this->makeRefreshToken($user);
+
+        // A foreign page could send a visitor here by navigation: GET is no refresh.
+        $get = $this->call('GET', '/api/token/refresh?refresh_token=' . $token);
+        self::assertSame(405, $get['status']);
+        self::assertSame([], $get['cookies']);
+
+        // Neither the query string nor a form field is read.
+        $query = $this->call('POST', '/api/token/refresh?refresh_token=' . $token);
+        self::assertSame(401, $query['status']);
+        $form = $this->call('POST', '/api/token/refresh', null, [], ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'], 'refresh_token=' . $token);
+        self::assertSame(401, $form['status']);
+        self::assertSame([], $form['cookies']);
+
+        // Control: the token is still unused and works from the cookie.
+        self::assertContains($this->call('POST', '/api/token/refresh', null, ['refresh_token' => $token])['status'], [200, 204]);
+    }
+
+    public function testLoginAndRefreshFromAForeignOriginAreRefusedWithoutACookie(): void
+    {
+        $user = $this->makeUser('origin', ['ROLE_CLIENT'], $this->makeClient('A'));
+        $token = $this->makeRefreshToken($user);
+        $foreign = ['HTTP_ORIGIN' => 'https://attacker.example'];
+
+        $refresh = $this->call('POST', '/api/token/refresh', ['refresh_token' => $token], [], $foreign);
+        self::assertSame(403, $refresh['status']);
+        self::assertSame([], $refresh['cookies']);
+
+        $login = $this->call('POST', '/api/login_check', ['username' => $user->getEmail(), 'password' => self::PASSWORD], [], $foreign);
+        self::assertSame(403, $login['status']);
+        self::assertSame([], $login['cookies']);
+
+        // Control: the trusted origin works.
+        $trusted = ['HTTP_ORIGIN' => 'http://localhost:4200'];
+        self::assertContains($this->call('POST', '/api/token/refresh', ['refresh_token' => $token], [], $trusted)['status'], [200, 204]);
+        self::assertContains($this->call('POST', '/api/login_check', ['username' => $user->getEmail(), 'password' => self::PASSWORD], [], $trusted)['status'], [200, 204]);
+    }
+
     public function testExpiredUnknownAndMissingRefreshTokensAreRefused(): void
     {
         $user = $this->makeUser('expired', ['ROLE_CLIENT'], $this->makeClient('A'));

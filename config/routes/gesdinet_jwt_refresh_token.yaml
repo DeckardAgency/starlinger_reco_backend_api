@@ -1,2 +1,5 @@
+# POST only: the refresh call issues new cookies, so it is a login step, not a
+# safe read; a GET (top-level navigation from a foreign page) must not trigger it.
 gesdinet_jwt_refresh_token:
     path: /api/token/refresh
+    methods: [POST]

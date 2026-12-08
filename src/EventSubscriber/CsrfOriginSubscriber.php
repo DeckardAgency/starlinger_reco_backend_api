@@ -20,8 +20,10 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * The scope is narrow on purpose:
  *  - Safe methods (GET/HEAD/OPTIONS) are never checked.
  *  - Requests without the BEARER cookie are skipped: API clients that
- *    authenticate with the Authorization header are not exposed to CSRF, and
- *    the login/refresh endpoints have no BEARER cookie yet.
+ *    authenticate with the Authorization header are not exposed to CSRF.
+ *    Login and refresh are the exception: they issue the cookies, so a foreign
+ *    page must not drive them either (it could log the visitor into another
+ *    account), and they are checked with or without a cookie.
  *  - Only enforced when an Origin header is present. Browsers always send Origin
  *    on cross-site POST/PUT/PATCH/DELETE, so a mismatching Origin is rejected
  *    while same-origin requests that omit it pass.
@@ -30,6 +32,8 @@ final class CsrfOriginSubscriber implements EventSubscriberInterface
 {
     private const AUTH_COOKIE = 'BEARER';
     private const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+    /** Routes that issue the auth cookies: checked even without a BEARER cookie. */
+    private const SESSION_ROUTES = ['api_login_check', 'gesdinet_jwt_refresh_token'];
 
     public function __construct(private readonly string $allowedOriginRegex)
     {
@@ -37,8 +41,8 @@ final class CsrfOriginSubscriber implements EventSubscriberInterface
 
     public static function getSubscribedEvents(): array
     {
-        // Priority 9 so it runs after Symfony's Firewall/router but before the
-        // controller; value is not critical as long as it is a main request.
+        // Priority 9: after the router (32), so the route name is known, and before
+        // the firewall (8), so a refused login or refresh issues no cookies.
         return [KernelEvents::REQUEST => ['onKernelRequest', 9]];
     }
 
@@ -54,7 +58,8 @@ final class CsrfOriginSubscriber implements EventSubscriberInterface
             return;
         }
 
-        if (!$request->cookies->has(self::AUTH_COOKIE)) {
+        if (!$request->cookies->has(self::AUTH_COOKIE)
+            && !in_array($request->attributes->get('_route'), self::SESSION_ROUTES, true)) {
             return;
         }
 
