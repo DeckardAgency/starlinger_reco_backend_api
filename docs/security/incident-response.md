@@ -179,7 +179,7 @@ An inactive account is rejected at login, on every API call and on token refresh
 
 **B. Log everyone out** (stolen tokens, leaked JWT key, admin takeover, unsure how far it went)
 
-Access tokens are valid for 24 hours and refresh tokens for 30 days. Both steps are needed:
+Access tokens are valid for 15 minutes and refresh tokens for 30 days. Both steps are needed:
 new keys make every existing access token invalid; deleting the refresh tokens stops
 browsers from silently getting a new one.
 

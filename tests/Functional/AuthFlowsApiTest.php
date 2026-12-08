@@ -52,6 +52,7 @@ final class AuthFlowsApiTest extends WebTestCase
         self::assertSame('lax', $bearer->getSameSite());
         self::assertCount(3, explode('.', (string) $bearer->getValue()), 'the cookie carries a JWT');
         self::assertGreaterThan(time(), $bearer->getExpiresTime());
+        self::assertLessThanOrEqual(time() + 15 * 60 + 5, $bearer->getExpiresTime(), 'an access cookie lives 15 minutes');
 
         self::assertArrayHasKey('refresh_token', $response['cookies']);
         $refresh = $response['cookies']['refresh_token'];

@@ -185,7 +185,7 @@ database dump is tracked.
 - Authentication uses HttpOnly cookies:
   - `POST /api/login_check` with `{"username": "...", "password": "..."}`.
     `username` accepts the e-mail address or the username. The response sets
-    the access cookie `BEARER` (24 hours) and a refresh cookie (30 days, sent
+    the access cookie `BEARER` (15 minutes) and a refresh cookie (30 days, sent
     only to `/api/token/refresh`). The token is not in the response body.
   - `GET /api/me` returns the current user with roles and client. The
     `client` object carries `purchaseLimit` and `amountSpent` (budget) and
