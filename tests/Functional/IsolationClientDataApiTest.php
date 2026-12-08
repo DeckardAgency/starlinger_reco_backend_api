@@ -120,6 +120,37 @@ final class IsolationClientDataApiTest extends IsolationTestCase
         ));
     }
 
+    public function testCustomerLoginWithoutACompanyCannotWriteAnAddress(): void
+    {
+        $orphans = [
+            'user without company' => $this->makeUser('orphan-user', ['ROLE_CLIENT'], null),
+            'client admin without company' => $this->makeUser('orphan-cadmin', ['ROLE_CLIENT_ADMIN'], null),
+        ];
+        $this->em->flush();
+
+        $payload = [
+            'street' => 'Planted 7 ' . $this->key,
+            'city' => 'Testtown',
+            'postalCode' => '2000',
+            'isDelivery' => true,
+            'isBilling' => true,
+            'client' => $this->iri('clients', $this->clientB),
+        ];
+
+        foreach ($orphans as $label => $user) {
+            // Without a company no client IRI resolves (400); without one in the body the processor refuses (403).
+            $named = $this->request('POST', '/api/v1/addresses', $user, $payload);
+            self::assertSame(400, $named['status'], $label . ': ' . json_encode($named['body']));
+            $unnamed = $this->request('POST', '/api/v1/addresses', $user, array_diff_key($payload, ['client' => true]));
+            self::assertSame(403, $unnamed['status'], $label . ': ' . json_encode($unnamed['body']));
+        }
+
+        self::assertSame(0, (int) $this->dbValue(
+            'SELECT COUNT(*) FROM address WHERE street = :s',
+            ['s' => 'Planted 7 ' . $this->key]
+        ), 'no address may be planted into another company');
+    }
+
     // --- users --------------------------------------------------------------------
 
     public function testUserCollectionShowsOnlyTheOwnCompany(): void

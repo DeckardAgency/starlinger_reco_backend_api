@@ -10,15 +10,18 @@ use App\Entity\Client;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Validator\ConstraintViolation;
 use Symfony\Component\Validator\ConstraintViolationList;
 
 /**
  * Decides which client an address belongs to. A non-admin may only attach an
- * address to their OWN client, regardless of the submitted `client` IRI. An admin
- * may set any client: the one named by {clientId} on /clients/{clientId}/addresses,
- * otherwise the submitted `client`. An address without a client is refused.
+ * address to their OWN client, regardless of the submitted `client` IRI; a non-admin
+ * without a client is refused (403), like UserPasswordHasher and
+ * InvitationCreatedProcessor do. An admin may set any client: the one named by
+ * {clientId} on /clients/{clientId}/addresses, otherwise the submitted `client`.
+ * An address without a client is refused.
  *
  * @implements ProcessorInterface<Address, Address|void>
  */
@@ -39,9 +42,10 @@ final class AddressClientProcessor implements ProcessorInterface
         if (!$this->security->isGranted('ROLE_ADMIN')) {
             $current = $this->security->getUser();
             $ownClient = ($current instanceof User) ? $current->getClient() : null;
-            if ($ownClient !== null) {
-                $data->setClient($ownClient);
+            if ($ownClient === null) {
+                throw new AccessDeniedHttpException('You are not associated with a client and cannot manage addresses.');
             }
+            $data->setClient($ownClient);
         } elseif (isset($uriVariables['clientId'])) {
             $client = $this->entityManager->find(Client::class, $uriVariables['clientId']);
             if ($client === null) {
