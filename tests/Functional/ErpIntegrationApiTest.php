@@ -43,7 +43,7 @@ use Symfony\Component\Mime\Email;
  */
 final class ErpIntegrationApiTest extends WebTestCase
 {
-    private const TOKEN = 'test-webhook-token';
+    private const TOKEN = 'test-webhook-token-for-the-test-suite-only';
 
     private KernelBrowser $client;
     private EntityManagerInterface $em;
@@ -259,9 +259,11 @@ final class ErpIntegrationApiTest extends WebTestCase
     {
         $this->client->request('POST', '/webhook/ping', [], [], ['CONTENT_TYPE' => 'application/json'], '{}');
         self::assertSame(401, $this->httpStatus());
+        self::assertSame(['missing_token'], $this->auditReasons(), 'a refused call is on record');
 
         $this->client->request('POST', '/webhook/ping', [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_WEBHOOK_TOKEN' => 'wrong'], '{}');
         self::assertSame(401, $this->httpStatus());
+        self::assertSame(['wrong_token'], $this->auditReasons());
 
         $this->client->request('POST', '/webhook/cupo/shp0', [], [], ['CONTENT_TYPE' => 'application/json'], '{"portalRefID":"x"}');
         self::assertSame(401, $this->httpStatus());
@@ -656,6 +658,18 @@ final class ErpIntegrationApiTest extends WebTestCase
         $this->em->persist($user);
 
         return $user;
+    }
+
+    /** @return list<string> reasons of the webhook.rejected records of the last request */
+    private function auditReasons(): array
+    {
+        return array_values(array_map(
+            static fn (LogRecord $record): string => (string) $record->context['reason'],
+            array_filter(
+                self::getContainer()->get('monolog.handler.audit_test')->getRecords(),
+                static fn (LogRecord $record): bool => $record->message === 'webhook.rejected'
+            )
+        ));
     }
 
     private function placeOrder(int $quantity): Order

@@ -327,7 +327,11 @@ order. A test or staging server must stay on `off` or `log`.
 - The middleware answers through three callbacks. They need no login; every
   call must carry the header `X-Webhook-Token` with the value of
   `ERP_WEBHOOK_TOKEN`. A missing or wrong token answers `401`; when no token
-  is configured the callbacks answer `503`.
+  (or one shorter than 32 characters) is configured the callbacks answer
+  `503`. Each address may call 120 times a minute (`429` above that). Refused
+  calls are in the audit log as `webhook.rejected` with reason and address,
+  accepted ones as `webhook.accepted`. Restrict the callbacks to the
+  middleware's address in the web server as well.
 
   | Callback | Meaning |
   |----------|---------|
@@ -413,7 +417,7 @@ Defaults are in `.env`; `.env.local.dist` is the template for a server.
 | `TRACKING_REFRESH_INTERVAL` | How often the scheduler polls DHL for tracking updates, as a relative date string. |
 | `ERP_SEND_MODE` | `off`, `log` or `on`. See [ERP handoff](#erp-handoff-abas). |
 | `ERP_MIDDLEWARE_URL` | Base URL of the ERP middleware, for example `http://<middleware-host>:<port>`. |
-| `ERP_WEBHOOK_TOKEN` | Shared secret the middleware sends in `X-Webhook-Token` with every callback. |
+| `ERP_WEBHOOK_TOKEN` | Shared secret the middleware sends in `X-Webhook-Token` with every callback. At least 32 characters; a shorter value (such as the template's placeholder) counts as not configured. |
 | `ERP_CONFIRMATION_PATH` | Path on the middleware where the order confirmation PDF is downloaded, with the placeholders `{customerID}` and `{portalRefID}`. |
 | `WKHTMLTOPDF_PATH` | Path of the wkhtmltopdf binary. |
 

@@ -2,11 +2,14 @@
 
 namespace App\Controller;
 
+use App\Service\AuditLogger;
 use App\Service\Erp\ErpCallbackHandler;
+use Psr\Log\LogLevel;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
@@ -18,14 +21,23 @@ use Symfony\Component\Routing\Attribute\Route;
  * Answers are JSON, HTTP 200 once a message is processed (accepted or
  * rejected), as the middleware expects. Use HTTPS directly: an HTTP redirect
  * would turn the POST into a GET.
+ *
+ * Every refused call is audited (webhook.rejected, with reason and address) and
+ * every accepted one too (webhook.accepted); calls are limited per address
+ * (rate limiter "webhook"). A token shorter than MIN_TOKEN_LENGTH, such as the
+ * placeholder of .env.local.dist, counts as not configured.
  */
 final class ErpWebhookController extends AbstractController
 {
     public function __construct(
         private readonly ErpCallbackHandler $handler,
         private readonly string $webhookToken,
+        private readonly RateLimiterFactory $webhookLimiter,
+        private readonly AuditLogger $audit,
     ) {
     }
+
+    public const MIN_TOKEN_LENGTH = 32;
 
     #[Route('/webhook/ping', name: 'erp_webhook_ping', methods: ['GET', 'POST'])]
     public function ping(Request $request): JsonResponse
@@ -64,14 +76,27 @@ final class ErpWebhookController extends AbstractController
 
     private function deny(Request $request): ?JsonResponse
     {
-        if (trim($this->webhookToken) === '') {
-            return new JsonResponse(['error' => true, 'status' => 'not configured'], Response::HTTP_SERVICE_UNAVAILABLE);
+        if (!$this->webhookLimiter->create($request->getClientIp() ?? 'unknown')->consume()->isAccepted()) {
+            return $this->reject($request, 'rate_limited', new JsonResponse(['error' => true, 'status' => 'too many requests'], Response::HTTP_TOO_MANY_REQUESTS));
         }
-        if (!hash_equals($this->webhookToken, (string) $request->headers->get('X-Webhook-Token', ''))) {
-            return new JsonResponse(['error' => true, 'status' => 'unauthorized'], Response::HTTP_UNAUTHORIZED);
+        if (strlen(trim($this->webhookToken)) < self::MIN_TOKEN_LENGTH) {
+            return $this->reject($request, 'not_configured', new JsonResponse(['error' => true, 'status' => 'not configured'], Response::HTTP_SERVICE_UNAVAILABLE));
+        }
+        $sent = (string) $request->headers->get('X-Webhook-Token', '');
+        if (!hash_equals($this->webhookToken, $sent)) {
+            return $this->reject($request, $sent === '' ? 'missing_token' : 'wrong_token', new JsonResponse(['error' => true, 'status' => 'unauthorized'], Response::HTTP_UNAUTHORIZED));
         }
 
+        $this->audit->log('webhook.accepted', ['path' => $request->getPathInfo()]);
+
         return null;
+    }
+
+    private function reject(Request $request, string $reason, JsonResponse $answer): JsonResponse
+    {
+        $this->audit->log('webhook.rejected', ['path' => $request->getPathInfo(), 'reason' => $reason], null, null, LogLevel::WARNING);
+
+        return $answer;
     }
 
     private function answer(string $outcome): JsonResponse

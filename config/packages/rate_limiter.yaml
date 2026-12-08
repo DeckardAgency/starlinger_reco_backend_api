@@ -20,6 +20,13 @@ framework:
             limit: 300
             interval: '1 minute'
 
+        # ERP middleware callbacks (/webhook/*), per calling address: far above what the
+        # middleware sends, low enough that the shared token cannot be guessed at speed.
+        webhook:
+            policy: 'sliding_window'
+            limit: 120
+            interval: '1 minute'
+
         # Stricter limit for sensitive operations (e.g., password reset)
         sensitive_operations:
             policy: 'sliding_window'
