@@ -43,10 +43,15 @@ final class MediaUploader
     /** Length of the readable part of a stored name; the file system limit is 255 bytes. */
     private const MAX_NAME_LENGTH = 100;
 
+    /** Stored path prefix of a file kept out of the web root (served by a controller). */
+    public const PRIVATE_PREFIX = 'storage:';
+
     public function __construct(
         private readonly SluggerInterface $slugger,
         #[Autowire('%media_directory%')]
         private readonly string $uploadDirectory,
+        #[Autowire('%kernel.project_dir%/var/storage')]
+        private readonly string $privateDirectory,
     ) {
     }
 
@@ -58,7 +63,7 @@ final class MediaUploader
      *
      * @throws BadRequestHttpException when the file is refused or cannot be stored
      */
-    public function store(UploadedFile $file, int $maxBytes, array $allowedMimeTypes, string $subdirectory = ''): MediaItem
+    public function store(UploadedFile $file, int $maxBytes, array $allowedMimeTypes, string $subdirectory = '', bool $private = false): MediaItem
     {
         // A file PHP dropped (upload_max_filesize, partial upload) has no path to inspect.
         if (!$file->isValid()) {
@@ -83,7 +88,10 @@ final class MediaUploader
             ));
         }
 
-        $directory = rtrim($this->uploadDirectory . '/' . $subdirectory, '/');
+        // A private file goes to var/storage, outside the web root: only a controller
+        // that checks access hands it out. Public ones (catalogue, documentation) stay
+        // under public/uploads.
+        $directory = rtrim(($private ? $this->privateDirectory : $this->uploadDirectory) . '/' . $subdirectory, '/');
         (new Filesystem())->mkdir($directory);
 
         $name = (string) $this->slugger->slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
@@ -104,24 +112,33 @@ final class MediaUploader
         return (new MediaItem())
             ->setFilename($filename)
             ->setMimeType($mimeType)
-            ->setFilePath(rtrim('/uploads/' . $subdirectory, '/') . '/' . $filename)
+            ->setFilePath($private
+                ? self::PRIVATE_PREFIX . ltrim(rtrim($subdirectory, '/') . '/' . $filename, '/')
+                : rtrim('/uploads/' . $subdirectory, '/') . '/' . $filename)
             ->setFileSize($size);
     }
 
     /**
-     * The file behind a stored media path ("/uploads/..."), or null. Only a regular
-     * file inside the upload directory counts: a path that leads out of it (../), to a
-     * directory or to nothing is refused, so nothing outside can ever be deleted.
+     * The file behind a stored media path ("/uploads/..." in the web root, "storage:..."
+     * in private storage), or null. Only a regular file inside its own directory counts:
+     * a path that leads out of it (../), to a directory or to nothing is refused, so
+     * nothing outside can ever be served or deleted.
      */
     public function storedFileOf(MediaItem $media): ?string
     {
         $stored = (string) $media->getFilePath();
-        if (!str_starts_with($stored, '/uploads/')) {
+        if (str_starts_with($stored, self::PRIVATE_PREFIX)) {
+            $base = $this->privateDirectory;
+            $relative = '/' . substr($stored, strlen(self::PRIVATE_PREFIX));
+        } elseif (str_starts_with($stored, '/uploads/')) {
+            $base = $this->uploadDirectory;
+            $relative = substr($stored, strlen('/uploads'));
+        } else {
             return null;
         }
 
-        $root = realpath($this->uploadDirectory);
-        $file = realpath($this->uploadDirectory . substr($stored, strlen('/uploads')));
+        $root = realpath($base);
+        $file = realpath($base . $relative);
         if ($root === false || $file === false || !is_file($file)) {
             return null;
         }

@@ -109,6 +109,34 @@ final class IsolationSupportTicketsApiTest extends IsolationTestCase
         self::assertSame(200, $this->get('/api/v1/media_items/' . $mediaId, $this->admin)['status'], 'control');
     }
 
+    public function testAnAttachmentIsDownloadedOnlyByThoseWhoMayReadTheTicket(): void
+    {
+        $ticket = $this->makeTicket($this->userA, true);
+        $this->em->flush();
+        $url = '/api/v1/support_tickets/' . $ticket->getId() . '/attachment';
+
+        $read = $this->get('/api/v1/support_tickets/' . $ticket->getId(), $this->adminA);
+        self::assertSame($url, $read['body']['attachmentUrl'] ?? null, 'the ticket names the download, not a public file');
+
+        foreach (['author' => $this->userA, 'colleague' => $this->adminA, 'Starlinger admin' => $this->admin] as $label => $user) {
+            $download = $this->request('GET', $url, $user);
+            self::assertSame(200, $download['status'], $label);
+            self::assertStringStartsWith('%PDF', $download['raw'], $label);
+            $headers = $this->client->getResponse()->headers;
+            self::assertStringContainsString('no-store', (string) $headers->get('Cache-Control'), $label);
+            self::assertStringContainsString('attachment', (string) $headers->get('Content-Disposition'), $label);
+        }
+
+        foreach (['other company' => $this->userB, 'other company admin' => $this->adminB] as $label => $user) {
+            self::assertSame(404, $this->request('GET', $url, $user)['status'], $label);
+        }
+        self::assertSame(401, $this->request('GET', $url, null)['status']);
+
+        // The file is not under the web root.
+        $stored = (string) $this->dbValue('SELECT m.file_path FROM media_item m JOIN support_ticket t ON t.attachment_id = m.id WHERE t.id = :id', ['id' => $ticket->getId()]);
+        self::assertStringStartsWith('storage:ticket-attachments/', $stored);
+    }
+
     public function testNewTicketAlwaysBelongsToItsAuthor(): void
     {
         // A "user" field in the form must not attribute the ticket to someone else.

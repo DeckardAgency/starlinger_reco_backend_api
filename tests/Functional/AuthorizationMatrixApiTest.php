@@ -311,6 +311,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/support_tickets{._format}_get_collection' => ['GET', '/api/v1/support_tickets', null, self::READ_ANY_USER],
         '_api_/support_tickets{._format}_post' => ['POST', '/api/v1/support_tickets', 'form:ticket', [401, 201, 201, 403, 403, 201]],
         '_api_/support_tickets/{id}{._format}_patch' => ['PATCH', '/api/v1/support_tickets/{ticket}', ['status' => 'open'], [401, 200, 200, 403, 403, 200]],
+        // The fixture ticket has no attachment; who may download one is in IsolationSupportTicketsApiTest.
+        'support_ticket_attachment' => ['GET', '/api/v1/support_tickets/{ticket}/attachment', null, [401, 404, 404, 404, 404, 404]],
 
         // --- users and invitations -----------------------------------------------------
         '_api_/users{._format}_get_collection' => ['GET', '/api/v1/users', null, [401, 200, 200, 403, 200, 200]],

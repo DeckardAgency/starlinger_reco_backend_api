@@ -17,6 +17,7 @@ use App\Entity\Product;
 use App\Entity\SupportTicket;
 use App\Entity\TrackingEvent;
 use App\Entity\User;
+use App\Service\MediaUploader;
 use App\Entity\UserInvitation;
 use Doctrine\ORM\EntityManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
@@ -124,9 +125,13 @@ abstract class IsolationTestCase extends WebTestCase
                 );
                 $conn->executeStatement('DELETE t FROM support_ticket t JOIN user u ON t.user_id = u.id WHERE u.email LIKE :u', ['u' => $users]);
                 $uploads = (string) self::getContainer()->getParameter('media_directory');
+                $storage = self::getContainer()->getParameter('kernel.project_dir') . '/var/storage/';
                 foreach ($media as $row) {
                     $conn->executeStatement('DELETE FROM media_item WHERE id = :id', ['id' => $row['id']]);
-                    $file = $uploads . '/' . ltrim((string) $row['file_path'], '/');
+                    $path = (string) $row['file_path'];
+                    $file = str_starts_with($path, MediaUploader::PRIVATE_PREFIX)
+                        ? $storage . substr($path, strlen(MediaUploader::PRIVATE_PREFIX))
+                        : $uploads . '/' . ltrim($path, '/');
                     if (str_contains((string) $row['file_path'], $this->key) && is_file($file)) {
                         unlink($file);
                     }
@@ -331,11 +336,14 @@ abstract class IsolationTestCase extends WebTestCase
             ->setMessage('A long enough message for ' . $this->key)
             ->setUser($owner);
         if ($withAttachment) {
-            // Database row only: no file is written for it.
+            // A real file in private storage, where the ticket processor puts attachments.
+            $name = 'attachment-' . $this->key . '-' . bin2hex(random_bytes(3)) . '.pdf';
+            $directory = self::getContainer()->getParameter('kernel.project_dir') . '/var/storage/ticket-attachments';
+            (new \Symfony\Component\Filesystem\Filesystem())->dumpFile($directory . '/' . $name, '%PDF-1.4 ' . $this->key);
             $media = (new MediaItem())
-                ->setFilename('attachment-' . $this->key . '.pdf')
+                ->setFilename($name)
                 ->setMimeType('application/pdf')
-                ->setFilePath('support/attachment-' . $this->key . '.pdf')
+                ->setFilePath(MediaUploader::PRIVATE_PREFIX . 'ticket-attachments/' . $name)
                 ->setFileSize(10);
             $this->em->persist($media);
             $ticket->setAttachment($media);

@@ -195,6 +195,15 @@ class SupportTicket
         return $this->attachment;
     }
 
+    /** Where the attachment is downloaded, after the access check (not from the web root). */
+    #[Groups(['support_ticket:read'])]
+    public function getAttachmentUrl(): ?string
+    {
+        return $this->attachment !== null && $this->id !== null
+            ? sprintf('/api/v1/support_tickets/%s/attachment', $this->id)
+            : null;
+    }
+
     public function setAttachment(?MediaItem $attachment): static
     {
         $this->attachment = $attachment;

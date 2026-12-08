@@ -152,9 +152,16 @@ final class UploadApiTest extends WebTestCase
         $media = $endpoint === 'ticket' ? ($response['body']['attachment'] ?? null) : $response['body'];
         self::assertIsArray($media, 'the response describes the stored file');
 
-        $this->assertStoredSafely($media, $endpoint === 'documentation' ? '/uploads/documentation/' : '/uploads/');
+        $this->assertStoredSafely($media, match ($endpoint) {
+            'documentation' => '/uploads/documentation/',
+            'ticket' => 'storage:ticket-attachments/',
+            default => '/uploads/',
+        });
         self::assertSame($extension, pathinfo($media['filename'], PATHINFO_EXTENSION), 'the extension follows the content');
-        self::assertSame([realpath(dirname($this->uploadDirectory) . $media['filePath'])], array_map('realpath', $this->storedFiles()));
+        $expected = str_starts_with((string) $media['filePath'], 'storage:')
+            ? realpath($this->privateDirectory() . '/' . substr((string) $media['filePath'], strlen('storage:')))
+            : realpath(dirname($this->uploadDirectory) . $media['filePath']);
+        self::assertSame([$expected], array_map('realpath', $this->storedFiles()));
 
         $this->em->clear();
         $row = $this->em->getConnection()->fetchAssociative('SELECT filename, file_path, documentation_id FROM media_item WHERE id = :id', ['id' => $media['id']]);
@@ -374,6 +381,31 @@ final class UploadApiTest extends WebTestCase
         }
     }
 
+    public function testADeletedMediaItemTakesItsFileAlongUnlessAnotherOneStillUsesIt(): void
+    {
+        $upload = $this->upload('media', $this->source('png'), 'gone-' . $this->suffix . '.png', 'image/png');
+        self::assertSame(201, $upload['status'], json_encode($upload['body']));
+        $file = dirname($this->uploadDirectory) . $upload['body']['filePath'];
+        self::assertFileExists($file);
+
+        // A second record on the same file (an import can do that) keeps it alive.
+        $twin = $this->documentationMedia((string) $upload['body']['filePath']);
+        $this->deleteAsAdmin('/api/v1/media_items/' . $upload['body']['id']);
+        self::assertFileExists($file, 'still used by another record');
+
+        $this->deleteAsAdmin('/api/v1/media_items/' . $twin);
+        self::assertFileDoesNotExist($file, 'the last record took the file along');
+    }
+
+    private function deleteAsAdmin(string $url): void
+    {
+        $this->em->clear();
+        $this->client->request('DELETE', $url, [], [], [
+            'HTTP_AUTHORIZATION' => 'Bearer ' . self::getContainer()->get(JWTTokenManagerInterface::class)->create($this->admin),
+        ]);
+        self::assertSame(204, $this->client->getResponse()->getStatusCode(), $url);
+    }
+
     /** A media row attached to this test's documentation page, for the delete probes. */
     private function documentationMedia(string $path): int
     {
@@ -468,10 +500,17 @@ final class UploadApiTest extends WebTestCase
         self::assertContains(pathinfo($filename, PATHINFO_EXTENSION), self::SAFE_EXTENSIONS);
         self::assertStringNotContainsStringIgnoringCase('.php', $filename);
 
-        $publicDirectory = dirname($this->uploadDirectory);
-        $stored = realpath($publicDirectory . $filePath);
-        self::assertNotFalse($stored, 'the file exists where the response says');
-        self::assertStringStartsWith(realpath($this->uploadDirectory) . DIRECTORY_SEPARATOR, $stored, 'the file is inside the upload directory');
+        if (str_starts_with($filePath, 'storage:')) {
+            // Customers' attachments: in private storage, never under the web root.
+            $stored = realpath($this->privateDirectory() . '/' . substr($filePath, strlen('storage:')));
+            self::assertNotFalse($stored, 'the file exists where the response says');
+            self::assertStringStartsWith(realpath($this->privateDirectory()) . DIRECTORY_SEPARATOR, $stored, 'the file is in private storage');
+        } else {
+            $publicDirectory = dirname($this->uploadDirectory);
+            $stored = realpath($publicDirectory . $filePath);
+            self::assertNotFalse($stored, 'the file exists where the response says');
+            self::assertStringStartsWith(realpath($this->uploadDirectory) . DIRECTORY_SEPARATOR, $stored, 'the file is inside the upload directory');
+        }
         self::assertSame([], $this->escapedFiles(), 'nothing is written outside the upload directory');
     }
 
@@ -496,7 +535,13 @@ final class UploadApiTest extends WebTestCase
             ...array_filter($this->stored, 'is_file'),
             ...(glob($this->uploadDirectory . '/*' . $this->suffix . '*') ?: []),
             ...(glob($this->uploadDirectory . '/documentation/*' . $this->suffix . '*') ?: []),
+            ...(glob($this->privateDirectory() . '/ticket-attachments/*' . $this->suffix . '*') ?: []),
         ]));
+    }
+
+    private function privateDirectory(): string
+    {
+        return self::getContainer()->getParameter('kernel.project_dir') . '/var/storage';
     }
 
     /** @return list<string> files of this run that ended up above the upload directory */
@@ -625,9 +670,10 @@ final class UploadApiTest extends WebTestCase
         // Remember what was stored, so tearDown removes exactly that.
         $media = isset($body['filePath']) ? $body : ($body['attachment'] ?? null);
         if ($response->getStatusCode() === 201 && is_array($media) && isset($media['id'], $media['filePath'])) {
-            $path = dirname($this->uploadDirectory) . $media['filePath'];
             if (!str_contains($media['filePath'], '..') && str_starts_with($media['filePath'], '/uploads/')) {
-                $this->stored[(int) $media['id']] = $path;
+                $this->stored[(int) $media['id']] = dirname($this->uploadDirectory) . $media['filePath'];
+            } elseif (!str_contains($media['filePath'], '..') && str_starts_with($media['filePath'], 'storage:')) {
+                $this->stored[(int) $media['id']] = $this->privateDirectory() . '/' . substr($media['filePath'], strlen('storage:'));
             }
         }
 

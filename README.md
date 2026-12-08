@@ -352,6 +352,7 @@ Console commands:
 
 ```bash
 php bin/console app:erp:send-pending          # send placed orders that have not reached the middleware
+php bin/console app:support:protect-attachments  # once after the Dec 2026 update: move old ticket attachments out of public/uploads
 php bin/console app:erp:fetch-confirmations   # fetch order confirmations the callback did not deliver
 php bin/console app:erp:compare-legacy        # compare our messages with the ones the old webshop sent
 ```

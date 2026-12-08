@@ -66,10 +66,14 @@ class SupportTicketProcessor implements ProcessorInterface
             // A refused attachment (size, type, empty) is a 400, so the client
             // knows the ticket was not created without it.
             if ($request instanceof Request && $request->files->get('attachment') !== null) {
+                // Customers' attachments are kept out of the web root and handed out
+                // only by SupportTicketAttachmentController, after the access check.
                 $mediaItem = $this->uploader->store(
                     RequestInput::file($request, 'attachment'),
                     5 * MediaUploader::MB,
-                    MediaUploader::DOCUMENT_TYPES
+                    MediaUploader::DOCUMENT_TYPES,
+                    'ticket-attachments',
+                    true
                 );
                 $this->entityManager->persist($mediaItem);
                 $data->setAttachment($mediaItem);
@@ -100,14 +104,11 @@ class SupportTicketProcessor implements ProcessorInterface
             default => 'MEDIUM'
         };
 
+        // The type only: the file is opened in the admin, not named in a mail.
         $attachment = $ticket->getAttachment();
         $attachmentInfo = 'No';
         if ($attachment) {
-            $attachmentInfo = sprintf(
-                'Yes (%s - %s)',
-                $attachment->getFilename(),
-                $attachment->getMimeType()
-            );
+            $attachmentInfo = sprintf('Yes (%s), open the ticket in the admin to download it', $attachment->getMimeType());
         }
 
         $emailBody = sprintf(
