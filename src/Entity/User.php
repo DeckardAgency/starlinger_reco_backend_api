@@ -15,6 +15,7 @@ use App\Filter\NoClientFilter;
 use App\Filter\NoRoleFilter;
 use App\Filter\UserSearchFilter;
 use App\Repository\UserRepository;
+use App\State\Processor\UserDeleteProcessor;
 use App\State\Processor\UserPasswordHasher;
 use App\Validator\ActiveUserLimit;
 use App\Validator\UniqueLoginIdentifier;
@@ -49,7 +50,10 @@ use App\Security\Roles;
         ),
         // A client admin reaches every account of its company, but never one that holds
         // ROLE_ADMIN (an administrator attached to the company): only admins delete those.
-        new Delete(security: "is_granted('ROLE_ADMIN') or (is_granted('ROLE_CLIENT_ADMIN') and 'ROLE_ADMIN' not in object.getRoles())"),
+        new Delete(
+            security: "is_granted('ROLE_ADMIN') or (is_granted('ROLE_CLIENT_ADMIN') and 'ROLE_ADMIN' not in object.getRoles())",
+            processor: UserDeleteProcessor::class
+        ),
     ],
     normalizationContext: ['groups' => ['user:read']],
     denormalizationContext: ['groups' => ['user:create', 'user:update']],

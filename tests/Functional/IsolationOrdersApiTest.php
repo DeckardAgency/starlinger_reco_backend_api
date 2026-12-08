@@ -343,6 +343,18 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         ));
     }
 
+    public function testDeletingAUserWithOrdersAnswers409WithTheWayOut(): void
+    {
+        $answer = $this->request('DELETE', $this->iri('users', $this->userA), $this->admin);
+
+        self::assertSame(409, $answer['status'], json_encode($answer['body']));
+        self::assertStringContainsString('Deactivate the account instead', (string) ($answer['body']['detail'] ?? ''));
+        self::assertSame(1, (int) $this->dbValue('SELECT COUNT(*) FROM user WHERE id = :id', ['id' => $this->userA->getId()]));
+
+        // The way out works: deactivation is a PATCH the admin app now offers.
+        self::assertSame(200, $this->request('PATCH', $this->iri('users', $this->userA), $this->admin, ['isActive' => false])['status']);
+    }
+
     // --- order logs ---------------------------------------------------------------
 
     public function testOrderLogsOfAnotherCompanyAreHidden(): void
