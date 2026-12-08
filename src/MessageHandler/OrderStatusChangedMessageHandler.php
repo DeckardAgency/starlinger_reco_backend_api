@@ -265,7 +265,8 @@ class OrderStatusChangedMessageHandler
 
             $this->mailer->send($email);
 
-            $this->logger->info('Customer status notification email sent', [
+            // Queued for the worker (async transport), not yet delivered.
+            $this->logger->info('Customer status notification email queued', [
                 'customer_email' => $customerEmail,
                 'status' => $newStatus,
                 'order_number' => $order->getOrderNumber()
@@ -273,7 +274,7 @@ class OrderStatusChangedMessageHandler
 
             $this->orderLogService->logEmailSent(
                 $order,
-                'Customer notification email sent',
+                'Customer notification email queued',
                 [
                     'email_type' => 'status_notification',
                     'recipient' => $customerEmail,

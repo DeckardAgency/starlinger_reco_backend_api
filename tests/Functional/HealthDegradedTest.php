@@ -40,11 +40,11 @@ final class HealthDegradedTest extends TestCase
         $connection->method('executeQuery')->willReturn($this->createStub(Result::class));
         $connection->method('fetchOne')->willThrowException(new \RuntimeException("Table 'messenger_messages' doesn't exist"));
 
-        $response = (new HealthController($connection, $this->orders(3)))();
+        $response = (new HealthController($connection, $this->orders(0)))();
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'ok', 'db' => true, 'failedMessages' => null, 'erpAttention' => 3],
+            ['status' => 'ok', 'db' => true, 'failedMessages' => null, 'erpAttention' => 0],
             json_decode((string) $response->getContent(), true)
         );
     }
@@ -61,7 +61,7 @@ final class HealthDegradedTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(
-            ['status' => 'ok', 'db' => true, 'failedMessages' => 7, 'erpAttention' => 3],
+            ['status' => 'degraded', 'db' => true, 'failedMessages' => 7, 'erpAttention' => 3],
             json_decode((string) $response->getContent(), true)
         );
         self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
@@ -79,6 +79,17 @@ final class HealthDegradedTest extends TestCase
 
         self::assertSame(200, $response->getStatusCode());
         self::assertNull(json_decode((string) $response->getContent(), true)['erpAttention']);
+    }
+
+    public function testOrdersWaitingForAbasAloneMakeTheServiceDegraded(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('executeQuery')->willReturn($this->createStub(Result::class));
+        $connection->method('fetchOne')->willReturn('0');
+
+        $body = json_decode((string) (new HealthController($connection, $this->orders(2)))()->getContent(), true);
+
+        self::assertSame('degraded', $body['status'], 'monitoring alerts when orders wait for a person');
     }
 
     private function orders(int $needingAttention): OrderRepository

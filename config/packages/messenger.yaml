@@ -5,12 +5,17 @@ framework:
 
         transports:
             # https://symfony.com/doc/current/messenger.html#transport-configuration
+            # Retries span about three hours (1, 2, 4, 8, 16, 32, 60, 60 minutes), so a
+            # mail relay outage does not lose the password resets, invitations and order
+            # mails of that time; after that a message goes to "failed" and /health
+            # reports "degraded". Handlers that must not repeat work catch their own errors.
             async:
                 dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
                 retry_strategy:
-                    max_retries: 3
-                    delay: 1000
+                    max_retries: 8
+                    delay: 60000
                     multiplier: 2
+                    max_delay: 3600000
             failed: 'doctrine://default?queue_name=failed'
 
         routing:

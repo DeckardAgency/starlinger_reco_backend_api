@@ -217,11 +217,12 @@ class OrderCreatedMessageHandler
 
             $this->mailer->send($email);
 
-            $this->logger->info('Customer email notification sent successfully');
+            // Queued for the worker (async transport), not yet delivered.
+            $this->logger->info('Customer email notification queued');
 
             $this->orderLogService->logEmailSent(
                 $order,
-                'Customer confirmation email sent',
+                'Customer confirmation email queued',
                 [
                     'email_type' => 'order_confirmation',
                     'recipient' => $customerEmail,

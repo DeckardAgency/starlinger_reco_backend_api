@@ -165,7 +165,7 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         $logs = $this->logs($order);
         self::assertCount(2, $logs);
         self::assertSame(['draft', 'new'], [$logs[0]['previous_status'], $logs[0]['new_status']]);
-        self::assertSame(['new', 'new', 'Customer confirmation email sent'], array_values($logs[1]));
+        self::assertSame(['new', 'new', 'Customer confirmation email queued'], array_values($logs[1]));
     }
 
     public function testOrderCreatedIsIdempotentOnRedelivery(): void
@@ -267,7 +267,7 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         self::assertCount(2, $logs);
         self::assertSame([$old, $new], [$logs[0]['previous_status'], $logs[0]['new_status']]);
         self::assertStringContainsString('Olga Operator', (string) $logs[0]['comment']);
-        self::assertSame([$new, $new, 'Customer notification email sent'], array_values($logs[1]));
+        self::assertSame([$new, $new, 'Customer notification email queued'], array_values($logs[1]));
     }
 
     public function testStatusChangeToDraftOrForAnUnknownOrderSendsNothing(): void

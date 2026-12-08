@@ -58,8 +58,12 @@ class HealthController
             }
         }
 
+        // Degraded: up, but something waits for a person (failed messages such as lost
+        // mails, orders that did not reach abas). Monitoring should alert on it.
+        $status = !$dbOk ? 'error' : (($failedMessages > 0 || $erpAttention > 0) ? 'degraded' : 'ok');
+
         $response = new JsonResponse([
-            'status' => $dbOk ? 'ok' : 'error',
+            'status' => $status,
             'db' => $dbOk,
             'failedMessages' => $failedMessages,
             'erpAttention' => $erpAttention,

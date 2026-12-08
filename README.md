@@ -208,7 +208,9 @@ database dump is tracked.
   `{"status":"ok","db":true,"failedMessages":<n>,"erpAttention":<n>}` when the
   database answers and `503` otherwise. `erpAttention` counts the placed orders
   that need a person before they reach abas (failed, rejected, or waiting
-  longer than 30 minutes); monitoring should alert when it is above 0.
+  longer than 30 minutes). `status` is `degraded` while either count is above 0
+  (a failed message is usually a mail that could not be delivered for about
+  three hours, see `messenger.yaml`); monitoring should alert on it.
 - Uploaded files are served from `/uploads/` under `public/`.
 - Ordering (`POST /orders`, `/orders/checkout`, `/orders/{id}/save-draft`,
   `/orders/{id}/submit`, `PATCH /orders/{id}`) needs an ordering role: see
