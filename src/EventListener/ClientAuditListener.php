@@ -32,10 +32,13 @@ use Doctrine\ORM\PersistentCollection;
 final class ClientAuditListener
 {
     /** Fields recorded with their old and new value; other changed fields are named only. */
-    private const VALUE_FIELDS = ['name', 'code', 'email', 'isActive', 'isArchived', 'isClientAgent', 'purchaseLimit', 'maxActiveUsers'];
+    private const VALUE_FIELDS = ['name', 'code', 'email', 'isActive', 'isArchived', 'isClientAgent', 'purchaseLimit', 'amountSpent', 'maxActiveUsers'];
 
-    /** Bookkeeping that changes with every order or write and tells nothing about who changed what. */
-    private const IGNORED_FIELDS = ['updatedAt', 'createdAt', 'amountSpent'];
+    /**
+     * Bookkeeping that tells nothing about who changed what. (amountSpent is recorded:
+     * orders move it in plain SQL, so a change seen here is a person's edit of the budget.)
+     */
+    private const IGNORED_FIELDS = ['updatedAt', 'createdAt'];
 
     /** @var \SplObjectStorage<Client, array{id: int|null, code: string|null}> */
     private \SplObjectStorage $removed;
