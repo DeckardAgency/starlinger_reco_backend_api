@@ -269,25 +269,49 @@ final class QueryExtensionsTest extends KernelTestCase
         }
     }
 
-    public function testClientCollectionIsScopedButClientItemsAreNot(): void
+    public function testClientRowsAreScopedToTheOwnCompanyAndAnAgentReadsItsManagedOnes(): void
     {
         $extension = new ClientOwnershipExtension($this->security($this->user(8, ['ROLE_CLIENT'], 31)));
+        $own = 'SELECT o FROM ' . Client::class . ' o WHERE o.id = :co_client_id';
 
         $collection = $this->qb(Client::class);
         $extension->applyToCollection($collection, new QueryNameGenerator(), Client::class, new GetCollection());
-        self::assertSame('SELECT o FROM ' . Client::class . ' o WHERE o.id = :co_client_id', $collection->getDQL());
+        self::assertSame($own, $collection->getDQL());
         self::assertSame(['co_client_id' => 31], $this->parameters($collection));
         $this->assertRuns($collection);
 
-        // Items are gated by the operation's security expression instead.
-        $item = $this->qb(Client::class);
-        $extension->applyToItem($item, new QueryNameGenerator(), Client::class, ['id' => 1], new Get());
-        self::assertSame('SELECT o FROM ' . Client::class . ' o', $item->getDQL());
+        // Items too: another company answers like a missing id.
+        foreach ([new Get(), new Patch()] as $operation) {
+            $item = $this->qb(Client::class);
+            $extension->applyToItem($item, new QueryNameGenerator(), Client::class, ['id' => 1], $operation);
+            self::assertSame($own, $item->getDQL(), $operation::class);
+            self::assertSame(['co_client_id' => 31], $this->parameters($item));
+        }
+
+        // An agent's GET of an item (the IRI resolution of onBehalfOfClient) reaches the managed companies.
+        $agent = new ClientOwnershipExtension($this->security($this->agent()));
+        $read = $this->qb(Client::class);
+        $agent->applyToItem($read, new QueryNameGenerator(), Client::class, ['id' => 40], new Get());
+        self::assertSame('SELECT o FROM ' . Client::class . ' o WHERE o.id IN (:co_client_ids)', $read->getDQL());
+        self::assertSame(['co_client_ids' => [31, 40, 41]], $this->parameters($read));
+        $this->assertRuns($read);
+
+        $write = $this->qb(Client::class);
+        $agent->applyToItem($write, new QueryNameGenerator(), Client::class, ['id' => 40], new Patch());
+        self::assertSame($own, $write->getDQL(), 'writes stay on the own company');
+
+        $agentList = $this->qb(Client::class);
+        $agent->applyToCollection($agentList, new QueryNameGenerator(), Client::class, new GetCollection());
+        self::assertSame($own, $agentList->getDQL(), 'the collection stays on the own company');
 
         $orphan = new ClientOwnershipExtension($this->security($this->user(8, ['ROLE_CLIENT'], null)));
-        $none = $this->qb(Client::class);
-        $orphan->applyToCollection($none, new QueryNameGenerator(), Client::class, new GetCollection());
-        self::assertSame('SELECT o FROM ' . Client::class . ' o WHERE 1 = 0', $none->getDQL());
+        foreach (['collection' => true, 'item' => false] as $label => $isCollection) {
+            $none = $this->qb(Client::class);
+            $isCollection
+                ? $orphan->applyToCollection($none, new QueryNameGenerator(), Client::class, new GetCollection())
+                : $orphan->applyToItem($none, new QueryNameGenerator(), Client::class, ['id' => 1], new Get());
+            self::assertSame('SELECT o FROM ' . Client::class . ' o WHERE 1 = 0', $none->getDQL(), $label);
+        }
     }
 
     public function testSupportTicketsAreScopedThroughTheirAuthor(): void

@@ -292,7 +292,8 @@ final class AgentCheckoutApiTest extends WebTestCase
             'groups' => [$this->group($this->clientB, $this->bDelivery, null, 1)],
         ]);
 
-        self::assertSame(403, $r['status'], 'Body: ' . json_encode($r['body']));
+        // Another company's IRI does not resolve for a non-agent: it answers like a missing id.
+        self::assertSame(400, $r['status'], 'Body: ' . json_encode($r['body']));
         self::assertSame(0, $this->orderCountFor($this->plainUser));
         self::assertSame(0.0, $this->spentOf($this->clientB->getId()));
 

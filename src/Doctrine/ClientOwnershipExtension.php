@@ -24,9 +24,10 @@ use Symfony\Bundle\SecurityBundle\Security;
  * a 404. Admins bypass entirely. (Orders are handled by OrderClientExtension.)
  *
  * One deliberate widening: a client agent (ROLE_USER_CLIENT_AGENT whose company
- * is flagged isClientAgent) may read the addresses of the clients it manages,
- * because it picks a managed client's delivery address at checkout. Address
- * writes stay scoped to the agent's own client like every other tenant.
+ * is flagged isClientAgent) may read the addresses and the company rows of the
+ * clients it manages, because it picks a managed client's delivery address at
+ * checkout and names the managed client as `onBehalfOfClient`. Writes stay scoped
+ * to the agent's own client like every other tenant.
  */
 final class ClientOwnershipExtension implements QueryCollectionExtensionInterface, QueryItemExtensionInterface
 {
@@ -97,19 +98,22 @@ final class ClientOwnershipExtension implements QueryCollectionExtensionInterfac
                 break;
 
             case Client::class:
-                // Scope the COLLECTION only, to the caller's own client row.
-                // Item queries are intentionally left unscoped here and gated by
-                // the Get operation's `security` expression instead: agent
-                // "order on behalf of" resolves managed-client IRIs through the
-                // item provider (which runs these extensions but NOT operation
-                // security), so scoping items would break that third-party
-                // client-agent feature.
-                if (!$isCollection) {
-                    return;
-                }
+                // Collection and item: the caller's own client row. An agent's GET of
+                // an item also reaches the companies its company manages: "order on
+                // behalf of" resolves managed-client IRIs through this item query
+                // (IRI resolution runs the Get operation, method GET, without its
+                // `security`). Every other company answers like a missing id (404,
+                // or 400 "Item not found" for an IRI in a payload), so ids and names
+                // of other companies cannot be read or told apart from missing ones.
                 if ($clientId === null) {
                     $queryBuilder->andWhere('1 = 0');
                     return;
+                }
+                if (!$isCollection && $this->isAgentRead($user, $operation)) {
+                    $queryBuilder
+                        ->andWhere(sprintf('%s.id IN (:co_client_ids)', $alias))
+                        ->setParameter('co_client_ids', $this->agentReadableClientIds($user));
+                    break;
                 }
                 $queryBuilder
                     ->andWhere(sprintf('%s.id = :co_client_id', $alias))

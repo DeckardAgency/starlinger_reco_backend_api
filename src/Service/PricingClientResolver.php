@@ -26,7 +26,8 @@ use Symfony\Contracts\Service\ResetInterface;
  * Authorisation is {@see ClientAgentAuthorization::assertCanActFor}: admins may
  * pick any client, agents only clients their company manages, everyone else is
  * refused (403). Naming one's own company is always allowed (same as omitting
- * the parameter). An unknown id is a 404, anything but a positive integer a 400.
+ * the parameter). An unknown id is refused like a company the caller may not
+ * act for (admins: 404), anything but a positive integer is a 400.
  * The result is cached per request (the normalizer asks once per serialized product).
  */
 final class PricingClientResolver implements ResetInterface
@@ -47,7 +48,7 @@ final class PricingClientResolver implements ResetInterface
 
     /**
      * @throws BadRequestHttpException   `forClient` is not a positive integer
-     * @throws NotFoundHttpException     no client has that id
+     * @throws NotFoundHttpException     no client has that id (admins only)
      * @throws AccessDeniedHttpException the user may not act on behalf of that client
      */
     public function resolve(): ?Client
@@ -98,7 +99,7 @@ final class PricingClientResolver implements ResetInterface
 
         $client = $this->entityManager->find(Client::class, $clientId);
         if ($client === null) {
-            throw new NotFoundHttpException('Client not found.');
+            $this->agentAuth->denyUnknownClient($user);
         }
 
         $this->agentAuth->assertCanActFor($user, $client);

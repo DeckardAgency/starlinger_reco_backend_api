@@ -5,6 +5,7 @@ namespace App\Security;
 use App\Entity\Client;
 use App\Entity\User;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Single source of truth for "may this user act on behalf of another client?".
@@ -15,11 +16,17 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
  *   3. that company manages the target client ({@see Client::managesClient()}).
  *
  * Admins bypass the check.
+ *
+ * The refusals never name the target company: an agent must not learn the name of
+ * a company its own company does not manage, and an unknown id is refused with the
+ * same answer as a company that exists ({@see self::denyUnknownClient()}).
  */
 final class ClientAgentAuthorization
 {
     public const ROLE_CLIENT_AGENT = 'ROLE_USER_CLIENT_AGENT';
     public const ROLE_ADMIN = 'ROLE_ADMIN';
+
+    public const NOT_MANAGED = 'Your company does not manage this client.';
 
     /**
      * Whether the user is even permitted to *attempt* acting on behalf of a
@@ -51,6 +58,36 @@ final class ClientAgentAuthorization
             return;
         }
 
+        if (!$this->agentCompanyOf($user)->managesClient($client)) {
+            throw new AccessDeniedHttpException(self::NOT_MANAGED);
+        }
+    }
+
+    /**
+     * The answer for a client id that does not exist: an admin gets 404, everybody
+     * else exactly the refusal they would get for an existing company they may not
+     * act for, so the answer does not tell existing ids from missing ones.
+     *
+     * @throws NotFoundHttpException|AccessDeniedHttpException always
+     */
+    public function denyUnknownClient(User $user): never
+    {
+        if (in_array(self::ROLE_ADMIN, $user->getRoles(), true)) {
+            throw new NotFoundHttpException('Client not found.');
+        }
+
+        $this->agentCompanyOf($user);
+
+        throw new AccessDeniedHttpException(self::NOT_MANAGED);
+    }
+
+    /**
+     * The company of an agent that may delegate.
+     *
+     * @throws AccessDeniedHttpException when the user is no agent or the company is not an agent company
+     */
+    private function agentCompanyOf(User $user): Client
+    {
         if (!in_array(self::ROLE_CLIENT_AGENT, $user->getRoles(), true)) {
             throw new AccessDeniedHttpException('You are not allowed to act on behalf of other clients.');
         }
@@ -60,11 +97,7 @@ final class ClientAgentAuthorization
             throw new AccessDeniedHttpException('Your company is not configured as a client agent.');
         }
 
-        if (!$agentClient->managesClient($client)) {
-            throw new AccessDeniedHttpException(
-                sprintf('Your company does not manage client "%s".', $client->getName())
-            );
-        }
+        return $agentClient;
     }
 
     /**

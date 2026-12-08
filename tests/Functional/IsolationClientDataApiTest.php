@@ -205,7 +205,8 @@ final class IsolationClientDataApiTest extends IsolationTestCase
         $move = $this->request('PATCH', $this->iri('users', $this->userA), $this->adminA, [
             'client' => $this->iri('clients', $this->clientB),
         ]);
-        self::assertSame(403, $move['status'], json_encode($move['body']));
+        // Another company's IRI does not resolve for a customer: it answers like a missing id.
+        self::assertSame(400, $move['status'], json_encode($move['body']));
         self::assertSame($this->clientA->getId(), (int) $this->dbValue('SELECT client_id FROM user WHERE id = :id', ['id' => $this->userA->getId()]));
 
         $escalate = $this->request('PATCH', $this->iri('users', $this->userA), $this->adminA, ['roles' => ['ROLE_ADMIN']]);
@@ -340,7 +341,9 @@ final class IsolationClientDataApiTest extends IsolationTestCase
     public function testCompanyRecordOfAnotherCompanyIsOutOfReach(): void
     {
         foreach ($this->companyAUsers() as $label => $user) {
-            self::assertSame(403, $this->get($this->iri('clients', $this->clientB), $user)['status'], $label);
+            // Another company answers exactly like an id that does not exist.
+            self::assertSame(404, $this->get($this->iri('clients', $this->clientB), $user)['status'], $label);
+            self::assertSame(404, $this->get('/api/v1/clients/999999999', $user)['status'], $label . ' unknown id');
             self::assertSame(200, $this->get($this->iri('clients', $this->clientA), $user)['status'], $label . ' control');
 
             $filters = [
@@ -355,6 +358,7 @@ final class IsolationClientDataApiTest extends IsolationTestCase
                 self::assertNotContains($this->clientB->getId(), $this->ids($list), "$filter as $label");
             }
 
+            // Admin-only operations refuse before the lookup: own, foreign and unknown ids all answer 403.
             foreach ([$this->clientA, $this->clientB] as $target) {
                 $url = $this->iri('clients', $target);
                 self::assertSame(403, $this->request('PATCH', $url, $user, ['purchaseLimit' => '999999.00'])['status'], $label);

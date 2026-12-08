@@ -173,9 +173,11 @@ final class ProductPricingForClientApiTest extends WebTestCase
     {
         $r = $this->request('GET', $this->itemUrl($this->p1, $this->foreignClient->getId()), $this->agentUser);
         self::assertSame(403, $r['status'], json_encode($r['body']));
-        self::assertSame(
-            sprintf('Your company does not manage client "%s".', $this->foreignClient->getName()),
-            $r['body']['detail'] ?? null
+        self::assertSame('Your company does not manage this client.', $r['body']['detail'] ?? null);
+        self::assertStringNotContainsString(
+            $this->foreignClient->getName(),
+            (string) json_encode($r['body']),
+            'The refusal must not name the company.'
         );
 
         $r = $this->request('GET', $this->collectionUrl($this->foreignClient->getId()), $this->agentUser);
@@ -236,14 +238,20 @@ final class ProductPricingForClientApiTest extends WebTestCase
         yield 'trailing garbage' => ['12abc'];
     }
 
-    public function testUnknownClientIsNotFound(): void
+    public function testUnknownClientIsNotFoundForAdminsAndRefusedLikeAForeignOneForOthers(): void
     {
         $r = $this->request('GET', $this->itemUrl($this->p1, 999999), $this->admin);
         self::assertSame(404, $r['status'], json_encode($r['body']));
         self::assertSame('Client not found.', $r['body']['detail'] ?? null);
 
-        $r = $this->request('GET', $this->itemUrl($this->p1, 999999), $this->agentUser);
-        self::assertSame(404, $r['status'], 'Same for an agent.');
+        // Anybody else must not be able to tell a missing id from an existing company.
+        foreach (['agent' => $this->agentUser, 'plain user' => $this->plainUser] as $label => $user) {
+            $unknown = $this->request('GET', $this->itemUrl($this->p1, 999999), $user);
+            $foreign = $this->request('GET', $this->itemUrl($this->p1, $this->foreignClient->getId()), $user);
+            self::assertSame(403, $unknown['status'], $label . ': ' . json_encode($unknown['body']));
+            self::assertSame($foreign['status'], $unknown['status'], $label);
+            self::assertSame($foreign['body']['detail'] ?? null, $unknown['body']['detail'] ?? null, $label);
+        }
     }
 
     public function testEmptyForClientMeansTheCallersOwnCompany(): void

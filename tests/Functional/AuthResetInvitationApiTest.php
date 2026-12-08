@@ -412,9 +412,13 @@ final class AuthResetInvitationApiTest extends WebTestCase
         $companyB = $this->makeClient('B');
         $clientAdmin = $this->makeUser('cadmin', ['ROLE_CLIENT_ADMIN'], $companyA);
 
-        // Naming another company is ignored: the invitation lands in the inviter's company.
-        $created = $this->invite($clientAdmin, 'colleague', ['ROLE_CLIENT'], $companyB->getId());
+        // Naming another company is refused like a missing id: its IRI does not resolve for a customer.
+        $foreign = $this->invite($clientAdmin, 'colleague', ['ROLE_CLIENT'], $companyB->getId());
+        self::assertSame(400, $foreign['status'], json_encode($foreign['body']));
+        self::assertNull($this->invitation('colleague'));
 
+        // Without a company in the body the invitation lands in the inviter's company.
+        $created = $this->invite($clientAdmin, 'colleague', ['ROLE_CLIENT'], null);
         self::assertSame(201, $created['status'], json_encode($created['body']));
         self::assertSame($companyA->getId(), $this->invitation('colleague')->getClient()?->getId());
     }

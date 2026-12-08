@@ -125,8 +125,9 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
         $priced = $this->get($this->iri('products', $this->product) . '?forClient=' . $this->managed->getId(), $this->roleOnly);
         self::assertSame(403, $priced['status']);
 
+        // Without an agent company the managed company's IRI does not resolve (400, like a missing id).
         $checkout = $this->checkout($this->roleOnly, $this->managed, $this->addressM);
-        self::assertSame(403, $checkout['status'], json_encode($checkout['body']));
+        self::assertSame(400, $checkout['status'], json_encode($checkout['body']));
         self::assertSame(0, $this->ordersPlacedBy($this->roleOnly));
     }
 
@@ -164,7 +165,7 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
         self::assertSame([], $this->ids($prices));
         self::assertSame(403, $this->get('/api/v1/client/' . $this->clientB->getId() . '/products', $this->agent)['status']);
 
-        self::assertSame(403, $this->get($this->iri('clients', $this->clientB), $this->agent)['status']);
+        self::assertSame(404, $this->get($this->iri('clients', $this->clientB), $this->agent)['status'], 'answers like a missing id');
         $clients = $this->get('/api/v1/clients', $this->agent);
         self::assertNotContains($this->clientB->getId(), $this->ids($clients));
         self::assertNotContains($this->clientA->getId(), $this->ids($clients));
@@ -187,21 +188,24 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
 
     public function testAgentChecksOutForManagedCompaniesOnly(): void
     {
-        // Not managed: refused, nothing created.
+        // Not managed: refused like a missing id, without the company's name, nothing created.
         $foreign = $this->checkout($this->agent, $this->clientB, $this->addressB);
-        self::assertSame(403, $foreign['status'], json_encode($foreign['body']));
+        self::assertSame(400, $foreign['status'], json_encode($foreign['body']));
+        self::assertStringContainsString('unknown resource', $foreign['body']['detail'] ?? '');
+        self::assertStringNotContainsString($this->clientB->getName(), $foreign['raw']);
 
         // Managed company, but another company's delivery address.
         $wrongAddress = $this->checkout($this->agent, $this->managed, $this->addressB);
         self::assertSame(400, $wrongAddress['status'], json_encode($wrongAddress['body']));
 
-        // The plain order endpoint refuses the same delegation.
+        // The plain order endpoint refuses the same delegation, again like a missing id.
         $direct = $this->request('POST', '/api/v1/orders', $this->agent, [
             'isDraft' => true,
             'onBehalfOfClient' => $this->iri('clients', $this->clientB),
             'items' => [['product' => $this->iri('products', $this->product), 'quantity' => 1]],
         ]);
-        self::assertSame(403, $direct['status'], json_encode($direct['body']));
+        self::assertSame(400, $direct['status'], json_encode($direct['body']));
+        self::assertStringNotContainsString($this->clientB->getName(), $direct['raw']);
 
         self::assertSame(1, $this->ordersPlacedBy($this->agent), 'only the fixture order exists');
         self::assertSame(0, (int) $this->dbValue(
@@ -230,7 +234,7 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
         self::assertSame(404, $this->get($this->iri('addresses', $this->addressM), $this->agent)['status']);
         self::assertSame([], $this->ids($this->get('/api/v1/agent/managed-clients', $this->agent)));
         self::assertSame(403, $this->get($this->iri('products', $this->product) . '?forClient=' . $this->managed->getId(), $this->agent)['status']);
-        self::assertSame(403, $this->checkout($this->agent, $this->managed, $this->addressM)['status']);
+        self::assertSame(400, $this->checkout($this->agent, $this->managed, $this->addressM)['status'], 'answers like a missing id');
         self::assertSame(1, $this->ordersPlacedBy($this->agent));
     }
 

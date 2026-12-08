@@ -130,7 +130,7 @@ final class TenantIsolationApiTest extends WebTestCase
     {
         $response = $this->get('/api/v1/clients/' . $this->clientB->getId(), $this->plainClientA);
 
-        self::assertSame(403, $response['status'], 'A client must not read another client\'s record.');
+        self::assertSame(404, $response['status'], 'Another client\'s record answers like a missing one.');
     }
 
     public function testClientCanReadOwnClient(): void

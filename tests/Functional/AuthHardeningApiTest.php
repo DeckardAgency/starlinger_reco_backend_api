@@ -247,15 +247,16 @@ final class AuthHardeningApiTest extends WebTestCase
         $user = $this->makeUser('mover', ['ROLE_CLIENT'], $this->companyA);
         $url = '/api/v1/users/' . $user->getId();
 
+        // Another company's IRI does not resolve for a customer: it answers like a missing id (400).
         $attempts = [
-            ['client' => '/api/v1/clients/' . $this->companyB->getId()],
-            ['client' => null],
-            ['isActive' => false],
-            ['email' => 'other-' . $this->suffix . '@example.test'],
+            [400, ['client' => '/api/v1/clients/' . $this->companyB->getId()]],
+            [403, ['client' => null]],
+            [403, ['isActive' => false]],
+            [403, ['email' => 'other-' . $this->suffix . '@example.test']],
         ];
-        foreach ($attempts as $payload) {
+        foreach ($attempts as [$expected, $payload]) {
             $response = $this->request('PATCH', $url, $user, $payload);
-            self::assertSame(403, $response['status'], json_encode($payload) . ' => ' . json_encode($response['body']));
+            self::assertSame($expected, $response['status'], json_encode($payload) . ' => ' . json_encode($response['body']));
         }
 
         $reloaded = $this->reload($user);
@@ -272,7 +273,8 @@ final class AuthHardeningApiTest extends WebTestCase
             'client' => '/api/v1/clients/' . $this->companyB->getId(),
         ]);
 
-        self::assertSame(403, $response['status'], json_encode($response['body']));
+        // Another company's IRI does not resolve for a customer: it answers like a missing id (400).
+        self::assertSame(400, $response['status'], json_encode($response['body']));
         self::assertSame($this->companyA->getId(), $this->reload($clientAdmin)->getClient()?->getId());
     }
 
@@ -287,7 +289,8 @@ final class AuthHardeningApiTest extends WebTestCase
         self::assertFalse($this->reload($colleague)->getIsActive());
 
         $move = $this->request('PATCH', $url, $clientAdmin, ['client' => '/api/v1/clients/' . $this->companyB->getId()]);
-        self::assertSame(403, $move['status'], json_encode($move['body']));
+        // Another company's IRI does not resolve for a customer: it answers like a missing id (400).
+        self::assertSame(400, $move['status'], json_encode($move['body']));
         self::assertSame($this->companyA->getId(), $this->reload($colleague)->getClient()?->getId());
     }
 
@@ -296,16 +299,19 @@ final class AuthHardeningApiTest extends WebTestCase
         $orphan = $this->makeUser('orphan', ['ROLE_CLIENT_ADMIN'], null);
         $email = 'planted-' . $this->suffix . '@example.test';
 
-        $response = $this->request('POST', '/api/v1/users', $orphan, [
+        $payload = [
             'email' => $email,
             'plainPassword' => 'Planted-User-1',
             'firstName' => 'Planted',
             'lastName' => 'User',
             'roles' => ['ROLE_CLIENT'],
-            'client' => '/api/v1/clients/' . $this->companyB->getId(),
-        ]);
+        ];
 
-        self::assertSame(403, $response['status'], json_encode($response['body']));
+        // Without a company no client IRI resolves (400); without one in the body the processor refuses (403).
+        $named = $this->request('POST', '/api/v1/users', $orphan, $payload + ['client' => '/api/v1/clients/' . $this->companyB->getId()]);
+        self::assertSame(400, $named['status'], json_encode($named['body']));
+        $unnamed = $this->request('POST', '/api/v1/users', $orphan, $payload);
+        self::assertSame(403, $unnamed['status'], json_encode($unnamed['body']));
         self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $email]));
     }
 
