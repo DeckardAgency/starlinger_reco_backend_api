@@ -429,6 +429,8 @@ final class AuthResetInvitationApiTest extends WebTestCase
         yield 'admin' => [['ROLE_ADMIN']];
         yield 'admin next to a customer role' => [['ROLE_CLIENT', 'ROLE_ADMIN']];
         yield 'client agent' => [['ROLE_USER_CLIENT_AGENT']];
+        yield 'finance' => [['ROLE_FINANCE']];
+        yield 'client agent next to a customer role' => [['ROLE_CLIENT', 'ROLE_USER_CLIENT_AGENT']];
     }
 
     public function testRoleThatDoesNotExistIsRejectedForEveryInviter(): void

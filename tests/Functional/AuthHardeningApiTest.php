@@ -9,6 +9,7 @@ use App\Entity\RefreshToken;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
+use PHPUnit\Framework\Attributes\DataProviderExternal;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
@@ -313,6 +314,56 @@ final class AuthHardeningApiTest extends WebTestCase
         $unnamed = $this->request('POST', '/api/v1/users', $orphan, $payload);
         self::assertSame(403, $unnamed['status'], json_encode($unnamed['body']));
         self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $email]));
+    }
+
+    /**
+     * The /users path grants exactly what an invitation may grant: a client admin
+     * cannot give a colleague or themselves the agent role, ROLE_FINANCE or ROLE_ADMIN.
+     *
+     * @param string[] $roles
+     */
+    #[DataProviderExternal(AuthResetInvitationApiTest::class, 'rolesAClientAdminMayNotGrant')]
+    public function testClientAdminCannotGrantThroughUsersWhatAnInvitationMayNotGrant(array $roles): void
+    {
+        $clientAdmin = $this->makeUser('cadmin', ['ROLE_CLIENT_ADMIN'], $this->companyA);
+        $colleague = $this->makeUser('colleague', ['ROLE_CLIENT'], $this->companyA);
+        $email = 'climber-' . $this->suffix . '@example.test';
+
+        $create = $this->request('POST', '/api/v1/users', $clientAdmin, [
+            'email' => $email,
+            'plainPassword' => 'Climber-User-1',
+            'firstName' => 'Climbing',
+            'lastName' => 'User',
+            'roles' => $roles,
+        ]);
+        self::assertSame(403, $create['status'], 'POST: ' . json_encode($create['body']));
+        self::assertNull($this->em->getRepository(User::class)->findOneBy(['email' => $email]));
+
+        $promote = $this->request('PATCH', '/api/v1/users/' . $colleague->getId(), $clientAdmin, ['roles' => $roles]);
+        self::assertSame(403, $promote['status'], 'PATCH colleague: ' . json_encode($promote['body']));
+        self::assertSame(['ROLE_CLIENT'], array_values(array_diff($this->reload($colleague)->getRoles(), ['ROLE_USER'])));
+
+        $self = $this->request('PATCH', '/api/v1/users/' . $clientAdmin->getId(), $clientAdmin, [
+            'roles' => [...$roles, 'ROLE_CLIENT_ADMIN'],
+        ]);
+        self::assertSame(403, $self['status'], 'PATCH self: ' . json_encode($self['body']));
+        self::assertSame(['ROLE_CLIENT_ADMIN'], array_values(array_diff($this->reload($clientAdmin)->getRoles(), ['ROLE_USER'])));
+    }
+
+    public function testClientAdminMayStillEditAndDemoteAColleagueWithARoleItCannotGrant(): void
+    {
+        $clientAdmin = $this->makeUser('cadmin', ['ROLE_CLIENT_ADMIN'], $this->companyA);
+        $finance = $this->makeUser('finance', ['ROLE_FINANCE'], $this->companyA);
+        $url = '/api/v1/users/' . $finance->getId();
+
+        $rename = $this->request('PATCH', $url, $clientAdmin, ['firstName' => 'Renamed']);
+        self::assertSame(200, $rename['status'], json_encode($rename['body']));
+        self::assertContains('ROLE_FINANCE', $this->reload($finance)->getRoles());
+
+        // The webshop sends the full new role list: taking a role away is allowed.
+        $demote = $this->request('PATCH', $url, $clientAdmin, ['roles' => ['ROLE_CLIENT']]);
+        self::assertSame(200, $demote['status'], json_encode($demote['body']));
+        self::assertSame(['ROLE_CLIENT'], array_values(array_diff($this->reload($finance)->getRoles(), ['ROLE_USER'])));
     }
 
     public function testAdminMayStillChangeClientActiveStateAndEmail(): void

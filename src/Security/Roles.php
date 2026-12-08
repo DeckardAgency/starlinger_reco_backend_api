@@ -33,6 +33,17 @@ final class Roles
         ...self::FUNCTIONAL,
     ];
 
+    /**
+     * Roles a client admin may grant to a colleague, through an invitation or through
+     * /users alike. The agent role, ROLE_FINANCE and ROLE_ADMIN are granted by
+     * Starlinger administrators only.
+     */
+    public const CLIENT_ADMIN_GRANTABLE = [
+        self::USER,
+        self::CLIENT,
+        self::CLIENT_ADMIN,
+    ];
+
     /** Roles that may place orders (the webshop shows the cart to exactly these). */
     public const SHOP = [
         self::CLIENT,

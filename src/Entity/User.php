@@ -83,6 +83,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     private ?string $username = null;
 
     #[ORM\Column]
+    #[Assert\Choice(choices: Roles::ASSIGNABLE, multiple: true, multipleMessage: 'Unknown role.')]
     #[Groups(['user:read', 'user:create', 'user:update'])]
     private array $roles = [];
 

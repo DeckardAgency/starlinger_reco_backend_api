@@ -7,6 +7,7 @@ use ApiPlatform\State\ProcessorInterface;
 use ApiPlatform\Validator\Exception\ValidationException;
 use App\Entity\User;
 use App\Message\UserAccountCreatedMessage;
+use App\Security\Roles;
 use App\Service\AuditLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -42,7 +43,7 @@ final  class UserPasswordHasher implements ProcessorInterface
         // $data is the authenticated user object and is already mutated.
         $previous = ($context['previous_data'] ?? null) instanceof User ? $context['previous_data'] : null;
 
-        $this->enforceRolePolicy($data);
+        $this->enforceRolePolicy($data, $previous);
         $this->enforceClientPolicy($data, $previous);
         $this->enforceSelfEditPolicy($data, $previous);
 
@@ -126,24 +127,36 @@ final  class UserPasswordHasher implements ProcessorInterface
     /**
      * Prevent privilege escalation through the writable `roles` field:
      *  - only full admins may grant ROLE_ADMIN;
+     *  - a client admin may add only the roles an invitation may carry
+     *    (Roles::CLIENT_ADMIN_GRANTABLE), on a colleague and on themselves; taking
+     *    a role away stays possible (the webshop sends the full new role list);
      *  - users who are neither admin nor client-admin (e.g. a customer editing
      *    their own profile) cannot change their roles at all.
      */
-    private function enforceRolePolicy(User $data): void
+    private function enforceRolePolicy(User $data, ?User $previous): void
     {
         $isAdmin = $this->security->isGranted('ROLE_ADMIN');
-        $isClientAdmin = $this->security->isGranted('ROLE_CLIENT_ADMIN');
+        if ($isAdmin) {
+            return;
+        }
 
-        if (!$isAdmin && in_array('ROLE_ADMIN', $data->getRoles(), true)) {
+        if (in_array(Roles::ADMIN, $data->getRoles(), true)) {
             throw new AccessDeniedHttpException('You are not allowed to assign the administrator role.');
         }
 
-        if (!$isAdmin && !$isClientAdmin) {
+        if (!$this->security->isGranted('ROLE_CLIENT_ADMIN')) {
             // Revert any attempted role change to the persisted value.
             $original = $data->getId() !== null
                 ? ($this->entityManager->getUnitOfWork()->getOriginalEntityData($data)['roles'] ?? null)
                 : null;
             $data->setRoles($original ?? []);
+
+            return;
+        }
+
+        $added = array_diff($data->getRoles(), $previous?->getRoles() ?? []);
+        if (array_diff($added, Roles::CLIENT_ADMIN_GRANTABLE) !== []) {
+            throw new AccessDeniedHttpException('You are not allowed to grant the requested role(s).');
         }
     }
 

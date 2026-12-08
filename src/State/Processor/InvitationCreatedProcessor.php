@@ -72,7 +72,7 @@ class InvitationCreatedProcessor implements ProcessorInterface
             }
             $data->setClient($ownClient);
 
-            $allowedRoles = ['ROLE_USER', 'ROLE_CLIENT', 'ROLE_CLIENT_ADMIN'];
+            $allowedRoles = Roles::CLIENT_ADMIN_GRANTABLE;
             $requestedRoles = $data->getRoles() ?: [];
             if (array_diff($requestedRoles, $allowedRoles)) {
                 throw new BadRequestHttpException('You are not allowed to grant the requested role(s).');
