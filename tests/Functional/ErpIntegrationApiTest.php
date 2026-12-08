@@ -312,6 +312,54 @@ final class ErpIntegrationApiTest extends WebTestCase
         self::assertSame(404, $this->httpStatus());
     }
 
+    public function testCallbacksLeaveOrdersAloneThatWereNeverHandedToAbas(): void
+    {
+        $pending = $this->placeOrder(1);
+        $number = $pending->getOrderNumber();
+
+        $this->webhook('/webhook/cupo/shp0', ['portalRefID' => $number, 'error' => false, 'ABASRefID' => '(1,1,1)']);
+        self::assertSame(409, $this->httpStatus(), json_encode($this->json()));
+        $this->webhook('/webhook/cupo/shp0/oc', ['portalRefID' => $number, 'error' => false]);
+        self::assertSame(409, $this->httpStatus(), json_encode($this->json()));
+
+        $pending = $this->reload($pending);
+        self::assertSame(Order::ERP_PENDING, $pending->getErpStatus(), 'an order abas never got is not marked as accepted');
+        self::assertNull($pending->getAbasReference());
+        self::assertSame([], $this->requests, 'no confirmation was fetched for it');
+    }
+
+    public function testCallbackFieldsWithTheWrongTypeOrLengthAreRefused(): void
+    {
+        $sent = $this->sentOrder('Webshop-lite-Dev-00070');
+
+        foreach ([
+            'a number as error flag' => ['portalRefID' => 'Webshop-lite-Dev-00070', 'error' => 1],
+            'a capitalised string' => ['portalRefID' => 'Webshop-lite-Dev-00070', 'error' => 'True'],
+            'an over-long abas reference' => ['portalRefID' => 'Webshop-lite-Dev-00070', 'error' => false, 'ABASRefID' => str_repeat('9', 101)],
+        ] as $label => $payload) {
+            $this->webhook('/webhook/cupo/shp0', $payload);
+            self::assertSame(422, $this->httpStatus(), $label);
+        }
+        self::assertSame(Order::ERP_SENT, $this->reload($sent)->getErpStatus());
+    }
+
+    public function testALateResultChangesNothingOnAConfirmedOrder(): void
+    {
+        $confirmed = $this->sentOrder('Webshop-lite-Dev-00071');
+        $this->em->getConnection()->executeStatement(
+            "UPDATE `order` SET erp_status = 'confirmed', abas_reference = '(7,7,7)' WHERE id = :id",
+            ['id' => $confirmed->getId()]
+        );
+
+        $this->webhook('/webhook/cupo/shp0', ['portalRefID' => 'Webshop-lite-Dev-00071', 'error' => true, 'errorMsg' => 'Late noise']);
+
+        self::assertSame(200, $this->httpStatus());
+        $confirmed = $this->reload($confirmed);
+        self::assertSame(Order::ERP_CONFIRMED, $confirmed->getErpStatus());
+        self::assertSame('(7,7,7)', $confirmed->getAbasReference());
+        self::assertNull($confirmed->getErpError());
+    }
+
     public function testTheOrderConfirmationMovesANewOrderInProcessAndIsStoredOnce(): void
     {
         $order = $this->sentOrder('Webshop-lite-Dev-00020');

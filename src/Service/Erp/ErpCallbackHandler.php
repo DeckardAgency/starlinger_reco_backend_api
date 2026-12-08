@@ -27,6 +27,15 @@ class ErpCallbackHandler
     public const OUTCOME_UNKNOWN_ORDER = 'unknown_order';
     public const OUTCOME_INVALID = 'invalid';
     public const OUTCOME_DOCUMENT_UNAVAILABLE = 'document_unavailable';
+    public const OUTCOME_WRONG_STATE = 'wrong_state';
+    public const OUTCOME_UNPROCESSABLE = 'unprocessable';
+
+    /** abas answers only for an order that was handed over: other orders are left alone. */
+    private const RESULT_STATES = [Order::ERP_SENDING, Order::ERP_SENT, Order::ERP_ACCEPTED, Order::ERP_REJECTED, Order::ERP_CONFIRMED];
+    /** A confirmation follows a handover (or a result, or itself again). */
+    private const CONFIRMATION_STATES = [Order::ERP_SENT, Order::ERP_ACCEPTED, Order::ERP_CONFIRMED];
+    /** Length of the order's abas_reference column. */
+    private const MAX_ABAS_REFERENCE = 100;
 
     public function __construct(
         private readonly OrderRepository $orderRepository,
@@ -58,26 +67,44 @@ class ErpCallbackHandler
             return self::OUTCOME_UNKNOWN_ORDER;
         }
 
+        $isError = self::flag($data['error'] ?? false);
+        $abasReference = trim((string) ($data['ABASRefID'] ?? ''));
+        if ($isError === null || mb_strlen($abasReference) > self::MAX_ABAS_REFERENCE) {
+            $this->entityManager->flush();
+            $this->logger->warning('ERP result with an invalid error flag or reference', ['order' => $order->getOrderNumber()]);
+
+            return self::OUTCOME_UNPROCESSABLE;
+        }
+        if ($order->isDraft() || !in_array($order->getErpStatus(), self::RESULT_STATES, true)) {
+            $this->entityManager->flush();
+            $this->logger->warning('ERP result for an order that was not handed to abas', [
+                'order' => $order->getOrderNumber(),
+                'erpStatus' => $order->getErpStatus(),
+            ]);
+
+            return self::OUTCOME_WRONG_STATE;
+        }
+        if ($order->getErpStatus() === Order::ERP_CONFIRMED) {
+            // The confirmation is the final word; a late result changes nothing.
+            $this->entityManager->flush();
+
+            return self::OUTCOME_RECEIVED;
+        }
+
         $order->setErpResultAt(new \DateTime());
-        $confirmed = $order->getErpStatus() === Order::ERP_CONFIRMED;
 
         $rejected = false;
-        if (($data['error'] ?? false) === true || ($data['error'] ?? false) === 'true') {
+        if ($isError) {
             $error = trim(trim((string) ($data['errorCode'] ?? '')) . ' ' . trim((string) ($data['errorMsg'] ?? '')));
             $order->setErpError($error !== '' ? $error : 'Rejected by abas without a reason.');
-            if (!$confirmed) {
-                $order->setErpStatus(Order::ERP_REJECTED);
-                $rejected = true;
-            }
+            $order->setErpStatus(Order::ERP_REJECTED);
+            $rejected = true;
         } else {
-            $abasReference = trim((string) ($data['ABASRefID'] ?? ''));
             if ($abasReference !== '') {
                 $order->setAbasReference($abasReference);
             }
             $order->setErpError(null);
-            if (!$confirmed) {
-                $order->setErpStatus(Order::ERP_ACCEPTED);
-            }
+            $order->setErpStatus(Order::ERP_ACCEPTED);
         }
 
         $this->entityManager->flush();
@@ -109,7 +136,24 @@ class ErpCallbackHandler
 
             return self::OUTCOME_UNKNOWN_ORDER;
         }
-        if (($data['error'] ?? false) === true || ($data['error'] ?? false) === 'true') {
+        $isError = self::flag($data['error'] ?? false);
+        if ($isError === null) {
+            $log->setError('Confirmation callback with an invalid error flag; nothing stored.');
+            $this->entityManager->flush();
+
+            return self::OUTCOME_UNPROCESSABLE;
+        }
+        if ($order->isDraft() || !in_array($order->getErpStatus(), self::CONFIRMATION_STATES, true)) {
+            $log->setError('Confirmation for an order that was not handed to abas; nothing stored.');
+            $this->entityManager->flush();
+            $this->logger->warning('ERP order confirmation for an order that was not handed to abas', [
+                'order' => $order->getOrderNumber(),
+                'erpStatus' => $order->getErpStatus(),
+            ]);
+
+            return self::OUTCOME_WRONG_STATE;
+        }
+        if ($isError) {
             // The old webshop ignored these too; keep the message for troubleshooting.
             $log->setError('Confirmation callback reported an error; nothing stored.');
             $this->entityManager->flush();
@@ -132,6 +176,16 @@ class ErpCallbackHandler
         }
 
         return self::OUTCOME_RECEIVED;
+    }
+
+    /** The "error" field: a boolean, or the strings "true"/"false"; anything else is invalid (null). */
+    private static function flag(mixed $value): ?bool
+    {
+        return match ($value) {
+            true, 'true' => true,
+            false, 'false' => false,
+            default => null,
+        };
     }
 
     public function logPing(string $rawBody): void

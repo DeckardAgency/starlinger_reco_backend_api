@@ -80,6 +80,8 @@ final class ErpWebhookController extends AbstractController
             ErpCallbackHandler::OUTCOME_RECEIVED => new JsonResponse(['error' => false, 'status' => 'received']),
             ErpCallbackHandler::OUTCOME_UNKNOWN_ORDER => new JsonResponse(['error' => true, 'status' => 'unknown order'], Response::HTTP_NOT_FOUND),
             ErpCallbackHandler::OUTCOME_DOCUMENT_UNAVAILABLE => new JsonResponse(['error' => true, 'status' => 'order confirmation could not be downloaded'], Response::HTTP_BAD_GATEWAY),
+            ErpCallbackHandler::OUTCOME_WRONG_STATE => new JsonResponse(['error' => true, 'status' => 'order was not handed to abas'], Response::HTTP_CONFLICT),
+            ErpCallbackHandler::OUTCOME_UNPROCESSABLE => new JsonResponse(['error' => true, 'status' => 'invalid field values'], Response::HTTP_UNPROCESSABLE_ENTITY),
             default => new JsonResponse(['error' => true, 'status' => 'invalid message'], Response::HTTP_BAD_REQUEST),
         };
     }
