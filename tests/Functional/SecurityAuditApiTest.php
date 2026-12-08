@@ -337,6 +337,34 @@ final class SecurityAuditApiTest extends WebTestCase
         self::assertSame([$agentId, $code], [$deleted[0]->context['client_id'], $deleted[0]->context['client_code']]);
     }
 
+    public function testRefusedRequestsAreAuditedWithTheAccountAndTheAddress(): void
+    {
+        // A customer tries to make itself an administrator.
+        $this->json('PATCH', '/api/v1/users/' . $this->customer->getId(), $this->customer, ['roles' => ['ROLE_ADMIN']]);
+        self::assertSame(403, $this->client->getResponse()->getStatusCode());
+        $denied = $this->records('access.denied');
+        self::assertCount(1, $denied);
+        self::assertSame($this->customer->getId(), $denied[0]->context['actor']['id']);
+        self::assertSame(403, $denied[0]->context['status']);
+        self::assertSame('PATCH', $denied[0]->context['method']);
+        self::assertNotEmpty($denied[0]->context['ip']);
+
+        // A cross-site login is refused before the firewall: no account, but the address.
+        $this->json('POST', '/api/login_check', null, ['username' => $this->customer->getEmail(), 'password' => self::PASSWORD], ['HTTP_ORIGIN' => 'https://attacker.example']);
+        self::assertSame(403, $this->client->getResponse()->getStatusCode());
+        $csrf = $this->records('access.denied');
+        self::assertCount(2, $csrf);
+        self::assertSame('anonymous', $csrf[1]->context['actor']);
+        self::assertNotEmpty($csrf[1]->context['ip']);
+
+        // A customer walking through order ids leaves a trace with its account.
+        $this->json('GET', '/api/v1/orders/2147483000', $this->customer);
+        self::assertSame(404, $this->client->getResponse()->getStatusCode());
+        $probe = $this->records('access.not_found');
+        self::assertCount(1, $probe);
+        self::assertSame($this->customer->getId(), $probe[0]->context['actor']['id']);
+    }
+
     public function testInvitationIsAuditedWithoutItsToken(): void
     {
         $email = 'invitee-' . $this->suffix . '@example.test';

@@ -129,6 +129,13 @@ services:
         class: Gesdinet\JWTRefreshTokenBundle\Request\Extractor\RequestParameterExtractor
         autoconfigure: false
 
+    # Every log record carries the request (URL, method, client address) and the
+    # authenticated user, so an error in the main log can be traced to an account.
+    Symfony\Bridge\Monolog\Processor\WebProcessor:
+        tags: [monolog.processor]
+    Symfony\Bridge\Monolog\Processor\TokenProcessor:
+        tags: [monolog.processor]
+
     App\EventSubscriber\LoginRateLimitSubscriber:
         arguments:
             $loginLimiter: '@limiter.login'
