@@ -146,6 +146,7 @@ Copy to a new folder outside the web root, then off the server:
 EVID=/root/incident-$(date -u +%Y%m%dT%H%MZ) && mkdir -p "$EVID" && cd "$EVID"
 
 cp -a <backend-root>/var/log/audit-*.log .            # security audit trail (90 days)
+cp -a <backend-root>/var/log/prod-*.log .             # application errors (90 days)
 cp -a <backend-root>/var/log/*.log . 2>/dev/null      # any other application log files
 journalctl -u reco-messenger --since "-14 days" > reco-messenger.journal.txt
 journalctl -u reco-ssr       --since "-14 days" > reco-ssr.journal.txt
@@ -153,14 +154,20 @@ journalctl -u php8.3-fpm     --since "-14 days" > php-fpm.journal.txt
 cp -a /var/log/nginx .                                 # web access and error logs
 cp -a /var/log/auth.log* .                             # SSH logins
 cp -a /var/log/mysql . 2>/dev/null                     # MySQL error log
+cp -a /var/log/php8.3-fpm.log* . 2>/dev/null           # PHP-FPM error log
 last -Faiw > last-logins.txt; who -a > who.txt; ps auxf > processes.txt; ss -tulpn > listening-ports.txt
 git -C <backend-root> rev-parse HEAD > deployed-commit.txt
 git -C <backend-root> status --short > changed-files-on-server.txt
 sha256sum * > SHA256SUMS 2>/dev/null
 ```
 
-- In production the application's error log goes to stderr (`config/packages/monolog.yaml`),
-  so it ends up in the PHP-FPM log and the service journals, not in `var/log/`.
+- In production every error is written, together with the records of the same request or
+  message before it (up to 50), to `var/log/prod-YYYY-MM-DD.log` (JSON lines, 90 days)
+  and to stderr (`config/packages/monolog.yaml`). Warnings and notices without a later
+  error are not kept. The stderr copy reaches the PHP-FPM log only if the pool has
+  `catch_workers_output = yes` (off by default, and long lines are cut at `log_limit`);
+  for the worker it is in the `reco-messenger` journal, for cron jobs in the cron mail.
+  TODO(owner): check the pool with `php-fpm8.3 -tt 2>&1 | grep -E 'catch_workers_output|error_log'`.
 - The log paths under `/var/log/` are the Ubuntu defaults.
   TODO(owner): confirm them for this server.
 - [ ] If data may have been changed or stolen: take a database dump now and keep it with the evidence (see `backup-and-restore.md`, section 3). Do not overwrite the last good backup.
