@@ -43,7 +43,9 @@ final class OrderErpController extends AbstractController
 
     /**
      * "Send to ERP": sends now (or logs, in log mode). Allowed for orders that
-     * were never sent, failed, only logged, rejected by abas, or stuck sending.
+     * were never sent, failed, only logged or rejected by abas, and for one stuck in
+     * "sending" longer than ErpOrderSender::STALE_CLAIM_MINUTES (its outcome is
+     * unknown: check abas first; the card says so through outcomeUnknown).
      */
     #[Route('/api/v1/orders/{id}/erp/send', name: 'order_erp_send', methods: ['POST'], requirements: ['id' => '\d+'])]
     public function send(int $id): JsonResponse
@@ -98,9 +100,12 @@ final class OrderErpController extends AbstractController
             'deliveryCost' => $deliveryCost,
             'problems' => $order->isDraft() ? [] : $this->payloadBuilder->problems($order, $deliveryCost),
             'payload' => $order->isDraft() ? null : $this->payloadBuilder->build($order, $deliveryCost),
-            'canSend' => $this->sender->isEnabled() && !$order->isDraft() && in_array($order->getErpStatus(), [
-                null, Order::ERP_PENDING, Order::ERP_FAILED, Order::ERP_LOGGED, Order::ERP_REJECTED, Order::ERP_SENDING,
-            ], true),
+            'canSend' => $this->sender->isEnabled() && !$order->isDraft() && (in_array($order->getErpStatus(), [
+                null, Order::ERP_PENDING, Order::ERP_FAILED, Order::ERP_LOGGED, Order::ERP_REJECTED,
+            ], true) || $this->sender->isStuckSending($order)),
+            // A send that ended without an answer: abas may or may not have the order.
+            // Check in abas before sending it again.
+            'outcomeUnknown' => $this->sender->isStuckSending($order),
             'logs' => array_map(fn ($log) => $log->toArray(), $this->logRepository->findForOrder($order)),
         ];
     }

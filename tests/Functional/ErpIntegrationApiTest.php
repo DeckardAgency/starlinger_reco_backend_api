@@ -574,6 +574,41 @@ final class ErpIntegrationApiTest extends WebTestCase
         self::assertCount(1, $this->requests);
     }
 
+    public function testAnOrderStuckInSendingCanBeSentAgainOnceItsClaimIsStale(): void
+    {
+        $order = $this->placeOrder(1);
+        $url = '/api/v1/orders/' . $order->getId() . '/erp';
+
+        // A send in progress (claimed a moment ago) is not taken over.
+        $this->em->getConnection()->executeStatement(
+            "UPDATE `order` SET erp_status = 'sending', erp_claimed_at = UTC_TIMESTAMP() WHERE id = :id",
+            ['id' => $order->getId()]
+        );
+        $this->client->request('GET', $url, [], [], $this->headers($this->admin));
+        self::assertFalse($this->json()['canSend']);
+        $this->client->request('POST', $url . '/send', [], [], $this->headers($this->admin));
+        self::assertSame(409, $this->httpStatus());
+        self::assertSame([], $this->requests);
+
+        // Hanging for longer than a send can take (or from before the claim time existed).
+        // The application writes its times in UTC (PHP's zone), not in MySQL's NOW() zone.
+        foreach (['DATE_SUB(UTC_TIMESTAMP(), INTERVAL 20 MINUTE)', 'NULL'] as $i => $claimedAt) {
+            $this->em->getConnection()->executeStatement(
+                "UPDATE `order` SET erp_status = 'sending', erp_claimed_at = $claimedAt WHERE id = :id",
+                ['id' => $order->getId()]
+            );
+            $this->client->request('GET', $url, [], [], $this->headers($this->admin));
+            self::assertTrue($this->json()['canSend'], $claimedAt);
+            self::assertTrue($this->json()['outcomeUnknown'], 'the card tells the admin to check abas first');
+
+            $this->queue('POST /cupo/shp0', ['error' => false, 'portalRefID' => 'Webshop-lite-Dev-0008' . $i]);
+            $this->client->request('POST', $url . '/send', [], [], $this->headers($this->admin));
+            self::assertSame(200, $this->httpStatus(), json_encode($this->json()));
+            self::assertSame('sent', $this->json()['result']);
+        }
+        self::assertCount(2, $this->requests);
+    }
+
     public function testOrdersThatDoNotReachAbasAreReportedToTheOrderDesk(): void
     {
         $desk = (string) ($_SERVER['ORDER_ADMIN_EMAIL'] ?? $_ENV['ORDER_ADMIN_EMAIL'] ?? '');

@@ -361,6 +361,14 @@ class Order
     #[ApiProperty(security: "is_granted('ROLE_ADMIN')")]
     private int $erpAttempts = 0;
 
+    /**
+     * When the current send claimed the order ("sending"). A claim older than
+     * ErpOrderSender::STALE_CLAIM_MINUTES is a send that never finished; an admin may
+     * then send again. Set by the claim's own SQL, not through the API.
+     */
+    #[ORM\Column(type: 'datetime', nullable: true)]
+    private ?DateTimeInterface $erpClaimedAt = null;
+
     /** Last send failure or abas rejection (error code + message). */
     #[ORM\Column(type: 'text', nullable: true)]
     private ?string $erpError = null;
@@ -716,6 +724,11 @@ class Order
     public function getErpSentAt(): ?DateTimeInterface
     {
         return $this->erpSentAt;
+    }
+
+    public function getErpClaimedAt(): ?DateTimeInterface
+    {
+        return $this->erpClaimedAt;
     }
 
     public function setErpSentAt(?DateTimeInterface $erpSentAt): static

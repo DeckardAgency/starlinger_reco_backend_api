@@ -37,8 +37,17 @@ class ErpOrderSender
 
     /** States the automatic send may pick up. */
     private const CLAIMABLE = [Order::ERP_PENDING, Order::ERP_FAILED, Order::ERP_LOGGED];
-    /** An admin may also resend a rejected order (after fixing it) or one stuck in "sending". */
-    private const CLAIMABLE_MANUALLY = [Order::ERP_PENDING, Order::ERP_FAILED, Order::ERP_LOGGED, Order::ERP_REJECTED, Order::ERP_SENDING];
+    /**
+     * An admin may also resend a rejected order (after fixing it), and one stuck in
+     * "sending" once its claim is older than STALE_CLAIM_MINUTES (see claim()).
+     */
+    private const CLAIMABLE_MANUALLY = [Order::ERP_PENDING, Order::ERP_FAILED, Order::ERP_LOGGED, Order::ERP_REJECTED];
+
+    /**
+     * A send takes seconds; a "sending" claim older than this ended without an answer
+     * (worker stopped, database error). Whether abas got the order is then unknown.
+     */
+    public const STALE_CLAIM_MINUTES = 10;
 
     public function __construct(
         private readonly ErpClient $client,
@@ -71,7 +80,7 @@ class ErpOrderSender
         if ($order->isDraft() || $order->getId() === null) {
             return self::RESULT_SKIPPED;
         }
-        if (!$this->claim($order, $manual ? self::CLAIMABLE_MANUALLY : self::CLAIMABLE)) {
+        if (!$this->claim($order, $manual ? self::CLAIMABLE_MANUALLY : self::CLAIMABLE, $manual)) {
             return self::RESULT_SKIPPED;
         }
 
@@ -142,13 +151,29 @@ class ErpOrderSender
     }
 
     /**
+     * Compare-and-set on the row. It also stamps erp_claimed_at, so a claim always
+     * changes the row (MySQL reports 0 changed rows for an UPDATE that sets the same
+     * values, which made a stuck "sending" unclaimable). A manual send may take over a
+     * "sending" whose claim is older than STALE_CLAIM_MINUTES (or has no time at all,
+     * from before the column existed).
+     *
      * @param list<string> $from
      */
-    private function claim(Order $order, array $from): bool
+    private function claim(Order $order, array $from, bool $manual = false): bool
     {
+        $now = new \DateTime();
+        $staleSending = $manual
+            ? ' OR (erp_status = :sending AND (erp_claimed_at IS NULL OR erp_claimed_at < :stale))'
+            : '';
         $claimed = $this->entityManager->getConnection()->executeStatement(
-            'UPDATE `order` SET erp_status = :sending WHERE id = :id AND (erp_status IS NULL OR erp_status IN (:from))',
-            ['sending' => Order::ERP_SENDING, 'id' => $order->getId(), 'from' => $from],
+            'UPDATE `order` SET erp_status = :sending, erp_claimed_at = :now WHERE id = :id AND (erp_status IS NULL OR erp_status IN (:from)' . $staleSending . ')',
+            [
+                'sending' => Order::ERP_SENDING,
+                'now' => $now->format('Y-m-d H:i:s'),
+                'id' => $order->getId(),
+                'from' => $from,
+                'stale' => (new \DateTime(sprintf('-%d minutes', self::STALE_CLAIM_MINUTES)))->format('Y-m-d H:i:s'),
+            ],
             ['from' => ArrayParameterType::STRING],
         );
         if ($claimed !== 1) {
@@ -157,9 +182,24 @@ class ErpOrderSender
 
         // Keep the managed entity in step with the row (no extra UPDATE on flush).
         $order->setErpStatus(Order::ERP_SENDING);
-        $this->entityManager->getUnitOfWork()->setOriginalEntityProperty(spl_object_id($order), 'erpStatus', Order::ERP_SENDING);
+        $unitOfWork = $this->entityManager->getUnitOfWork();
+        $unitOfWork->setOriginalEntityProperty(spl_object_id($order), 'erpStatus', Order::ERP_SENDING);
+        $property = new \ReflectionProperty(Order::class, 'erpClaimedAt');
+        $property->setValue($order, $now);
+        $unitOfWork->setOriginalEntityProperty(spl_object_id($order), 'erpClaimedAt', $now);
 
         return true;
+    }
+
+    /** Whether the order hangs in "sending" longer than a send can take: its outcome is unknown. */
+    public function isStuckSending(Order $order): bool
+    {
+        if ($order->getErpStatus() !== Order::ERP_SENDING) {
+            return false;
+        }
+        $claimedAt = $order->getErpClaimedAt();
+
+        return $claimedAt === null || $claimedAt < new \DateTime(sprintf('-%d minutes', self::STALE_CLAIM_MINUTES));
     }
 
     /**
