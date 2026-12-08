@@ -29,8 +29,8 @@ class CreateAgentFixturesCommand extends Command
     private const MANAGED_CODES = ['MC-DEMO-001', 'MC-DEMO-002', 'MC-DEMO-003'];
 
     private const AGENT_USERS = [
-        ['email' => 'agent1@agent-demo.com', 'firstName' => 'Marco', 'lastName' => 'Hoffmann'],
-        ['email' => 'agent2@agent-demo.com', 'firstName' => 'Elena', 'lastName' => 'Weber'],
+        ['email' => 'agent1@agent-demo.example', 'firstName' => 'Marco', 'lastName' => 'Hoffmann'],
+        ['email' => 'agent2@agent-demo.example', 'firstName' => 'Elena', 'lastName' => 'Weber'],
     ];
 
     public function __construct(
@@ -43,7 +43,7 @@ class CreateAgentFixturesCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for seeded users (required in prod; dev default otherwise)')
+            ->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for new seeded users (dev and test: the development default; required elsewhere)')
             ->addOption('clear', null, InputOption::VALUE_NONE, 'Remove previously seeded agent fixtures, then re-create');
     }
 
@@ -97,7 +97,8 @@ class CreateAgentFixturesCommand extends Command
             $agent->addManagedClient($client);
 
             // One ordinary user per managed client
-            $email = sprintf('user@%s.com', strtolower($code));
+            // Reserved domain (RFC 2606): nobody can register it and receive a reset link.
+            $email = sprintf('user@%s.example', strtolower($code));
             if (!$userRepo->findOneBy(['email' => $email])) {
                 $u = (new User())
                     ->setEmail($email)
@@ -115,17 +116,16 @@ class CreateAgentFixturesCommand extends Command
 
         // 3) Agent users (can act on behalf of the managed clients)
         foreach (self::AGENT_USERS as $data) {
-            $user = $userRepo->findOneBy(['email' => $data['email']]);
-            if (!$user) {
-                $user = new User();
-                $user->setEmail($data['email']);
-                $user->setUsername($data['email']);
-                $user->setFirstName($data['firstName']);
-                $user->setLastName($data['lastName']);
-                $io->writeln(sprintf('  Created agent user: %s', $data['email']));
-            } else {
-                $io->writeln(sprintf('  Updated agent user: %s', $data['email']));
+            // An existing account is never changed (password, roles or company).
+            if ($userRepo->findOneBy(['email' => $data['email']]) !== null) {
+                $io->writeln(sprintf('  Exists, left unchanged: %s', $data['email']));
+                continue;
             }
+            $user = new User();
+            $user->setEmail($data['email']);
+            $user->setUsername($data['email']);
+            $user->setFirstName($data['firstName']);
+            $user->setLastName($data['lastName']);
             // Agents hold only the agent role (no ROLE_CLIENT); they shop exclusively
             // through the on-behalf-of flow.
             $user->setRoles(['ROLE_USER', 'ROLE_USER_CLIENT_AGENT']);
@@ -133,13 +133,14 @@ class CreateAgentFixturesCommand extends Command
             $user->setClient($agent);
             $user->setPassword($this->passwordHasher->hashPassword($user, $password));
             $this->em->persist($user);
+            $io->writeln(sprintf('  Created agent user: %s', $data['email']));
         }
 
         $this->em->flush();
 
         $io->success(sprintf(
-            "Agent demo ready. Password: %s\n  Agent users: %s\n  Manages %d clients: %s",
-            $password,
+            "Agent demo ready.%s\n  Agent users: %s\n  Manages %d clients: %s",
+            FixturePassword::isDevelopment() ? ' Password: ' . $password : '',
             implode(', ', array_column(self::AGENT_USERS, 'email')),
             count($managed),
             implode(', ', self::MANAGED_CODES)
@@ -159,7 +160,7 @@ class CreateAgentFixturesCommand extends Command
 
         $emails = array_merge(
             array_column(self::AGENT_USERS, 'email'),
-            array_map(fn (string $c) => sprintf('user@%s.com', strtolower($c)), self::MANAGED_CODES)
+            array_map(fn (string $c) => sprintf('user@%s.example', strtolower($c)), self::MANAGED_CODES)
         );
         foreach ($emails as $email) {
             if ($user = $userRepo->findOneBy(['email' => $email])) {

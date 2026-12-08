@@ -47,8 +47,8 @@ class LoadTestDataCommand extends Command
         $io = new SymfonyStyle($input, $output);
         $io->title('Loading RECO Test Data');
 
-        if (FixturePassword::isProduction()) {
-            $io->error('app:load-test-data seeds development data with a well-known password and does not run with APP_ENV=prod.');
+        if (!FixturePassword::isDevelopment()) {
+            $io->error('app:load-test-data seeds development data with a well-known password and runs only with APP_ENV dev or test.');
 
             return Command::FAILURE;
         }
@@ -98,7 +98,7 @@ class LoadTestDataCommand extends Command
                 ]
             );
 
-            $io->section('Test Credentials (Password: recouser123!)');
+            $io->section(sprintf('Test Credentials (Password: %s)', FixturePassword::DEV_DEFAULT));
             $io->table(
                 ['Email', 'Role', 'Description'],
                 [
@@ -112,7 +112,7 @@ class LoadTestDataCommand extends Command
 
             $io->section('API Endpoints');
             $io->listing([
-                'Auth: POST /api/login_check {"username": "recouser@starlinger.com", "password": "recouser123!"}',
+                sprintf('Auth: POST /api/login_check {"username": "recouser@starlinger.com", "password": "%s"}', FixturePassword::DEV_DEFAULT),
                 'Products: GET /api/v1/products',
                 'Countries: GET /api/v1/countries',
                 'Product Groups: GET /api/v1/product_groups',

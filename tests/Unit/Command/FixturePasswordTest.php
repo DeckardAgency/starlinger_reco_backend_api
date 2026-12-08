@@ -9,9 +9,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The seeding commands must not put the well-known development password into a
- * production database. The guard reads $_SERVER['APP_ENV'], which is restored
- * after every test.
+ * The seeding commands must not put the well-known development password into any
+ * database but a developer's own (APP_ENV exactly dev or test). The guard reads
+ * $_SERVER['APP_ENV'], which is restored after every test.
  */
 final class FixturePasswordTest extends TestCase
 {
@@ -33,12 +33,12 @@ final class FixturePasswordTest extends TestCase
         }
     }
 
-    public function testOutsideProductionTheDevelopmentDefaultIsUsed(): void
+    public function testInDevAndTestTheDevelopmentDefaultIsUsed(): void
     {
-        foreach (['dev', 'test', 'staging'] as $env) {
+        foreach (['dev', 'test'] as $env) {
             $_SERVER['APP_ENV'] = $env;
 
-            self::assertFalse(FixturePassword::isProduction(), $env);
+            self::assertTrue(FixturePassword::isDevelopment(), $env);
             self::assertSame(FixturePassword::DEV_DEFAULT, FixturePassword::forFixtures(null), $env);
             self::assertSame('Chosen-Pass-1', FixturePassword::forFixtures('Chosen-Pass-1'), $env);
             self::assertSame(FixturePassword::DEV_DEFAULT, FixturePassword::forImport(null), $env);
@@ -46,52 +46,76 @@ final class FixturePasswordTest extends TestCase
         }
     }
 
-    public function testAMissingEnvironmentCountsAsDevelopment(): void
-    {
-        unset($_SERVER['APP_ENV']);
-
-        self::assertFalse(FixturePassword::isProduction());
-        self::assertSame(FixturePassword::DEV_DEFAULT, FixturePassword::forFixtures(null));
-    }
-
     /** @return iterable<string, array{?string}> */
-    public static function refusedInProduction(): iterable
+    public static function reachableEnvironments(): iterable
     {
-        yield 'no password' => [null];
-        yield 'empty password' => [''];
-        yield 'the development default' => [FixturePassword::DEV_DEFAULT];
+        yield 'prod' => ['prod'];
+        yield 'staging' => ['staging'];
+        yield 'a misspelt dev' => ['Dev'];
+        yield 'unset' => [null];
     }
 
-    #[DataProvider('refusedInProduction')]
-    public function testProductionRefusesToSeedWithoutAnExplicitPassword(?string $option): void
+    /** @return iterable<string, array{?string, ?string}> */
+    public static function refusedSeedPasswords(): iterable
     {
-        $_SERVER['APP_ENV'] = 'prod';
-        self::assertTrue(FixturePassword::isProduction());
+        foreach (self::reachableEnvironments() as $label => [$env]) {
+            yield $label . ', no password' => [$env, null];
+            yield $label . ', empty password' => [$env, ''];
+            yield $label . ', the development default' => [$env, FixturePassword::DEV_DEFAULT];
+        }
+    }
+
+    #[DataProvider('refusedSeedPasswords')]
+    public function testOutsideDevAndTestSeedingNeedsAnExplicitPassword(?string $env, ?string $option): void
+    {
+        $this->setEnvironment($env);
+        self::assertFalse(FixturePassword::isDevelopment());
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('APP_ENV=prod');
+        $this->expectExceptionMessage('is not a development environment');
 
         FixturePassword::forFixtures($option);
     }
 
-    public function testProductionAcceptsAnExplicitPassword(): void
+    #[DataProvider('reachableEnvironments')]
+    public function testOutsideDevAndTestTheImportRefusesTheDevelopmentDefault(?string $env): void
     {
-        $_SERVER['APP_ENV'] = 'prod';
+        $this->setEnvironment($env);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('is not a development environment');
+
+        FixturePassword::forImport(FixturePassword::DEV_DEFAULT);
+    }
+
+    #[DataProvider('reachableEnvironments')]
+    public function testOutsideDevAndTestAnExplicitPasswordIsAccepted(?string $env): void
+    {
+        $this->setEnvironment($env);
 
         self::assertSame('Explicit-Pass-7', FixturePassword::forFixtures('Explicit-Pass-7'));
         self::assertSame('Explicit-Pass-7', FixturePassword::forImport('Explicit-Pass-7'));
     }
 
-    public function testProductionImportFallsBackToARandomPassword(): void
+    #[DataProvider('reachableEnvironments')]
+    public function testOutsideDevAndTestTheImportFallsBackToARandomPassword(?string $env): void
     {
-        $_SERVER['APP_ENV'] = 'prod';
+        $this->setEnvironment($env);
 
         $first = FixturePassword::forImport(null);
         $second = FixturePassword::forImport('');
 
         self::assertNotSame(FixturePassword::DEV_DEFAULT, $first);
-        self::assertSame(64, strlen($first));
         self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $first);
         self::assertNotSame($first, $second, 'a new random value on every call');
+    }
+
+    private function setEnvironment(?string $env): void
+    {
+        if ($env === null) {
+            unset($_SERVER['APP_ENV']);
+        } else {
+            $_SERVER['APP_ENV'] = $env;
+        }
     }
 }

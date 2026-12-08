@@ -3,32 +3,34 @@
 namespace App\Command\Support;
 
 /**
- * Keeps the well-known development password out of production databases.
+ * Keeps the well-known development password out of every database that is not a
+ * developer's own.
  *
- * The seeding commands are also used on reachable servers, so in the `prod`
- * environment they must be given a password explicitly; the import command
- * falls back to a random one nobody knows (users then go through "forgot password").
+ * The default is allowed only with APP_ENV exactly `dev` or `test`; any other value,
+ * and a missing one, counts as a reachable server. There the seeding commands need
+ * an explicit password other than the default, and the import gives users without a
+ * legacy hash a random password nobody knows (they go through "forgot password").
  */
 final class FixturePassword
 {
     public const DEV_DEFAULT = 'recouser123!';
 
-    public static function isProduction(): bool
+    private const DEVELOPMENT_ENVIRONMENTS = ['dev', 'test'];
+
+    public static function isDevelopment(): bool
     {
-        return ($_SERVER['APP_ENV'] ?? 'dev') === 'prod';
+        return in_array($_SERVER['APP_ENV'] ?? null, self::DEVELOPMENT_ENVIRONMENTS, true);
     }
 
     /** Password for seeded demo/test accounts. */
     public static function forFixtures(?string $option): string
     {
-        if (!self::isProduction()) {
-            return $option ?? self::DEV_DEFAULT;
+        if (self::isDevelopment()) {
+            return ($option === null || $option === '') ? self::DEV_DEFAULT : $option;
         }
 
         if ($option === null || $option === '' || $option === self::DEV_DEFAULT) {
-            throw new \RuntimeException(
-                'APP_ENV=prod: pass an explicit --password (not the development default) to seed accounts on this server.'
-            );
+            throw new \RuntimeException(self::refusal('pass an explicit --password (not the development default) to seed accounts'));
         }
 
         return $option;
@@ -37,10 +39,19 @@ final class FixturePassword
     /** Placeholder password for imported users that have no legacy hash. */
     public static function forImport(?string $option): string
     {
-        if ($option !== null && $option !== '') {
-            return $option;
+        if ($option === null || $option === '') {
+            return self::isDevelopment() ? self::DEV_DEFAULT : bin2hex(random_bytes(32));
         }
 
-        return self::isProduction() ? bin2hex(random_bytes(32)) : self::DEV_DEFAULT;
+        if ($option === self::DEV_DEFAULT && !self::isDevelopment()) {
+            throw new \RuntimeException(self::refusal('the development default is not accepted as --default-password'));
+        }
+
+        return $option;
+    }
+
+    private static function refusal(string $what): string
+    {
+        return sprintf('APP_ENV=%s is not a development environment: %s.', $_SERVER['APP_ENV'] ?? '(unset)', $what);
     }
 }

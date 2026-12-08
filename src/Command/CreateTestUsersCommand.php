@@ -28,7 +28,7 @@ class CreateTestUsersCommand extends Command
 
     protected function configure(): void
     {
-        $this->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for test users (required in prod; dev default otherwise)');
+        $this->addOption('password', 'p', InputOption::VALUE_OPTIONAL, 'Password for new test users (dev and test: the development default; required elsewhere)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -54,11 +54,10 @@ class CreateTestUsersCommand extends Command
         $repo = $this->em->getRepository(User::class);
 
         foreach ($testUsers as $data) {
-            $existing = $repo->findOneBy(['email' => $data['email']]);
-            if ($existing) {
-                $existing->setPassword($this->passwordHasher->hashPassword($existing, $password));
-                $existing->setRoles($data['roles']);
-                $io->writeln(sprintf('  Updated: %s (%s)', $data['email'], implode(', ', $data['roles'])));
+            // An existing account is never changed: on a shared database it may be a real
+            // person's, and resetting its password or roles would take it over.
+            if ($repo->findOneBy(['email' => $data['email']]) !== null) {
+                $io->writeln(sprintf('  Exists, left unchanged: %s', $data['email']));
             } else {
                 $user = new User();
                 $user->setEmail($data['email']);
@@ -75,7 +74,7 @@ class CreateTestUsersCommand extends Command
 
         $this->em->flush();
 
-        $io->success(FixturePassword::isProduction() ? 'Test users ready.' : sprintf('Test users ready. Password: %s', $password));
+        $io->success(FixturePassword::isDevelopment() ? sprintf('Test users ready. Password: %s', $password) : 'Test users ready.');
         return Command::SUCCESS;
     }
 }

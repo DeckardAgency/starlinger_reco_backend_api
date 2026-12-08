@@ -80,7 +80,7 @@ class ImportProductionDataCommand extends Command
             ->addOption('entity', null, InputOption::VALUE_OPTIONAL, 'Import only a specific entity (e.g. tax_type, product)')
             ->addOption('batch-size', null, InputOption::VALUE_OPTIONAL, 'Batch size for large tables', 100)
             ->addOption('store-id', null, InputOption::VALUE_OPTIONAL, 'Filter by store ID (from show_on_store)', null)
-            ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (prod default: random, users reset it; dev default otherwise)')
+            ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (dev and test: the development default; elsewhere: random, users reset it)')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Allow a writing run outside dev and test, or a full run without a terminal outside prod');
     }
 
@@ -90,7 +90,13 @@ class ImportProductionDataCommand extends Command
         $this->dryRun = $input->getOption('dry-run');
         $this->batchSize = (int) $input->getOption('batch-size');
         $this->storeFilter = $input->getOption('store-id');
-        $defaultPassword = FixturePassword::forImport($input->getOption('default-password'));
+        try {
+            $defaultPassword = FixturePassword::forImport($input->getOption('default-password'));
+        } catch (\RuntimeException $e) {
+            $this->io->error($e->getMessage() . ' Nothing was changed.');
+
+            return Command::FAILURE;
+        }
 
         $this->io->title('Import Production Data' . ($this->dryRun ? ' [DRY RUN]' : ''));
 
@@ -1012,39 +1018,8 @@ class ImportProductionDataCommand extends Command
         }
 
         $this->io->writeln(sprintf('  Created %d users from contact_entity', $contactUsers));
-
-        // Step 3: Add test admin users for development
-        $testUsers = [
-            ['email' => 'super@starlinger.com', 'username' => 'superadmin', 'roles' => ['ROLE_ADMIN', 'ROLE_USER'], 'first_name' => 'Super', 'last_name' => 'Admin'],
-            ['email' => 'admin@starlinger.com', 'username' => 'admin', 'roles' => ['ROLE_ADMIN', 'ROLE_USER'], 'first_name' => 'Admin', 'last_name' => 'User'],
-            ['email' => 'clientadmin@starlinger.com', 'username' => 'clientadmin', 'roles' => ['ROLE_CLIENT_ADMIN', 'ROLE_USER'], 'first_name' => 'Client', 'last_name' => 'Admin'],
-            ['email' => 'recouser@starlinger.com', 'username' => 'recouser', 'roles' => ['ROLE_CLIENT', 'ROLE_USER'], 'first_name' => 'Reco', 'last_name' => 'User'],
-        ];
-        $testUserCount = 0;
-        foreach ($testUsers as $tu) {
-            if (!isset($usedEmails[strtolower($tu['email'])])) {
-                $rows[] = [
-                    'id' => $nextId,
-                    'email' => $tu['email'],
-                    'username' => $tu['username'],
-                    'roles' => json_encode($tu['roles']),
-                    'password' => $hashedPassword,
-                    'first_name' => $tu['first_name'],
-                    'last_name' => $tu['last_name'],
-                    'phone_number' => null,
-                    'address' => null,
-                    'is_active' => true,
-                    'failed_login_attempts' => 0,
-                    'client_id' => null,
-                    'created_at' => date('Y-m-d H:i:s'),
-                    'updated_at' => date('Y-m-d H:i:s'),
-                ];
-                $usedEmails[strtolower($tu['email'])] = true;
-                $nextId++;
-                $testUserCount++;
-            }
-        }
-        $this->io->writeln(sprintf('  Added %d test admin users', $testUserCount));
+        // No accounts of its own: test and demo logins come from app:create-test-users
+        // and app:create-agent-fixtures, in dev and test only.
 
         $this->io->writeln(sprintf('  Total users: %d', count($rows)));
         $this->io->writeln(sprintf('  Account-User mappings: %d', count($this->accountUserMap)));

@@ -22,8 +22,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class ClientAgentApiTest extends WebTestCase
 {
-    private const AGENT_EMAIL = 'agent1@agent-demo.com';
-    private const NON_AGENT_EMAIL = 'user@mc-demo-001.com';
+    private const AGENT_EMAIL = 'agent1@agent-demo.example';
+    private const NON_AGENT_EMAIL = 'user@mc-demo-001.example';
 
     private KernelBrowser $client;
     private EntityManagerInterface $em;

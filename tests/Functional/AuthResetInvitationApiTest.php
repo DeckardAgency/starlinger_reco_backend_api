@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
+use App\Command\Support\FixturePassword;
 use App\Entity\PasswordResetToken;
 use App\Entity\User;
 use App\Entity\UserInvitation;
@@ -210,7 +211,7 @@ final class AuthResetInvitationApiTest extends WebTestCase
     public static function weakPasswords(): iterable
     {
         yield 'too short' => ['Short1a', '8'];
-        yield 'no uppercase' => ['recouser123!', 'uppercase'];
+        yield 'no uppercase' => [FixturePassword::DEV_DEFAULT, 'uppercase'];
         yield 'no lowercase' => ['RECOUSER123!', 'lowercase'];
         yield 'no digit' => ['No-Digits-Here', 'number'];
         yield 'too long' => [str_repeat('Aa1', 34), '100'];

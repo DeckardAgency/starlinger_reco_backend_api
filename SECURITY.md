@@ -49,8 +49,11 @@ Rules this repository follows. Pull requests that break them are rejected.
   CI generates a throwaway pair on every run.
 - **Test credentials come from the environment.** The end-to-end suites read accounts
   from `E2E_*` environment variables. The seeding commands (`app:create-test-users`,
-  `app:create-agent-fixtures`) fall back to a publicly known demo password; pass
-  `--password` whenever they are run on a server that can be reached from the internet.
+  `app:create-agent-fixtures`) fall back to a publicly known demo password only with
+  `APP_ENV` exactly `dev` or `test`; anywhere else they need an explicit `--password`,
+  and they never change an existing account. `app:import-production` creates no
+  accounts of its own and gives users without a legacy hash a random password outside
+  `dev` and `test`.
 - **No secrets in logs.** The audit log (`var/log/audit-YYYY-MM-DD.log`) must never
   receive passwords, tokens or hashes (see `src/Service/AuditLogger.php`).
 - Every push and pull request is scanned for secrets (gitleaks) and for vulnerable

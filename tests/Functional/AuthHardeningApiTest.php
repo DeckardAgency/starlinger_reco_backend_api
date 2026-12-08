@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Functional;
 
+use App\Command\Support\FixturePassword;
 use App\Entity\Client;
 use App\Entity\RefreshToken;
 use App\Entity\User;
@@ -185,7 +186,7 @@ final class AuthHardeningApiTest extends WebTestCase
     {
         $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
 
-        foreach (['recouser123!', 'Short1', 'NODIGITSHERE', 'nouppercase1'] as $weak) {
+        foreach ([FixturePassword::DEV_DEFAULT, 'Short1', 'NODIGITSHERE', 'nouppercase1'] as $weak) {
             $response = $this->request('POST', '/api/v1/users', $admin, [
                 'email' => 'weak-' . $this->suffix . '@example.test',
                 'plainPassword' => $weak,
@@ -208,7 +209,7 @@ final class AuthHardeningApiTest extends WebTestCase
         $target = $this->makeUser('target', ['ROLE_CLIENT'], $this->companyA);
         $hashBefore = $target->getPassword();
 
-        $response = $this->request('PATCH', '/api/v1/users/' . $target->getId(), $admin, ['plainPassword' => 'recouser123!']);
+        $response = $this->request('PATCH', '/api/v1/users/' . $target->getId(), $admin, ['plainPassword' => FixturePassword::DEV_DEFAULT]);
 
         self::assertSame(422, $response['status']);
         self::assertContains('plainPassword', array_column($response['body']['violations'] ?? [], 'propertyPath'));

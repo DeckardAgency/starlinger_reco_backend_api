@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Validator;
 
+use App\Command\Support\FixturePassword;
 use App\Validator\PasswordPolicy;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -15,7 +16,7 @@ final class PasswordPolicyTest extends TestCase
     public static function passwords(): iterable
     {
         yield 'compliant' => ['Recouser123!', []];
-        yield 'fixture password (no uppercase)' => ['recouser123!', ['Password must contain at least one uppercase letter.']];
+        yield 'fixture password (no uppercase)' => [FixturePassword::DEV_DEFAULT, ['Password must contain at least one uppercase letter.']];
         yield 'too short' => ['Ab1', ['Password must be at least 8 characters']];
         yield 'no lowercase' => ['RECOUSER123', ['Password must contain at least one lowercase letter.']];
         yield 'no digit' => ['Recouser!', ['Password must contain at least one number.']];

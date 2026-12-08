@@ -115,11 +115,19 @@ php bin/console app:load-test-data         # master data, a test client, product
 php bin/console app:create-agent-fixtures  # client-agent demo companies and users
 ```
 
-`app:create-test-users` and `app:create-agent-fixtures` use a development
-default password unless `--password` is given. With `APP_ENV=prod` they refuse
-to run without an explicit `--password` that differs from the development
-default, and `app:load-test-data` does not run at all. See each command's
-`--help` for the options.
+`app:create-test-users` and `app:create-agent-fixtures` create missing accounts
+only; an existing account is never changed. They use a development default
+password only with `APP_ENV` exactly `dev` or `test`. In any other environment
+(a missing `APP_ENV` included) they refuse to run without an explicit
+`--password` that differs from the development default, print no password, and
+`app:load-test-data` does not run at all.
+
+`app:import-production` creates no accounts of its own. Imported users without a
+legacy password hash get the development default in `dev` and `test` and a
+random password elsewhere (they set their own with "forgot password"). The import
+empties the database before it refills it: outside `dev` and `test` it needs
+`--force`, a full run asks for the database name, and in `prod` it runs only at
+a terminal. See each command's `--help` for the options.
 
 ## Tests
 
