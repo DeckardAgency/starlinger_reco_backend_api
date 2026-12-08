@@ -297,6 +297,43 @@ final class AuthHardeningApiTest extends WebTestCase
         self::assertSame(0, $this->countRefreshTokens($user), 'refresh tokens must be revoked by a password change');
     }
 
+    public function testThePasswordOrEMailChangedBySomeoneElseIsToldToTheHolder(): void
+    {
+        $clientAdmin = $this->makeUser('cadmin', ['ROLE_CLIENT_ADMIN'], $this->companyA);
+        $colleague = $this->makeUser('colleague', ['ROLE_CLIENT'], $this->companyA);
+        $moved = $this->makeUser('moved', ['ROLE_CLIENT'], $this->companyA);
+        $oldAddress = $moved->getEmail();
+        $newAddress = 'elsewhere-' . $this->suffix . '@example.test';
+
+        $password = $this->request('PATCH', '/api/v1/users/' . $colleague->getId(), $clientAdmin, ['plainPassword' => 'Set-By-Admin-7']);
+        self::assertSame(200, $password['status'], json_encode($password['body']));
+        $notice = $this->mailsTo($colleague->getEmail());
+        self::assertCount(1, $notice);
+        self::assertSame('The password of your Starlinger RECO account was changed', $notice[0]->getSubject());
+
+        $email = $this->request('PATCH', '/api/v1/users/' . $moved->getId(), $clientAdmin, ['email' => $newAddress]);
+        self::assertSame(200, $email['status'], json_encode($email['body']));
+        $notice = $this->mailsTo($oldAddress);
+        self::assertCount(1, $notice, 'the old address learns that it no longer logs in');
+        self::assertSame('The e-mail address of your Starlinger RECO account was changed', $notice[0]->getSubject());
+        self::assertStringContainsString('e***@example.test', (string) $notice[0]->getTextBody(), 'the new address is masked');
+        self::assertStringNotContainsString($newAddress, (string) $notice[0]->getTextBody());
+
+        // The holder changing the own password gets no such notice.
+        $own = $this->request('PATCH', '/api/v1/users/' . $colleague->getId(), $colleague, ['plainPassword' => 'Own-Choice-8', 'currentPassword' => 'Set-By-Admin-7']);
+        self::assertSame(200, $own['status'], json_encode($own['body']));
+        self::assertSame([], $this->mailsTo($colleague->getEmail()));
+    }
+
+    /** @return list<\Symfony\Component\Mime\Email> mails the last request sent or queued to an address */
+    private function mailsTo(string $address): array
+    {
+        return array_values(array_filter(
+            $this->getMailerMessages(),
+            static fn ($mail): bool => $mail instanceof \Symfony\Component\Mime\Email && $mail->getTo()[0]?->getAddress() === $address
+        ));
+    }
+
     public function testAdminSetsAnotherUsersPasswordWithoutCurrentPasswordAndRevokesRefreshTokens(): void
     {
         $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);

@@ -9,6 +9,7 @@ use App\Entity\User;
 use App\Message\UserAccountCreatedMessage;
 use App\Security\Roles;
 use App\Security\SessionRevoker;
+use App\Service\AccountChangeNotifier;
 use App\Service\AuditLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -31,6 +32,7 @@ final  class UserPasswordHasher implements ProcessorInterface
         private readonly MessageBusInterface $messageBus,
         private readonly AuditLogger $audit,
         private readonly SessionRevoker $sessions,
+        private readonly AccountChangeNotifier $notifier,
     )
     {
     }
@@ -52,7 +54,10 @@ final  class UserPasswordHasher implements ProcessorInterface
         if (!$data->getPlainPassword()) {
             $data->eraseCredentials();
 
-            return $this->processor->process($data, $operation, $uriVariables, $context);
+            $result = $this->processor->process($data, $operation, $uriVariables, $context);
+            $this->noticeEmailChange($result, $previous);
+
+            return $result;
         }
 
         // Changing your OWN password requires proving you know the current one, so a
@@ -91,7 +96,12 @@ final  class UserPasswordHasher implements ProcessorInterface
                 'target_email' => $result->getEmail(),
                 'mode' => $isOwnPassword ? 'self' : 'admin_set',
             ], $result->getId());
+
+            if (!$isOwnPassword) {
+                $this->notifier->passwordSetBySomeoneElse($result);
+            }
         }
+        $this->noticeEmailChange($result, $previous);
 
         // Direct creation by an admin (password set, no invitation flow): let the
         // user know their account exists. Invited users get the invitation email.
@@ -100,6 +110,15 @@ final  class UserPasswordHasher implements ProcessorInterface
         }
 
         return $result;
+    }
+
+    /** The old address learns that it no longer logs in (the change itself is audited). */
+    private function noticeEmailChange(User $result, ?User $previous): void
+    {
+        $oldEmail = $previous?->getEmail();
+        if ($oldEmail !== null && $oldEmail !== $result->getEmail()) {
+            $this->notifier->emailChanged($result, $oldEmail);
+        }
     }
 
     /**
