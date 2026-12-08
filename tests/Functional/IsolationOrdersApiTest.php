@@ -176,7 +176,10 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         foreach (['user' => $this->userA, 'client admin' => $this->adminA] as $label => $user) {
             foreach (['save-draft', 'submit'] as $action) {
                 $response = $this->request('POST', $this->iri('orders', $this->draftB) . '/' . $action, $user, []);
-                self::assertContains($response['status'], [403, 404], "$action as $label: " . json_encode($response['body']));
+                self::assertSame(404, $response['status'], "$action as $label: " . json_encode($response['body']));
+                // Exactly like an id that does not exist.
+                $missing = $this->request('POST', '/api/v1/orders/2147483000/' . $action, $user, []);
+                self::assertSame(404, $missing['status'], "$action of a missing order as $label");
             }
         }
         self::assertSame('draft', $this->dbValue('SELECT status FROM `order` WHERE id = :id', ['id' => $this->draftB->getId()]));

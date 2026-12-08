@@ -129,8 +129,9 @@ final class OrderLifecycleDraftApiTest extends WebTestCase
     {
         $id = (int) $this->createDraft($this->customer, 1)['body']['id'];
 
+        // A colleague's draft answers like a missing order.
         $colleague = $this->request('POST', '/api/v1/orders/' . $id . '/save-draft', $this->colleague, []);
-        self::assertSame(403, $colleague['status'], json_encode($colleague['body']));
+        self::assertSame(404, $colleague['status'], json_encode($colleague['body']));
 
         $unknown = $this->request('POST', '/api/v1/orders/999999999/save-draft', $this->customer, []);
         self::assertSame(404, $unknown['status'], json_encode($unknown['body']));
@@ -245,7 +246,7 @@ final class OrderLifecycleDraftApiTest extends WebTestCase
         $id = (int) $this->createDraft($this->customer, 1)['body']['id'];
 
         $r = $this->request('POST', '/api/v1/orders/' . $id . '/submit', $this->colleague, []);
-        self::assertSame(403, $r['status'], json_encode($r['body']));
+        self::assertSame(404, $r['status'], json_encode($r['body']));
         self::assertSame(401, $this->request('POST', '/api/v1/orders/' . $id . '/submit', null, [])['status']);
 
         self::assertSame('draft', $this->orderRow($id)['status']);

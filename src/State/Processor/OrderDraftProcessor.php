@@ -53,13 +53,11 @@ class OrderDraftProcessor implements ProcessorInterface
 
         $order = $this->orderRepository->find($orderId);
 
-        if (!$order) {
+        // Only the order's own user may save or submit it. Anybody else gets the answer
+        // of a missing id: a 403 for existing orders let any login count the orders of
+        // every company (the ids are sequential).
+        if (!$order || $order->getUser()->getId() !== $user->getId()) {
             throw new NotFoundHttpException('Order not found');
-        }
-
-        // Check if the order belongs to the current user
-        if ($order->getUser()->getId() !== $user->getId()) {
-            throw new AccessDeniedHttpException('You do not have permission to modify this order');
         }
 
         // Both endpoints act on drafts only. Otherwise "save-draft" would turn any

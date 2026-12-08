@@ -45,7 +45,11 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\Routing\RouterInterface;
 
 /**
- * Authorization matrix: every route under /api against every kind of caller.
+ * Authorization matrix: every route under /api against the six roles of one customer
+ * company and its surroundings (below). It pins the status code of each answer, not
+ * the body. Whether one company can reach another company's records is checked by the
+ * Isolation*ApiTest classes, with two unrelated companies; routes outside /api (the
+ * health probe, the ERP webhooks) by their own tests.
  *
  * MATRIX is the single place to read who may call what. Each row names a route of
  * the router, the request to send and the expected status per actor, in the order
@@ -76,9 +80,9 @@ final class AuthorizationMatrixApiTest extends WebTestCase
 
     /**
      * Expectation "authorized": the caller got past authentication and authorization
-     * (anything but 401/403). Used where a fully valid request is disproportionate
-     * for this test or depends on the machine (file uploads, the PDF binary), so the status behind the
-     * access check is not pinned.
+     * and the server did not fail (anything but 401, 403 and 5xx). Used only where the
+     * status depends on the machine (the PDF binary); everywhere else the concrete
+     * status is pinned.
      */
     private const OK = 'authorized';
 
@@ -246,7 +250,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'api_documentation_restore' => ['POST', '/api/v1/documentations/{documentation}/restore/{revision}', null, self::UPDATE_ADMIN],
         'api_documentation_categories' => ['GET', '/api/v1/documentations/categories', null, self::READ_ANY_USER],
         // An upload without a file: admins get past the access check to the 400.
-        'documentation_upload_media' => ['POST', '/api/v1/documentations/{documentation}/media', null, [401, 403, 403, 403, 403, self::OK]],
+        // No file part: an admin reaches the upload check (400); the upload itself is in UploadApiTest.
+        'documentation_upload_media' => ['POST', '/api/v1/documentations/{documentation}/media', null, [401, 403, 403, 403, 403, 400]],
         'documentation_get_media' => ['GET', '/api/v1/documentations/{documentation}/media', null, self::READ_ANY_USER],
         'documentation_delete_media' => ['DELETE', '/api/v1/documentations/{documentation}/media/{+documentationMedia}', null, self::DELETE_ADMIN],
 
@@ -254,7 +259,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/media_items/{id}{._format}_get' => ['GET', '/api/v1/media_items/{mediaItem}', null, self::READ_ADMIN],
         '_api_/media_items{._format}_get_collection' => ['GET', '/api/v1/media_items', null, self::READ_ADMIN],
         // An upload without a file: admins get past the access check to the 400.
-        '_api_/media_items{._format}_post' => ['POST', '/api/v1/media_items', null, [401, 403, 403, 403, 403, self::OK]],
+        '_api_/media_items{._format}_post' => ['POST', '/api/v1/media_items', null, [401, 403, 403, 403, 403, 400]],
         '_api_/media_items/{id}{._format}_delete' => ['DELETE', '/api/v1/media_items/{+mediaItem}', null, self::DELETE_ADMIN],
         '_api_/media_items/{id}{._format}_patch' => ['PATCH', '/api/v1/media_items/{mediaItem}', ['filename' => 'matrix.jpg'], self::UPDATE_ADMIN],
 
@@ -265,15 +270,17 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/orders/export/excel_get_collection' => ['GET', '/api/v1/orders/export/excel', null, self::READ_ANY_USER],
         'orders_export_excel' => ['GET', '/api/orders/export/excel', null, self::READ_ANY_USER],
         // The PDF follows the order itself: whoever may read the order may read its PDF.
-        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, self::OK, self::OK, self::OK, 404, self::OK]],
+        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, 200, 200, 200, 404, 200]],
         '_api_/orders{._format}_post' => ['POST', '/api/v1/orders', 'order', [401, 201, 201, 403, 201, 201]],
         '_api_/orders/{id}{._format}_patch' => ['PATCH', '/api/v1/orders/{draft}', ['notes' => 'Matrix'], [401, 200, 200, 403, 404, 200]],
         '_api_/orders/{id}{._format}_delete' => ['DELETE', '/api/v1/orders/{+draft}', null, [401, 204, 204, 403, 404, 204]],
         'order_checkout' => ['POST', '/api/v1/orders/checkout', 'checkout', [401, 201, 201, 403, 201, 201]],
         '_api_/drafts_get_collection' => ['GET', '/api/v1/drafts', null, self::READ_ANY_USER],
         // Drafts are personal: only the user who owns the draft may save or submit it.
-        '_api_/orders/{id}/save-draft_post' => ['POST', '/api/v1/orders/{draft}/save-draft', [], [401, 201, 403, 403, 403, 403]],
-        '_api_/orders/{id}/submit_post' => ['POST', '/api/v1/orders/{+draft}/submit', [], [401, 201, 403, 403, 403, 403]],
+        // Only the draft's own user (client); everybody else who passes the role check gets
+        // the answer of a missing id, so existing order ids cannot be counted.
+        '_api_/orders/{id}/save-draft_post' => ['POST', '/api/v1/orders/{draft}/save-draft', [], [401, 201, 404, 403, 404, 404]],
+        '_api_/orders/{id}/submit_post' => ['POST', '/api/v1/orders/{+draft}/submit', [], [401, 201, 404, 403, 404, 404]],
         // No carrier is called for an order without a tracking number.
         'order_tracking_refresh' => ['POST', '/api/v1/orders/{order}/tracking/refresh', null, self::UPDATE_ADMIN],
 
@@ -291,7 +298,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/dhl_shipments/{id}{._format}_get' => ['GET', '/api/v1/dhl_shipments/{dhlShipment}', null, self::READ_ADMIN],
         // The fixture shipment has no stored label: admins get past the access check to the 404.
         'dhl_shipment_document' => ['GET', '/api/v1/dhl_shipments/{dhlShipment}/documents/label', null, [401, 403, 403, 403, 403, 404]],
-        'order_dhl_shipment_prefill' => ['GET', '/api/v1/orders/{order}/dhl-shipment/prefill', null, [401, 403, 403, 403, 403, self::OK]],
+        'order_dhl_shipment_prefill' => ['GET', '/api/v1/orders/{order}/dhl-shipment/prefill', null, [401, 403, 403, 403, 403, 200]],
         'order_erp_show' => ['GET', '/api/v1/orders/{order}/erp', null, self::READ_ADMIN],
         // Booking, pickup, cancelling and sending to the ERP call the carrier or the
         // middleware. An id that does not exist shows the access check without a call.
@@ -424,6 +431,11 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         $this->em = self::getContainer()->get(EntityManagerInterface::class);
         self::$suffix ??= bin2hex(random_bytes(4));
         $this->rows = [];
+
+        // The PDF binary is not on every machine: a stub, so the PDF row can pin its status.
+        $pdf = $this->createStub(\Knp\Snappy\Pdf::class);
+        $pdf->method('getOutputFromHtml')->willReturn('%PDF-1.4 matrix');
+        self::getContainer()->set('knp_snappy.pdf', $pdf);
     }
 
     protected function tearDown(): void
@@ -512,7 +524,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             foreach (self::ACTORS as $i => $actor) {
                 $status = $this->call($actor, $method, $url, $body, $format);
                 $matches = $expected[$i] === self::OK
-                    ? !in_array($status, [401, 403], true)
+                    ? !in_array($status, [401, 403], true) && $status < 500
                     : $status === $expected[$i];
 
                 if (!$matches) {
