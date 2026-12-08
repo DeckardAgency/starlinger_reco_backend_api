@@ -63,8 +63,8 @@ final class SecurityAuditApiTest extends WebTestCase
                     ->setParameter('s', $like)->execute();
                 $this->em->createQuery('DELETE App\Entity\User u WHERE u.email LIKE :s')
                     ->setParameter('s', $like)->execute();
-                $this->em->createQuery('DELETE App\Entity\Client c WHERE c.code = :code')
-                    ->setParameter('code', 'AU-' . $this->suffix)->execute();
+                $this->em->createQuery('DELETE App\Entity\Client c WHERE c.code LIKE :code')
+                    ->setParameter('code', 'AU-' . $this->suffix . '%')->execute();
             }
         } finally {
             parent::tearDown();
@@ -263,6 +263,76 @@ final class SecurityAuditApiTest extends WebTestCase
         foreach (['Initial-Pass-1', 'Admin-Set-Pass-2', 'Self-Chosen-Pass-3', self::PASSWORD, '$2y$', '$argon'] as $secret) {
             self::assertStringNotContainsString($secret, $dump, 'no password or hash in the audit log');
         }
+    }
+
+    public function testMovingAUserAndChangingItsLoginIdentifiersAreAudited(): void
+    {
+        $other = (new Client())->setName('Audit other ' . $this->suffix)->setCode('AU-' . $this->suffix . '-O');
+        $this->em->persist($other);
+        $this->em->flush();
+        $oldEmail = $this->customer->getEmail();
+        $newEmail = 'moved-' . $this->suffix . '@example.test';
+
+        $this->json('PATCH', '/api/v1/users/' . $this->customer->getId(), $this->admin, [
+            'client' => '/api/v1/clients/' . $other->getId(),
+            'email' => $newEmail,
+            'username' => 'moved-' . $this->suffix,
+        ]);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->getContent());
+
+        $moved = $this->records('user.client_changed');
+        self::assertCount(1, $moved);
+        self::assertSame($this->admin->getId(), $moved[0]->context['actor']['id']);
+        self::assertSame($this->customer->getId(), $moved[0]->context['target_user_id']);
+        self::assertSame($this->company->getId(), $moved[0]->context['old_client_id']);
+        self::assertSame($other->getId(), $moved[0]->context['new_client_id']);
+
+        $email = $this->records('user.email_changed');
+        self::assertCount(1, $email);
+        self::assertSame([$oldEmail, $newEmail], [$email[0]->context['old_email'], $email[0]->context['new_email']]);
+
+        $username = $this->records('user.username_changed');
+        self::assertCount(1, $username);
+        self::assertNull($username[0]->context['old_username']);
+        self::assertSame('moved-' . $this->suffix, $username[0]->context['new_username']);
+    }
+
+    public function testCompanyRecordsAndAgentLinksAreAudited(): void
+    {
+        $code = 'AU-' . $this->suffix . '-G';
+        $this->json('POST', '/api/v1/clients', $this->admin, ['name' => 'Audit agent ' . $this->suffix, 'code' => $code]);
+        self::assertSame(201, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->getContent());
+        $agentId = (int) json_decode((string) $this->client->getResponse()->getContent(), true)['id'];
+
+        $created = $this->records('client.created');
+        self::assertCount(1, $created);
+        self::assertSame($this->admin->getId(), $created[0]->context['actor']['id']);
+        self::assertSame([$agentId, $code], [$created[0]->context['client_id'], $created[0]->context['client_code']]);
+
+        $managed = '/api/v1/clients/' . $this->company->getId();
+        $this->json('PATCH', '/api/v1/clients/' . $agentId, $this->admin, ['isClientAgent' => true, 'managedClients' => [$managed]]);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->getContent());
+
+        $changed = $this->records('client.changed');
+        self::assertCount(1, $changed);
+        self::assertSame(['isClientAgent'], $changed[0]->context['fields']);
+        self::assertSame(['isClientAgent' => ['old' => false, 'new' => true]], $changed[0]->context['values']);
+
+        $this->json('PATCH', '/api/v1/clients/' . $agentId, $this->admin, ['managedClients' => []]);
+        self::assertSame(200, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->getContent());
+
+        $links = $this->records('client.managed_clients_changed');
+        self::assertCount(2, $links);
+        self::assertSame([[$this->company->getId()], []], [$links[0]->context['added_client_ids'], $links[0]->context['removed_client_ids']]);
+        self::assertSame([[], [$this->company->getId()]], [$links[1]->context['added_client_ids'], $links[1]->context['removed_client_ids']]);
+        self::assertSame($this->admin->getId(), $links[1]->context['actor']['id']);
+
+        $this->json('DELETE', '/api/v1/clients/' . $agentId, $this->admin);
+        self::assertSame(204, $this->client->getResponse()->getStatusCode(), (string) $this->client->getResponse()->getContent());
+
+        $deleted = $this->records('client.deleted');
+        self::assertCount(1, $deleted);
+        self::assertSame([$agentId, $code], [$deleted[0]->context['client_id'], $deleted[0]->context['client_code']]);
     }
 
     public function testInvitationIsAuditedWithoutItsToken(): void

@@ -85,6 +85,36 @@ final class UserAuditListenerTest extends TestCase
         ], $this->audited);
     }
 
+    public function testCompanyEmailAndUsernameChangesAreAuditedWithOldAndNewValues(): void
+    {
+        $user = $this->user(['ROLE_CLIENT']);
+
+        $this->listener->postUpdate(new PostUpdateEventArgs($user, $this->em([
+            'client' => [(new Client())->setId(4), (new Client())->setId(9)],
+            'email' => ['old@example.test', 'jane@example.test'],
+            'username' => [null, 'jane'],
+        ])));
+
+        self::assertSame([
+            ['user.client_changed', ['target_email' => 'jane@example.test', 'old_client_id' => 4, 'new_client_id' => 9], 12],
+            ['user.email_changed', ['target_email' => 'jane@example.test', 'old_email' => 'old@example.test', 'new_email' => 'jane@example.test'], 12],
+            ['user.username_changed', ['target_email' => 'jane@example.test', 'old_username' => null, 'new_username' => 'jane'], 12],
+        ], $this->audited);
+    }
+
+    public function testLeavingOrJoiningACompanyIsAudited(): void
+    {
+        $user = $this->user(['ROLE_CLIENT']);
+
+        $this->listener->postUpdate(new PostUpdateEventArgs($user, $this->em(['client' => [(new Client())->setId(4), null]])));
+        $this->listener->postUpdate(new PostUpdateEventArgs($user, $this->em(['client' => [null, (new Client())->setId(4)]])));
+
+        self::assertSame([[4, null], [null, 4]], array_map(
+            static fn (array $record): array => [$record[1]['old_client_id'], $record[1]['new_client_id']],
+            $this->audited
+        ));
+    }
+
     public function testUnrelatedOrNoOpChangesAreNotAudited(): void
     {
         $user = $this->user(['ROLE_CLIENT']);

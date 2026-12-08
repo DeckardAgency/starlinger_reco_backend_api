@@ -2,6 +2,7 @@
 
 namespace App\EventListener;
 
+use App\Entity\Client;
 use App\Entity\User;
 use App\Service\AuditLogger;
 use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
@@ -13,7 +14,9 @@ use Doctrine\ORM\Events;
 
 /**
  * Audits user lifecycle changes wherever they originate (API, invitation acceptance,
- * admin tools, console): created, deleted, role change (old -> new), isActive change.
+ * admin tools, console): created, deleted, and the changes that decide who can log
+ * in and what they reach, each with old and new value: roles, isActive, the company
+ * (client) and the two login identifiers, e-mail and username.
  *
  * A Doctrine listener rather than code in each processor, so no write path can
  * forget it. Password changes are audited where they happen (they need to know
@@ -73,6 +76,28 @@ final class UserAuditListener
                 'old_is_active' => (bool) $changes['isActive'][0],
                 'new_is_active' => (bool) $changes['isActive'][1],
             ], $user->getId());
+        }
+
+        if (isset($changes['client'])) {
+            $old = $changes['client'][0] instanceof Client ? $changes['client'][0]->getId() : null;
+            $new = $changes['client'][1] instanceof Client ? $changes['client'][1]->getId() : null;
+            if ($old !== $new) {
+                $this->audit->log('user.client_changed', [
+                    'target_email' => $user->getEmail(),
+                    'old_client_id' => $old,
+                    'new_client_id' => $new,
+                ], $user->getId());
+            }
+        }
+
+        foreach (['email' => 'user.email_changed', 'username' => 'user.username_changed'] as $field => $event) {
+            if (isset($changes[$field]) && $changes[$field][0] !== $changes[$field][1]) {
+                $this->audit->log($event, [
+                    'target_email' => $user->getEmail(),
+                    'old_' . $field => $changes[$field][0],
+                    'new_' . $field => $changes[$field][1],
+                ], $user->getId());
+            }
         }
     }
 
