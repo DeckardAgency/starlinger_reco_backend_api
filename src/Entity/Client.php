@@ -158,11 +158,14 @@ class Client
     private ?\DateTimeInterface $updatedAt = null;
 
     /**
+     * The company's users, in the company record only for those who manage users
+     * (Starlinger admins, the company's client admins), like GET /users.
+     *
      * @var Collection<int, User>
      */
     #[ORM\OneToMany(targetEntity: User::class, mappedBy: 'client')]
     #[Groups(['client:read:details'])]
-    #[ApiProperty(readableLink: true, writableLink: false)]
+    #[ApiProperty(readableLink: true, writableLink: false, security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN')")]
     private Collection $users;
 
     /**

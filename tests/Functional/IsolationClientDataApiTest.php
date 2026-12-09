@@ -152,7 +152,7 @@ final class IsolationClientDataApiTest extends IsolationTestCase
 
     public function testUserCollectionShowsOnlyTheOwnCompany(): void
     {
-        foreach (['user' => $this->userA, 'client admin' => $this->adminA] as $label => $user) {
+        foreach (['client admin' => $this->adminA] as $label => $user) {
             $list = $this->get('/api/v1/users?itemsPerPage=100', $user);
             self::assertSame(200, $list['status'], $label);
             self::assertContains($this->userA->getId(), $this->ids($list), $label);
@@ -183,6 +183,27 @@ final class IsolationClientDataApiTest extends IsolationTestCase
         // Control: the admin finds B's user through the same filter.
         $admin = $this->get('/api/v1/users?email=' . urlencode($this->userB->getEmail()), $this->admin);
         self::assertSame([$this->userB->getId()], $this->ids($admin));
+    }
+
+    /**
+     * Only those who manage users list them: a customer reads its own record, not its
+     * colleagues', neither through the user list nor through the company record.
+     */
+    public function testACustomerReadsNoColleagueRecords(): void
+    {
+        self::assertSame(403, $this->get('/api/v1/users', $this->userA)['status']);
+        self::assertSame(403, $this->get($this->iri('users', $this->adminA), $this->userA)['status']);
+        self::assertSame(200, $this->get($this->iri('users', $this->userA), $this->userA)['status'], 'the own record');
+
+        $company = $this->get($this->iri('clients', $this->clientA), $this->userA);
+        self::assertSame(200, $company['status']);
+        self::assertArrayNotHasKey('users', $company['body']);
+        self::assertStringNotContainsString($this->adminA->getEmail(), $company['raw']);
+
+        // The client admin manages the company's users and sees them in both places.
+        $managed = $this->get($this->iri('clients', $this->clientA), $this->adminA);
+        self::assertSame(200, $managed['status']);
+        self::assertContains($this->userA->getId(), array_map(static fn (array $u): int => (int) $u['id'], $managed['body']['users'] ?? []));
     }
 
     /**

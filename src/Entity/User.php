@@ -35,10 +35,10 @@ use App\Security\Roles;
 
 #[ApiResource(
     operations: [
-        // Clients and agents need to look up their own user record at login
-        // (getUserByEmail). The ClientOwnershipExtension scopes the collection to
-        // the caller's own client, so they only ever see their own company's users.
-        new GetCollection(security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN') or is_granted('ROLE_CLIENT') or is_granted('ROLE_USER_CLIENT_AGENT')"),
+        // The user list is for those who manage users: Starlinger admins, and client
+        // admins for their own company (ClientOwnershipExtension scopes it). Everybody
+        // else reads only their own record (GET /users/{own id}, or /api/me).
+        new GetCollection(security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN')"),
         new Post(
             security: "is_granted('ROLE_ADMIN') or is_granted('ROLE_CLIENT_ADMIN')",
             validationContext: ['groups' => ['Default', 'user:create']],

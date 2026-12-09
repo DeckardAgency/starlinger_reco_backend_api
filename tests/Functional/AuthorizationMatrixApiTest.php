@@ -325,7 +325,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'support_ticket_attachment' => ['GET', '/api/v1/support_tickets/{ticket}/attachment', null, [401, 404, 404, 401, 404, 404]],
 
         // --- users and invitations -----------------------------------------------------
-        '_api_/users{._format}_get_collection' => ['GET', '/api/v1/users', null, [401, 200, 200, 401, 200, 200]],
+        // Only those who manage users list them; everybody reads their own record (| self).
+        '_api_/users{._format}_get_collection' => ['GET', '/api/v1/users', null, [401, 403, 200, 401, 403, 200]],
         '_api_/users{._format}_post' => ['POST', '/api/v1/users', 'user', [401, 403, 201, 401, 403, 201]],
         // {user} is a colleague of the client-A actors; reading yourself is the next row.
         '_api_/users/{id}{._format}_get' => ['GET', '/api/v1/users/{user}', null, [401, 403, 200, 401, 404, 200]],

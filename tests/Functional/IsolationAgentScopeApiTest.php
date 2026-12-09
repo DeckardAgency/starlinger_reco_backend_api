@@ -182,11 +182,10 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
 
     public function testAgentDoesNotSeeUsersOrPricesOfOtherCompanies(): void
     {
-        $users = $this->get('/api/v1/users?itemsPerPage=100', $this->agent);
-        self::assertSame(200, $users['status']);
-        self::assertSame([$this->agent->getId()], $this->ids($users));
+        // The user list is for those who manage users.
+        self::assertSame(403, $this->get('/api/v1/users?itemsPerPage=100', $this->agent)['status']);
         foreach (['client.id=' . $this->managed->getId(), 'client.id=' . $this->clientB->getId()] as $filter) {
-            self::assertSame([], $this->ids($this->get('/api/v1/users?' . $filter, $this->agent)), $filter);
+            self::assertSame(403, $this->get('/api/v1/users?' . $filter, $this->agent)['status'], $filter);
         }
         self::assertContains($this->get($this->iri('users', $this->userM), $this->agent)['status'], [403, 404]);
         self::assertContains($this->get($this->iri('users', $this->userB), $this->agent)['status'], [403, 404]);
