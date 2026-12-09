@@ -9,6 +9,8 @@ use App\Entity\Address;
 use App\Entity\Order;
 use App\Entity\OrderItem;
 use App\Entity\User;
+use App\Exception\CartChangedException;
+use App\Exception\ProductsUnavailableException;
 use App\Message\OrderCreatedMessage;
 use App\Message\OrderStatusChangedMessage;
 use App\Security\ClientAgentAuthorization;
@@ -43,6 +45,14 @@ final class OrderPriceProcessor implements ProcessorInterface
      * transaction and dispatch the messages themselves once it has committed.
      */
     public const CONTEXT_DEFER_MESSAGES = 'defer_order_messages';
+
+    /**
+     * Context value: the total the customer was shown for this order (net lines +
+     * delivery, see CartChangedException::shownTotal). Set by the checkout. An order
+     * being placed that costs anything else now is refused with a 409 before any money
+     * moves.
+     */
+    public const CONTEXT_EXPECTED_TOTAL = 'expected_order_total';
 
     /** Statuses that end an order early; such an order is not an open payment. */
     private const CLOSED_STATUSES = [Order::STATUS_CANCELED, Order::STATUS_REVERSAL];
@@ -307,6 +317,16 @@ final class OrderPriceProcessor implements ProcessorInterface
             // the fact once; the status moves on afterwards but paidAt stays.
             if ($data->getStatus() === Order::STATUS_PAID && $data->getPaidAt() === null) {
                 $data->setPaidAt(new \DateTime());
+            }
+        }
+
+        // The customer is charged what the checkout showed, or nothing: priced now, the
+        // order must cost the total the checkout sent (it may have shown prices loaded
+        // into the cart days ago). Checked before the budget debit and the insert.
+        if ($becomesSubmitted && isset($context[self::CONTEXT_EXPECTED_TOTAL])) {
+            $expected = (float) $context[self::CONTEXT_EXPECTED_TOTAL];
+            if (abs(CartChangedException::shownTotal($data) - $expected) > CartChangedException::TOLERANCE) {
+                throw CartChangedException::forOrder($data, $expected);
             }
         }
 
@@ -851,21 +871,21 @@ final class OrderPriceProcessor implements ProcessorInterface
     /**
      * Inactive products are hidden from the shop and out-of-stock products are shown
      * but not purchasable: neither may be ordered through the API either. Admins are
-     * exempt (phone orders, corrections).
+     * exempt (phone orders, corrections). Every such line is named in one answer, so
+     * the webshop can drop them all at once, as the old shop does.
      */
     private function assertItemsAvailable(Order $order): void
     {
+        $unavailable = [];
         foreach ($order->getItems() as $item) {
             $product = $item->getProduct();
-            if ($product === null) {
-                continue;
+            if ($product !== null && (!$product->getIsActive() || !$product->getInStock())) {
+                $unavailable[] = ProductsUnavailableException::describe($product);
             }
-            if (!$product->getIsActive() || !$product->getInStock()) {
-                throw new BadRequestHttpException(sprintf(
-                    'Product %s is currently not available.',
-                    $product->getPartNo() ?: $product->getName()
-                ));
-            }
+        }
+
+        if ($unavailable !== []) {
+            throw new ProductsUnavailableException($unavailable);
         }
     }
 

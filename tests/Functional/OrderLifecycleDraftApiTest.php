@@ -234,8 +234,9 @@ final class OrderLifecycleDraftApiTest extends WebTestCase
 
             $r = $this->request('POST', '/api/v1/orders/' . $id . '/submit', $this->customer, []);
 
-            self::assertSame(400, $r['status'], $label . ': ' . json_encode($r['body']));
-            self::assertStringContainsString('not available', (string) ($r['body']['detail'] ?? ''), $label);
+            self::assertSame(422, $r['status'], $label . ': ' . json_encode($r['body']));
+            self::assertStringContainsString('no longer available', (string) ($r['body']['detail'] ?? ''), $label);
+            self::assertSame([$this->product->getId()], array_column($r['body']['unavailableProducts'] ?? [], 'productId'), $label);
             self::assertSame('draft', $this->orderRow($id)['status'], $label);
             self::assertSame(0.0, $this->amountSpent($this->company), $label);
         }

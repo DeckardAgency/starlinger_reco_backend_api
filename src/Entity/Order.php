@@ -45,6 +45,7 @@ use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Index(name: "idx_order_total_amount", columns: ["total_amount"])]
 #[ORM\Index(name: "idx_order_is_archived", columns: ["is_archived"])]
 #[ORM\Index(name: "idx_order_checkout_reference", columns: ["checkout_reference"])]
+#[ORM\Index(name: "idx_order_user_cart_key", columns: ["user_id", "cart_key"])]
 #[ApiResource(
     operations: [
         new Get(normalizationContext: ['groups' => ['order:read', 'order:item', 'order_item:read']]),
@@ -151,8 +152,19 @@ use Symfony\Component\Validator\Constraints as Assert;
                             'application/ld+json' => ['schema' => OrderCheckoutController::OPENAPI_RESPONSE_SCHEMA],
                         ])
                     ),
+                    '200' => new Model\Response(
+                        description: 'This cart (`cartKey`) was placed before by the same user: its orders, nothing new was created',
+                        content: new \ArrayObject([
+                            'application/json' => ['schema' => OrderCheckoutController::OPENAPI_RESPONSE_SCHEMA],
+                            'application/ld+json' => ['schema' => OrderCheckoutController::OPENAPI_RESPONSE_SCHEMA],
+                        ])
+                    ),
                     '400' => new Model\Response(description: 'Invalid payload, address not belonging to the group\'s client, a missing or unavailable delivery or payment type, duplicate client, or a purchase limit exceeded (`detail` explains which); nothing was created'),
                     '403' => new Model\Response(description: 'Caller may not act on behalf of one of the clients; nothing was created'),
+                    '409' => new Model\Response(description: 'An order costs something else than the `expectedTotal` the checkout showed: `groups` lists what each changed order costs now '
+                        . '(`index`, `expectedTotal`, `itemsTotal`, `deliveryCost`, `total`, `items`). Or the same cart is being placed by another request right now. Nothing was created, no budget debited'),
+                    '422' => new Model\Response(description: 'Products that can no longer be ordered (deleted, inactive, out of stock), all of them in `unavailableProducts` '
+                        . '(`productId`, `partNo`, `name`); or an order limit exceeded. Nothing was created'),
                 ]
             )
         ),
@@ -322,6 +334,16 @@ class Order
     #[ORM\Column(length: 40, nullable: true)]
     #[Groups(['order:read'])]
     private ?string $checkoutReference = null;
+
+    /**
+     * The webshop cart this order was placed from (a UUID the cart gets when its
+     * content changes). Every order of one checkout carries it; a repeated checkout of
+     * the same cart by the same user returns those orders instead of placing new ones
+     * (a lost response, a second tab). Server-side only; null for drafts and orders
+     * placed any other way.
+     */
+    #[ORM\Column(length: 36, nullable: true)]
+    private ?string $cartKey = null;
 
     /**
      * Order reference in Starlinger's ERP (legacy order_entity.remote_code).
@@ -735,6 +757,18 @@ class Order
     public function setCheckoutReference(?string $checkoutReference): static
     {
         $this->checkoutReference = $checkoutReference;
+
+        return $this;
+    }
+
+    public function getCartKey(): ?string
+    {
+        return $this->cartKey;
+    }
+
+    public function setCartKey(?string $cartKey): static
+    {
+        $this->cartKey = $cartKey;
 
         return $this;
     }

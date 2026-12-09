@@ -95,8 +95,12 @@ final class ProductAvailabilityApiTest extends WebTestCase
     public function testOutOfStockProductCannotBeOrdered(): void
     {
         $r = $this->order($this->customer, $this->outOfStock, false);
-        self::assertSame(400, $r['status'], 'Body: ' . json_encode($r['body']));
-        self::assertStringContainsString('currently not available', $r['body']['detail'] ?? $r['body']['hydra:description'] ?? '');
+        self::assertSame(422, $r['status'], 'Body: ' . json_encode($r['body']));
+        self::assertSame('These products are no longer available: outofstock-' . $this->suffix . '.', $r['body']['detail'] ?? null);
+        self::assertSame(
+            [['productId' => $this->outOfStock->getId(), 'partNo' => 'outofstock-' . $this->suffix, 'name' => 'Outofstock ' . $this->suffix]],
+            $r['body']['unavailableProducts'] ?? null
+        );
 
         // A draft may still hold it (the shop blocks the checkout, not the saving).
         $r = $this->order($this->customer, $this->outOfStock, true);
@@ -112,6 +116,33 @@ final class ProductAvailabilityApiTest extends WebTestCase
         // The IRI does not even resolve for a customer (hidden), hence the 400 from the denormalizer.
         $r = $this->order($this->customer, $this->inactive, false);
         self::assertContains($r['status'], [400, 422], 'Body: ' . json_encode($r['body']));
+    }
+
+    /** Every line that cannot be ordered is named in one answer, not just the first one. */
+    public function testEveryUnavailableLineIsNamedAtOnce(): void
+    {
+        $alsoOutOfStock = $this->makeProduct('soldout', true, false);
+        $this->em->flush();
+
+        $r = $this->request('POST', '/api/v1/orders', $this->customer, [
+            'isDraft' => false,
+            'items' => [
+                ['product' => '/api/v1/products/' . $this->outOfStock->getId(), 'quantity' => 1],
+                ['product' => '/api/v1/products/' . $this->available->getId(), 'quantity' => 1],
+                ['product' => '/api/v1/products/' . $alsoOutOfStock->getId(), 'quantity' => 2],
+            ],
+        ] + $this->placement($this->em, $this->customer->getClient()));
+
+        self::assertSame(422, $r['status'], 'Body: ' . json_encode($r['body']));
+        self::assertSame(
+            [$this->outOfStock->getId(), $alsoOutOfStock->getId()],
+            array_column($r['body']['unavailableProducts'] ?? [], 'productId')
+        );
+        self::assertStringContainsString('outofstock-' . $this->suffix . ', soldout-' . $this->suffix, $r['body']['detail'] ?? '');
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM `order` WHERE user_id = :u',
+            ['u' => $this->customer->getId()]
+        ));
     }
 
     // --- helpers ------------------------------------------------------------

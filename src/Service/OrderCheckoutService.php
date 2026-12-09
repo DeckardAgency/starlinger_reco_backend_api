@@ -13,14 +13,21 @@ use App\Entity\OrderItem;
 use App\Entity\PaymentType;
 use App\Entity\Product;
 use App\Entity\User;
+use App\Exception\CartChangedException;
+use App\Exception\ProductsUnavailableException;
 use App\Security\ClientAgentAuthorization;
 use App\State\Processor\OrderPriceProcessor;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
+use Symfony\Component\Routing\Exception\ExceptionInterface as RoutingException;
+use Symfony\Component\Routing\RouterInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
+use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 /**
@@ -43,6 +50,17 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * rolls back every order and every debit and the caller gets that group's error.
  * OrderCreatedMessages are dispatched only after the commit (the processor is
  * told to defer them). All orders of one call share a `checkoutReference`.
+ *
+ * What the webshop adds to a placement (not to drafts):
+ *  - `cartKey` (UUID of the cart): one order per cart. A user's second checkout of
+ *    the same cart (lost response, second tab) returns the orders placed from it
+ *    instead of placing them again. Race-safe through a MySQL named lock on
+ *    user + cart key held around the look-up and the creation;
+ *  - `groups[].expectedTotal`, the total the checkout showed for that order (net
+ *    lines + delivery): an order that costs anything else now is refused with a 409
+ *    listing what it costs (CartChangedException), before any budget is debited.
+ * Products that can no longer be ordered (deleted, inactive, out of stock) are named
+ * all at once in one 422 (ProductsUnavailableException), across all groups.
  */
 final class OrderCheckoutService
 {
@@ -50,6 +68,9 @@ final class OrderCheckoutService
     public const NORMALIZATION_GROUPS = ['order:read', 'order:item', 'order_item:read'];
 
     private const REFERENCE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+    /** MySQL named lock per user and cart (GET_LOCK names are at most 64 characters). */
+    private const CART_LOCK_PREFIX = 'reco_checkout_';
 
     public function __construct(
         private readonly EntityManagerInterface $em,
@@ -60,18 +81,24 @@ final class OrderCheckoutService
         private readonly ValidatorInterface $validator,
         private readonly NormalizerInterface $normalizer,
         private readonly LoggerInterface $logger,
+        // API Platform's router matches an IRI as a GET, whatever the current request is.
+        #[Autowire(service: 'api_platform.router')]
+        private readonly RouterInterface $iriRouter,
+        #[Autowire('%app.checkout_lock_wait_seconds%')]
+        private readonly int $cartLockWaitSeconds = 10,
     ) {
     }
 
     /**
      * @param array<string, mixed> $payload the decoded request body
      *
-     * @return array{checkoutReference: string, orders: list<array<string, mixed>>}
-     *
-     * @throws BadRequestHttpException   invalid payload, foreign address, duplicate client, limit exceeded
-     * @throws AccessDeniedHttpException caller may not act on behalf of a group's client
+     * @throws BadRequestHttpException      invalid payload, foreign address, duplicate client, limit exceeded
+     * @throws AccessDeniedHttpException    caller may not act on behalf of a group's client
+     * @throws ProductsUnavailableException products that can no longer be ordered (all of them)
+     * @throws CartChangedException         an order costs something else than the checkout showed
+     * @throws ConflictHttpException        the same cart is being placed by another request right now
      */
-    public function checkout(array $payload): array
+    public function checkout(array $payload): CheckoutResult
     {
         $user = $this->security->getUser();
         if (!$user instanceof User) {
@@ -79,6 +106,40 @@ final class OrderCheckoutService
         }
 
         $isDraft = $this->readBool($payload, 'isDraft');
+        // Drafts are not deduplicated: saving one never charges anything.
+        $cartKey = $isDraft ? null : $this->readCartKey($payload);
+
+        if ($cartKey === null) {
+            return $this->place($payload, $user, $isDraft, null);
+        }
+
+        // Look-up and creation under one lock per user and cart: a second request for
+        // the same cart waits here until the first has committed, then finds its orders.
+        $lock = $this->lockCart($user, $cartKey);
+        try {
+            $placed = $this->em->getRepository(Order::class)->findBy(['user' => $user, 'cartKey' => $cartKey], ['id' => 'ASC']);
+            if ($placed !== []) {
+                $this->logger->info('Checkout repeated: returning the orders already placed from this cart', [
+                    'user' => $user->getEmail(),
+                    'order_ids' => array_map(static fn (Order $o): ?int => $o->getId(), $placed),
+                ]);
+
+                return new CheckoutResult($this->responseBody((string) $placed[0]->getCheckoutReference(), $placed), false);
+            }
+
+            return $this->place($payload, $user, false, $cartKey);
+        } finally {
+            $this->unlockCart($lock);
+        }
+    }
+
+    /**
+     * Builds one order per group, then prices, debits and stores them all in one transaction.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function place(array $payload, User $user, bool $isDraft, ?string $cartKey): CheckoutResult
+    {
         $customerReference = $this->readNullableString($payload, 'customerReference');
         $notes = $this->readNullableString($payload, 'notes');
         $paymentType = $this->resolveIri($payload['paymentType'] ?? null, PaymentType::class, 'paymentType');
@@ -95,6 +156,8 @@ final class OrderCheckoutService
         // failures (bad IRIs, foreign addresses, duplicate clients, forbidden
         // delegation) never start a transaction.
         $orders = [];
+        $expectedTotals = [];
+        $unavailable = [];
         $seenClients = [];
         foreach ($groups as $index => $group) {
             $label = sprintf('groups[%d]', $index);
@@ -140,25 +203,42 @@ final class OrderCheckoutService
                 ->setNotes($notes)
                 ->setPaymentType($paymentType)
                 ->setDeliveryType($deliveryType)
-                ->setCheckoutReference($checkoutReference);
+                ->setCheckoutReference($checkoutReference)
+                ->setCartKey($cartKey);
 
             $this->applyAddresses($order, $group, $client, $isDraft, $label);
-            $this->addItems($order, $group['items'] ?? null, $onBehalfOf, $label);
+            array_push($unavailable, ...$this->addItems($order, $group['items'] ?? null, $onBehalfOf, $isDraft, $label));
             $this->assertValid($order, $label);
 
             $orders[] = $order;
+            $expectedTotals[] = $isDraft ? null : $this->readExpectedTotal($group, $label);
         }
 
-        $this->persistAtomically($orders, $user);
+        // Every line that can no longer be ordered, of every group, in one answer.
+        if ($unavailable !== []) {
+            throw new ProductsUnavailableException($unavailable);
+        }
+
+        $this->persistAtomically($orders, $expectedTotals, $user);
 
         $this->dispatchCreatedMessages($orders, $user);
 
+        return new CheckoutResult($this->responseBody($checkoutReference, $orders), true);
+    }
+
+    /**
+     * @param Order[] $orders
+     *
+     * @return array{checkoutReference: string, orders: list<array<string, mixed>>}
+     */
+    private function responseBody(string $checkoutReference, array $orders): array
+    {
         return [
             'checkoutReference' => $checkoutReference,
-            'orders' => array_map(
+            'orders' => array_values(array_map(
                 fn (Order $order): array => (array) $this->normalizer->normalize($order, 'jsonld', ['groups' => self::NORMALIZATION_GROUPS]),
                 $orders
-            ),
+            )),
         ];
     }
 
@@ -170,20 +250,43 @@ final class OrderCheckoutService
      * (config/packages/doctrine.yaml) both nest as SAVEPOINTs inside ours, so a
      * failure in group N rolls back groups 1..N-1 too (orders AND debits).
      *
-     * @param Order[] $orders
+     * An order that costs something else than the checkout showed stops before its
+     * debit (CartChangedException); the other groups are still priced, so the answer
+     * names every changed order and the customer reviews the cart once. Price changes
+     * are reported before any other error of a later group: that error is about
+     * amounts the customer has not seen yet.
+     *
+     * @param Order[]           $orders
+     * @param array<?float>     $expectedTotals per order: the total the checkout showed, null = not checked
      */
-    private function persistAtomically(array $orders, User $user): void
+    private function persistAtomically(array $orders, array $expectedTotals, User $user): void
     {
         // Synthetic POST so the processor binds the user, forces status
         // new/draft and dispatches nothing (deferred), as for POST /orders.
         $operation = new Post(uriTemplate: '/orders/checkout', name: 'order_checkout');
-        $context = [OrderPriceProcessor::CONTEXT_DEFER_MESSAGES => true];
 
         $conn = $this->em->getConnection();
         $conn->beginTransaction();
         try {
-            foreach ($orders as $order) {
-                $this->orderPriceProcessor->process($order, $operation, [], $context);
+            $changed = [];
+            foreach ($orders as $index => $order) {
+                $context = [OrderPriceProcessor::CONTEXT_DEFER_MESSAGES => true];
+                if (($expectedTotals[$index] ?? null) !== null) {
+                    $context[OrderPriceProcessor::CONTEXT_EXPECTED_TOTAL] = $expectedTotals[$index];
+                }
+                try {
+                    $this->orderPriceProcessor->process($order, $operation, [], $context);
+                } catch (CartChangedException $e) {
+                    $changed[$index] = $e;
+                } catch (\Throwable $e) {
+                    if ($changed === []) {
+                        throw $e;
+                    }
+                    break;
+                }
+            }
+            if ($changed !== []) {
+                throw CartChangedException::forGroups($changed);
             }
             $conn->commit();
         } catch (\Throwable $e) {
@@ -204,6 +307,44 @@ final class OrderCheckoutService
             'checkout_reference' => $orders[0]->getCheckoutReference(),
             'order_ids' => array_map(static fn (Order $o): ?int => $o->getId(), $orders),
         ]);
+    }
+
+    /**
+     * MySQL named lock on user + cart, waiting up to app.checkout_lock_wait_seconds for
+     * a checkout of the same cart that is still running. Chosen over a unique key:
+     * the second request must not fail but answer with the first one's orders, and it
+     * can only see them once the first has committed; a unique-key clash would surface
+     * in the middle of the second request's flush (after its budget debit) and close
+     * the EntityManager. The lock lives in the database every web server shares and is
+     * freed by MySQL if the connection dies.
+     *
+     * @return string the lock's name, for unlockCart()
+     */
+    private function lockCart(User $user, string $cartKey): string
+    {
+        $name = self::CART_LOCK_PREFIX . $user->getId() . '_' . md5($cartKey);
+        $acquired = $this->em->getConnection()->fetchOne(
+            'SELECT GET_LOCK(:name, :wait)',
+            ['name' => $name, 'wait' => $this->cartLockWaitSeconds]
+        );
+        if ($acquired === null || $acquired === false) {
+            throw new \RuntimeException('The cart could not be locked for the checkout.');
+        }
+        if ((int) $acquired !== 1) {
+            throw new ConflictHttpException('This order is already being placed. Please check your orders before you try again.');
+        }
+
+        return $name;
+    }
+
+    private function unlockCart(string $name): void
+    {
+        try {
+            $this->em->getConnection()->fetchOne('SELECT RELEASE_LOCK(:name)', ['name' => $name]);
+        } catch (\Throwable $e) {
+            // MySQL frees it with the connection at the latest.
+            $this->logger->warning('Could not release the checkout lock', ['lock' => $name, 'error' => $e->getMessage()]);
+        }
     }
 
     /**
@@ -287,24 +428,30 @@ final class OrderCheckoutService
     }
 
     /**
+     * Adds the group's lines. A line whose product can no longer be ordered is not
+     * added but returned, so the caller can name every such line of the checkout at
+     * once: deleted, inactive (hidden from the shop) or, when placing, out of stock.
+     * Admins may order inactive and out-of-stock products, as on POST /orders.
+     *
      * @param mixed $items the group's "items" value, expected list<{product: IRI, quantity: int}>
+     *
+     * @return list<array{productId: int, partNo: ?string, name: ?string}> the unavailable lines
      */
-    private function addItems(Order $order, mixed $items, ?Client $onBehalfOf, string $label): void
+    private function addItems(Order $order, mixed $items, ?Client $onBehalfOf, bool $isDraft, string $label): array
     {
         if (!is_array($items) || $items === [] || !array_is_list($items)) {
             throw new BadRequestHttpException($label . '.items must be a non-empty array of {product, quantity}.');
         }
 
+        $isAdmin = $this->security->isGranted('ROLE_ADMIN');
+        $unavailable = [];
         foreach ($items as $i => $item) {
             $itemLabel = sprintf('%s.items[%d]', $label, $i);
             if (!is_array($item)) {
                 throw new BadRequestHttpException($itemLabel . ' must be an object.');
             }
 
-            $product = $this->resolveIri($item['product'] ?? null, Product::class, $itemLabel . '.product');
-            if ($product === null) {
-                throw new BadRequestHttpException($itemLabel . '.product is required.');
-            }
+            [$productId, $product] = $this->resolveProduct($item['product'] ?? null, $itemLabel . '.product');
 
             $quantity = $item['quantity'] ?? null;
             if (!is_int($quantity)) {
@@ -318,12 +465,53 @@ final class OrderCheckoutService
                 throw new BadRequestHttpException($itemLabel . '.quantity must be a positive integer.');
             }
 
+            if ($product === null) {
+                $unavailable[] = ['productId' => $productId, 'partNo' => null, 'name' => null];
+                continue;
+            }
+            if (!$isAdmin && (!$product->getIsActive() || (!$isDraft && !$product->getInStock()))) {
+                $unavailable[] = ProductsUnavailableException::describe($product);
+                continue;
+            }
+
             $orderItem = (new OrderItem())
                 ->setProduct($product)
                 ->setQuantity($quantity)
                 ->setOnBehalfOfClient($onBehalfOf);
             $order->addItem($orderItem);
         }
+
+        return $unavailable;
+    }
+
+    /**
+     * A line's product, looked up by the id in its IRI. Not through the IRI converter:
+     * that hides inactive products from customers ("Item not found"), and such a line
+     * must be reported as no longer available instead.
+     *
+     * @return array{0: int, 1: ?Product} the product id and the product, null when it no longer exists
+     */
+    private function resolveProduct(mixed $iri, string $field): array
+    {
+        if ($iri === null || $iri === '') {
+            throw new BadRequestHttpException($field . ' is required.');
+        }
+        if (!is_string($iri)) {
+            throw new BadRequestHttpException(sprintf('%s must be an IRI string (e.g. "/api/v1/products/1").', $field));
+        }
+
+        try {
+            $route = $this->iriRouter->match($iri);
+        } catch (RoutingException $e) {
+            throw new BadRequestHttpException(sprintf('%s: unknown resource "%s".', $field, $iri), $e);
+        }
+
+        $id = $route['id'] ?? null;
+        if (($route['_api_resource_class'] ?? null) !== Product::class || !is_string($id) || !ctype_digit($id)) {
+            throw new BadRequestHttpException(sprintf('%s must reference a Product, "%s" is not one.', $field, $iri));
+        }
+
+        return [(int) $id, $this->em->find(Product::class, (int) $id)];
     }
 
     /**
@@ -378,6 +566,43 @@ final class OrderCheckoutService
         }
 
         return $resource;
+    }
+
+    /**
+     * The cart's key (a UUID), or null when the caller sends none.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function readCartKey(array $payload): ?string
+    {
+        $value = $payload['cartKey'] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (!is_string($value) || !Uuid::isValid($value)) {
+            throw new BadRequestHttpException('"cartKey" must be a UUID or null.');
+        }
+
+        return strtolower($value);
+    }
+
+    /**
+     * The total the checkout showed for this group (net lines + delivery), or null
+     * when the caller sends none (then nothing is compared).
+     *
+     * @param array<string, mixed> $group
+     */
+    private function readExpectedTotal(array $group, string $label): ?float
+    {
+        $value = $group['expectedTotal'] ?? null;
+        if ($value === null) {
+            return null;
+        }
+        if (!is_int($value) && !is_float($value) && !(is_string($value) && is_numeric($value))) {
+            throw new BadRequestHttpException($label . '.expectedTotal must be a number or null.');
+        }
+
+        return (float) $value;
     }
 
     /** @param array<string, mixed> $data */
