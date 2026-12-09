@@ -5,6 +5,7 @@ namespace App\MessageHandler;
 use App\Message\OrderCreatedMessage;
 use App\Entity\Order;
 use App\Repository\OrderRepository;
+use App\Security\Roles;
 use App\Service\PriceCalculator;
 use App\Service\OrderLogService;
 use Symfony\Component\Mailer\MailerInterface;
@@ -281,12 +282,15 @@ class OrderCreatedMessageHandler
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
             ];
 
-            $htmlContent = $this->twig->render('emails/customer/order_confirmation.html.twig', $templateParams);
-
             foreach ($financeUsers as $financeUser) {
                 if (!$financeUser->getEmail()) {
                     continue;
                 }
+
+                // A finance-only account cannot log in: no link to an account it cannot open.
+                $htmlContent = $this->twig->render('emails/customer/order_confirmation.html.twig', $templateParams + [
+                    'show_account_link' => Roles::mayLogIn($financeUser->getRoles()),
+                ]);
 
                 $email = (new Email())
                     ->from(new Address($this->senderEmail, 'Starlinger Orders'))

@@ -1058,7 +1058,7 @@ class ImportProductionDataCommand extends Command
             };
         }
 
-        // Never produce a ROLE_USER-only account (can log in, can do nothing).
+        // Never produce a ROLE_USER-only account (it can do nothing, not even log in).
         return array_unique($recoRoles) ?: ['ROLE_CLIENT'];
     }
 

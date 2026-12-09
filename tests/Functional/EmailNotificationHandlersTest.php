@@ -160,6 +160,9 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         // The links point at the configured webshop URL, never at a request host.
         self::assertStringContainsString('https://shop.example.test/', (string) $this->mailTo($this->customer->getEmail())->getHtmlBody());
         self::assertStringNotContainsString('shop.example.test//', (string) $this->mailTo($this->customer->getEmail())->getHtmlBody());
+        // A finance-only account cannot log in: its mail has no link into an account.
+        self::assertStringNotContainsString('View order details', (string) $this->mailTo($finance->getEmail())->getHtmlBody());
+        self::assertStringContainsString('View order details', (string) $this->mailTo($this->customer->getEmail())->getHtmlBody());
 
         // The submission is written to the order history, then the confirmation that went out.
         $logs = $this->logs($order);
@@ -502,6 +505,15 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         $html = (string) $this->sent[0]->getHtmlBody();
         self::assertStringContainsString('https://shop.example.test/login', $html);
         self::assertStringNotContainsString('not-used-in-tests', $html, 'no password material in the mail');
+    }
+
+    public function testAccountCreatedMailIsNotSentToAnAccountThatCannotLogIn(): void
+    {
+        $finance = $this->makeUser('welcome-finance', ['ROLE_FINANCE'], $this->company);
+
+        $this->accountCreatedHandler()(new UserAccountCreatedMessage((int) $finance->getId()));
+
+        self::assertSame([], $this->sent);
     }
 
     public function testAccountCreatedMailIsNotSentForAnUnknownUser(): void

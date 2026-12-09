@@ -60,7 +60,9 @@
                 {% endfor %}
             </div>
 
+            {% if show_account_link ?? true %}
             <p>You can follow the progress of your order in your account: <a href="{{ base_url }}/customer/orders/{{ order.id }}">View order details</a></p>
+            {% endif %}
 
             <p>We will keep you updated on the status of your order. If you have any questions, please don't hesitate to contact our support team at <a href="mailto:{{ supportEmail ?? 'support@starlinger.com' }}">{{ supportEmail ?? 'support@starlinger.com' }}</a>{% if supportPhone %} or call us at {{ supportPhone }}{% endif %}.</p>
 

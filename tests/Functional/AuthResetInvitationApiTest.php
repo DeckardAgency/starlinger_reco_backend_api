@@ -394,7 +394,6 @@ final class AuthResetInvitationApiTest extends WebTestCase
     {
         yield 'customer' => [['ROLE_CLIENT']];
         yield 'client admin' => [['ROLE_CLIENT_ADMIN']];
-        yield 'finance' => [['ROLE_FINANCE']];
     }
 
     /** @param string[] $roles */
@@ -497,8 +496,44 @@ final class AuthResetInvitationApiTest extends WebTestCase
     public static function rolesThatMayNotInvite(): iterable
     {
         yield 'customer' => [['ROLE_CLIENT']];
-        yield 'finance' => [['ROLE_FINANCE']];
         yield 'client agent' => [['ROLE_CLIENT', 'ROLE_USER_CLIENT_AGENT']];
+    }
+
+    public function testAFinanceAccountIsCreatedWithoutAPasswordAndNeverInvited(): void
+    {
+        $company = $this->makeClient('A');
+        $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
+
+        // An invitation would ask for a password the account can never use.
+        $invited = $this->invite($admin, 'finance', ['ROLE_FINANCE'], $company->getId());
+        self::assertSame(400, $invited['status'], json_encode($invited['body']));
+        self::assertStringContainsString('cannot log in', (string) $invited['body']['detail']);
+        self::assertNull($this->invitation('finance'));
+
+        // Created directly, it needs no password; one nobody knows is stored.
+        $created = $this->asUser($admin, 'POST', '/api/v1/users', [
+            'email' => $this->email('finance'),
+            'firstName' => 'Fin',
+            'lastName' => 'Ance',
+            'roles' => ['ROLE_FINANCE'],
+            'client' => '/api/v1/clients/' . $company->getId(),
+        ]);
+        self::assertSame(201, $created['status'], json_encode($created['body']));
+        $this->em->clear();
+        $finance = $this->em->getRepository(User::class)->findOneBy(['email' => $this->email('finance')]);
+        self::assertNotNull($finance?->getPassword());
+        self::assertSame(401, $this->login($this->email('finance'), self::PASSWORD)['status']);
+
+        // Every account that logs in still needs one.
+        $customer = $this->asUser($admin, 'POST', '/api/v1/users', [
+            'email' => $this->email('customer'),
+            'firstName' => 'Cus',
+            'lastName' => 'Tomer',
+            'roles' => ['ROLE_CLIENT'],
+            'client' => '/api/v1/clients/' . $company->getId(),
+        ]);
+        self::assertSame(422, $customer['status'], json_encode($customer['body']));
+        self::assertSame('plainPassword', $customer['body']['violations'][0]['propertyPath'] ?? null);
     }
 
     /** @param string[] $roles */

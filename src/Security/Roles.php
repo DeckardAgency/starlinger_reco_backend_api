@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Security;
 
 /**
- * Role vocabulary. ROLE_USER only means "authenticated": a user whose stored roles
- * contain none of the FUNCTIONAL roles can log in but cannot do anything (no cart,
- * no orders, no notifications), so such accounts must never be created.
+ * Role vocabulary. ROLE_USER only means "authenticated". Only the SHOP roles may log
+ * in (mayLogIn()): ROLE_FINANCE is an e-mail recipient for its company's orders and
+ * never logs in, and an account with none of the FUNCTIONAL roles can do nothing at
+ * all, so such accounts must never be created.
  */
 final class Roles
 {
@@ -56,6 +57,18 @@ final class Roles
     public static function canShop(array $roles): bool
     {
         return array_intersect($roles, self::SHOP) !== [];
+    }
+
+    /**
+     * Whether an account may log in or keep a session: the roles that work in the
+     * webshop or the admin app. Finance-only and role-less accounts are refused by
+     * UserChecker like a wrong password; finance still receives the order e-mails.
+     *
+     * @param string[] $roles
+     */
+    public static function mayLogIn(array $roles): bool
+    {
+        return self::canShop($roles);
     }
 
     /** @param string[] $roles */

@@ -64,6 +64,12 @@ final  class UserPasswordHasher implements ProcessorInterface
             }
         }
 
+        // Only an account that cannot log in (finance) may be created without a password
+        // (User::$plainPassword): it gets a random one nobody knows.
+        if ($previous === null && !$data->getPlainPassword()) {
+            $data->setPassword($this->passwordHasher->hashPassword($data, bin2hex(random_bytes(32))));
+        }
+
         if (!$data->getPlainPassword()) {
             $data->eraseCredentials();
 

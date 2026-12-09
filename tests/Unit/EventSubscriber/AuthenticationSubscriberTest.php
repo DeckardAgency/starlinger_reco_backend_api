@@ -119,6 +119,16 @@ final class AuthenticationSubscriberTest extends TestCase
         );
     }
 
+    public function testAFinanceLoginIsRecordedWithItsReasonAndAnsweredGenerically(): void
+    {
+        $this->knownUser('finance@example.test')->setRoles(['ROLE_FINANCE']);
+
+        $event = $this->failedLogin('finance@example.test');
+
+        $this->assertGenericResponse($event);
+        self::assertSame('no_login_role', $this->audited[0]['context']['reason']);
+    }
+
     public function testFifthFailureLocksTheAccountForThirtyMinutes(): void
     {
         $user = $this->knownUser('jane@example.test');
@@ -256,7 +266,7 @@ final class AuthenticationSubscriberTest extends TestCase
 
     private function knownUser(string $email): User
     {
-        return $this->users[$email] = (new User())->setId(5)->setEmail($email);
+        return $this->users[$email] = (new User())->setId(5)->setEmail($email)->setRoles(['ROLE_CLIENT']);
     }
 
     private function failedLogin(?string $username, ?string $rawBody = null): AuthenticationFailureEvent

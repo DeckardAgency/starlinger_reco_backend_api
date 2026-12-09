@@ -216,7 +216,8 @@ final class OrderLifecycleTransitionApiTest extends WebTestCase
                 continue;
             }
 
-            self::assertSame(403, $r['status'], $label . ': ' . json_encode($r['body']));
+            // A finance account has no session at all (401); the others are refused the change.
+            self::assertSame($isFinance ? 401 : 403, $r['status'], $label . ': ' . json_encode($r['body']));
             self::assertSame($from, $row['status'], $label . ': the status is unchanged');
             self::assertSame($openBefore, $this->amountSpent($this->company), $label . ': the budget is unchanged');
             self::assertNull($row['cancelled_at'], $label);

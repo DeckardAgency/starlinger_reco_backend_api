@@ -13,7 +13,7 @@ use Symfony\Component\PropertyInfo\Type;
 
 /**
  * `?hasRole=false` lists users whose stored roles contain none of Roles::FUNCTIONAL:
- * accounts that can sign in but cannot use the webshop. `?hasRole=true` is the
+ * accounts that can neither sign in nor use the webshop. `?hasRole=true` is the
  * complement.
  */
 final class NoRoleFilter extends AbstractFilter
@@ -56,7 +56,7 @@ final class NoRoleFilter extends AbstractFilter
                 'property' => 'hasRole',
                 'type' => Type::BUILTIN_TYPE_BOOL,
                 'required' => false,
-                'description' => 'false: users without any functional role (can sign in, cannot use the webshop); true: users with one',
+                'description' => 'false: users without any functional role (cannot sign in); true: users with one',
                 'openapi' => ['example' => 'false', 'allowReserved' => false, 'allowEmptyValue' => false, 'explode' => false],
             ],
         ];

@@ -259,9 +259,10 @@ final class OrderLifecycleDraftApiTest extends WebTestCase
         $this->em->flush();
         $id = (int) $this->createDraft($this->customer, 1)['body']['id'];
 
-        self::assertSame(403, $this->createDraft($finance, 1)['status']);
-        self::assertSame(403, $this->request('POST', '/api/v1/orders/' . $id . '/save-draft', $finance, [])['status']);
-        self::assertSame(403, $this->request('POST', '/api/v1/orders/' . $id . '/submit', $finance, [])['status']);
+        // A finance account has no session at all (it only receives e-mails): 401.
+        self::assertSame(401, $this->createDraft($finance, 1)['status']);
+        self::assertSame(401, $this->request('POST', '/api/v1/orders/' . $id . '/save-draft', $finance, [])['status']);
+        self::assertSame(401, $this->request('POST', '/api/v1/orders/' . $id . '/submit', $finance, [])['status']);
         self::assertSame('draft', $this->orderRow($id)['status']);
     }
 

@@ -272,11 +272,11 @@ Defined in `src/Security/Roles.php` and enforced in
 
 | Role | Meaning |
 |------|---------|
-| `ROLE_USER` | Authenticated, nothing more. Every user has it. An account needs at least one of the roles below. |
+| `ROLE_USER` | Authenticated, nothing more. Every user has it. An account needs at least one of the roles below; with none of them it cannot log in. |
 | `ROLE_CLIENT` | Webshop customer: cart, orders, addresses and support tickets of the own company. |
 | `ROLE_CLIENT_ADMIN` | Customer who also manages the users and invitations of the own company. |
 | `ROLE_USER_CLIENT_AGENT` | User of an agent company; orders on behalf of the client companies that company manages. |
-| `ROLE_FINANCE` | Receives the order e-mails of the own company. Reads the orders of the own company; cannot place, draft or submit orders. |
+| `ROLE_FINANCE` | Receives the order e-mails of the own company and nothing else: an account with only this role cannot log in. It is created without a password and is never invited. Together with a shop role the account logs in with that role's rights. |
 | `ROLE_ADMIN` | Starlinger staff: master data, pricing, all clients and orders, exports. |
 
 ## DHL Express booking

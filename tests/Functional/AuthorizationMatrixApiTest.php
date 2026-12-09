@@ -60,7 +60,8 @@ use Symfony\Component\Routing\RouterInterface;
  *  - anonymous:   no credentials;
  *  - client:      ROLE_CLIENT of client A, owner of the fixture order, draft and ticket;
  *  - clientAdmin: ROLE_CLIENT_ADMIN of client A;
- *  - finance:     ROLE_FINANCE of client A (notification-only role, no webshop writes);
+ *  - finance:     ROLE_FINANCE of client A: receives order e-mails and may not log in,
+ *                 so its token is refused (401) wherever credentials are checked;
  *  - agent:       ROLE_USER_CLIENT_AGENT of an agent company that manages client A;
  *  - admin:       ROLE_ADMIN without a client.
  *
@@ -86,11 +87,11 @@ final class AuthorizationMatrixApiTest extends WebTestCase
      */
     private const OK = 'authorized';
 
-    private const READ_ANY_USER = [401, 200, 200, 200, 200, 200];
-    private const READ_ADMIN = [401, 403, 403, 403, 403, 200];
-    private const CREATE_ADMIN = [401, 403, 403, 403, 403, 201];
-    private const UPDATE_ADMIN = [401, 403, 403, 403, 403, 200];
-    private const DELETE_ADMIN = [401, 403, 403, 403, 403, 204];
+    private const READ_ANY_USER = [401, 200, 200, 401, 200, 200];
+    private const READ_ADMIN = [401, 403, 403, 401, 403, 200];
+    private const CREATE_ADMIN = [401, 403, 403, 401, 403, 201];
+    private const UPDATE_ADMIN = [401, 403, 403, 401, 403, 200];
+    private const DELETE_ADMIN = [401, 403, 403, 401, 403, 204];
     /** Public endpoint: the same answer with or without credentials. */
     private const PUBLIC_200 = [200, 200, 200, 200, 200, 200];
     private const PUBLIC_400 = [400, 400, 400, 400, 400, 400];
@@ -108,10 +109,10 @@ final class AuthorizationMatrixApiTest extends WebTestCase
     private const MATRIX = [
         // --- addresses -----------------------------------------------------------------
         '_api_/addresses{._format}_get_collection' => ['GET', '/api/v1/addresses', null, self::READ_ANY_USER],
-        '_api_/addresses{._format}_post' => ['POST', '/api/v1/addresses', 'address', [401, 201, 201, 403, 403, 201]],
+        '_api_/addresses{._format}_post' => ['POST', '/api/v1/addresses', 'address', [401, 201, 201, 401, 403, 201]],
         '_api_/addresses/{id}{._format}_get' => ['GET', '/api/v1/addresses/{address}', null, self::READ_ANY_USER],
-        '_api_/addresses/{id}{._format}_patch' => ['PATCH', '/api/v1/addresses/{address}', ['city' => 'Matrix City'], [401, 200, 200, 403, 403, 200]],
-        '_api_/addresses/{id}{._format}_delete' => ['DELETE', '/api/v1/addresses/{+address}', null, [401, 204, 204, 403, 403, 204]],
+        '_api_/addresses/{id}{._format}_patch' => ['PATCH', '/api/v1/addresses/{address}', ['city' => 'Matrix City'], [401, 200, 200, 401, 403, 200]],
+        '_api_/addresses/{id}{._format}_delete' => ['DELETE', '/api/v1/addresses/{+address}', null, [401, 204, 204, 401, 403, 204]],
         '_api_/clients/{clientId}/addresses_get_collection' => ['GET', '/api/v1/clients/{clientA}/addresses', null, self::READ_ANY_USER],
         '_api_/clients/{clientId}/addresses_post' => ['POST', '/api/v1/clients/{clientA}/addresses', 'address', self::CREATE_ADMIN],
 
@@ -119,20 +120,20 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/clients{._format}_get_collection' => ['GET', '/api/v1/clients', null, self::READ_ANY_USER],
         '_api_/clients{._format}_post' => ['POST', '/api/v1/clients', 'client', self::CREATE_ADMIN],
         // The agent reads its managed clients through /agent/managed-clients, not here.
-        '_api_/clients/{id}{._format}_get' => ['GET', '/api/v1/clients/{clientA}', null, [401, 200, 200, 200, 403, 200]],
+        '_api_/clients/{id}{._format}_get' => ['GET', '/api/v1/clients/{clientA}', null, [401, 200, 200, 401, 403, 200]],
         '_api_/clients/{id}{._format}_patch' => ['PATCH', '/api/v1/clients/{clientA}', ['description' => 'Matrix'], self::UPDATE_ADMIN],
         '_api_/clients/{id}{._format}_delete' => ['DELETE', '/api/v1/clients/{+newClient}', null, self::DELETE_ADMIN],
-        'agent_managed_clients' => ['GET', '/api/v1/agent/managed-clients', null, [401, 403, 403, 403, 200, 403]],
+        'agent_managed_clients' => ['GET', '/api/v1/agent/managed-clients', null, [401, 403, 403, 401, 200, 403]],
         'clients_export_excel' => ['GET', '/api/clients/export/excel', null, self::READ_ADMIN],
 
         // --- client product prices -----------------------------------------------------
         '_api_/client_product_prices{._format}_get_collection' => ['GET', '/api/v1/client_product_prices', null, self::READ_ANY_USER],
         '_api_/client_product_prices{._format}_post' => ['POST', '/api/v1/client_product_prices', 'clientProductPrice', self::CREATE_ADMIN],
-        '_api_/client_product_prices/{id}{._format}_get' => ['GET', '/api/v1/client_product_prices/{clientProductPrice}', null, [401, 200, 200, 200, 404, 200]],
+        '_api_/client_product_prices/{id}{._format}_get' => ['GET', '/api/v1/client_product_prices/{clientProductPrice}', null, [401, 200, 200, 401, 404, 200]],
         '_api_/client_product_prices/{id}{._format}_patch' => ['PATCH', '/api/v1/client_product_prices/{clientProductPrice}', ['price' => 6.5], self::UPDATE_ADMIN],
         '_api_/client_product_prices/{id}{._format}_delete' => ['DELETE', '/api/v1/client_product_prices/{+clientProductPrice}', null, self::DELETE_ADMIN],
-        'api_client_products' => ['GET', '/api/v1/client/{clientA}/products', null, [401, 200, 200, 200, 403, 200]],
-        'api_current_client_products' => ['GET', '/api/v1/client/products', null, [401, 200, 200, 200, 200, 403]],
+        'api_client_products' => ['GET', '/api/v1/client/{clientA}/products', null, [401, 200, 200, 401, 403, 200]],
+        'api_current_client_products' => ['GET', '/api/v1/client/products', null, [401, 200, 200, 401, 200, 403]],
         'api_set_client_product_price' => ['POST', '/api/v1/client/{clientA}/products/{product}/price', ['price' => 7.5], self::UPDATE_ADMIN],
 
         // --- master data: only admins write. The webshop reads countries, delivery and
@@ -251,7 +252,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'api_documentation_categories' => ['GET', '/api/v1/documentations/categories', null, self::READ_ANY_USER],
         // An upload without a file: admins get past the access check to the 400.
         // No file part: an admin reaches the upload check (400); the upload itself is in UploadApiTest.
-        'documentation_upload_media' => ['POST', '/api/v1/documentations/{documentation}/media', null, [401, 403, 403, 403, 403, 400]],
+        'documentation_upload_media' => ['POST', '/api/v1/documentations/{documentation}/media', null, [401, 403, 403, 401, 403, 400]],
         'documentation_get_media' => ['GET', '/api/v1/documentations/{documentation}/media', null, self::READ_ANY_USER],
         'documentation_delete_media' => ['DELETE', '/api/v1/documentations/{documentation}/media/{+documentationMedia}', null, self::DELETE_ADMIN],
 
@@ -259,85 +260,85 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/media_items/{id}{._format}_get' => ['GET', '/api/v1/media_items/{mediaItem}', null, self::READ_ADMIN],
         '_api_/media_items{._format}_get_collection' => ['GET', '/api/v1/media_items', null, self::READ_ADMIN],
         // An upload without a file: admins get past the access check to the 400.
-        '_api_/media_items{._format}_post' => ['POST', '/api/v1/media_items', null, [401, 403, 403, 403, 403, 400]],
+        '_api_/media_items{._format}_post' => ['POST', '/api/v1/media_items', null, [401, 403, 403, 401, 403, 400]],
         '_api_/media_items/{id}{._format}_delete' => ['DELETE', '/api/v1/media_items/{+mediaItem}', null, self::DELETE_ADMIN],
         '_api_/media_items/{id}{._format}_patch' => ['PATCH', '/api/v1/media_items/{mediaItem}', ['filename' => 'matrix.jpg'], self::UPDATE_ADMIN],
 
         // --- orders --------------------------------------------------------------------
-        '_api_/orders/{id}{._format}_get' => ['GET', '/api/v1/orders/{order}', null, [401, 200, 200, 200, 404, 200]],
+        '_api_/orders/{id}{._format}_get' => ['GET', '/api/v1/orders/{order}', null, [401, 200, 200, 401, 404, 200]],
         '_api_/orders{._format}_get_collection' => ['GET', '/api/v1/orders', null, self::READ_ANY_USER],
         // Self-scoped exports: everyone gets a file with the orders they may see.
         '_api_/orders/export/excel_get_collection' => ['GET', '/api/v1/orders/export/excel', null, self::READ_ANY_USER],
         'orders_export_excel' => ['GET', '/api/orders/export/excel', null, self::READ_ANY_USER],
         // The PDF follows the order itself: whoever may read the order may read its PDF.
-        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, 200, 200, 200, 404, 200]],
-        '_api_/orders{._format}_post' => ['POST', '/api/v1/orders', 'order', [401, 201, 201, 403, 201, 201]],
-        '_api_/orders/{id}{._format}_patch' => ['PATCH', '/api/v1/orders/{draft}', ['notes' => 'Matrix'], [401, 200, 200, 403, 404, 200]],
-        '_api_/orders/{id}{._format}_delete' => ['DELETE', '/api/v1/orders/{+draft}', null, [401, 204, 204, 403, 404, 204]],
-        'order_checkout' => ['POST', '/api/v1/orders/checkout', 'checkout', [401, 201, 201, 403, 201, 201]],
+        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, 200, 200, 401, 404, 200]],
+        '_api_/orders{._format}_post' => ['POST', '/api/v1/orders', 'order', [401, 201, 201, 401, 201, 201]],
+        '_api_/orders/{id}{._format}_patch' => ['PATCH', '/api/v1/orders/{draft}', ['notes' => 'Matrix'], [401, 200, 200, 401, 404, 200]],
+        '_api_/orders/{id}{._format}_delete' => ['DELETE', '/api/v1/orders/{+draft}', null, [401, 204, 204, 401, 404, 204]],
+        'order_checkout' => ['POST', '/api/v1/orders/checkout', 'checkout', [401, 201, 201, 401, 201, 201]],
         '_api_/drafts_get_collection' => ['GET', '/api/v1/drafts', null, self::READ_ANY_USER],
         // Drafts are personal: only the user who owns the draft may save or submit it.
         // Only the draft's own user (client); everybody else who passes the role check gets
         // the answer of a missing id, so existing order ids cannot be counted.
-        '_api_/orders/{id}/save-draft_post' => ['POST', '/api/v1/orders/{draft}/save-draft', [], [401, 201, 404, 403, 404, 404]],
-        '_api_/orders/{id}/submit_post' => ['POST', '/api/v1/orders/{+draft}/submit', [], [401, 201, 404, 403, 404, 404]],
+        '_api_/orders/{id}/save-draft_post' => ['POST', '/api/v1/orders/{draft}/save-draft', [], [401, 201, 404, 401, 404, 404]],
+        '_api_/orders/{id}/submit_post' => ['POST', '/api/v1/orders/{+draft}/submit', [], [401, 201, 404, 401, 404, 404]],
         // No carrier is called for an order without a tracking number.
         'order_tracking_refresh' => ['POST', '/api/v1/orders/{order}/tracking/refresh', null, self::UPDATE_ADMIN],
 
-        '_api_/order_items/{id}{._format}_get' => ['GET', '/api/v1/order_items/{orderItem}', null, [401, 200, 200, 200, 404, 200]],
+        '_api_/order_items/{id}{._format}_get' => ['GET', '/api/v1/order_items/{orderItem}', null, [401, 200, 200, 401, 404, 200]],
         '_api_/order_items{._format}_get_collection' => ['GET', '/api/v1/order_items', null, self::READ_ANY_USER],
-        '_api_/order_logs/{id}{._format}_get' => ['GET', '/api/v1/order_logs/{orderLog}', null, [401, 200, 200, 200, 404, 200]],
+        '_api_/order_logs/{id}{._format}_get' => ['GET', '/api/v1/order_logs/{orderLog}', null, [401, 200, 200, 401, 404, 200]],
         '_api_/order_logs{._format}_get_collection' => ['GET', '/api/v1/order_logs', null, self::READ_ANY_USER],
         // No document is stored for the fixture order: whoever may read the order gets
         // "document not found", the agent "order not found". The download of a stored
         // confirmation by its owner and by another company is in ErpIntegrationApiTest.
-        'order_document_download' => ['GET', '/api/v1/orders/{order}/documents/999999999', null, [401, 404, 404, 404, 404, 404]],
+        'order_document_download' => ['GET', '/api/v1/orders/{order}/documents/999999999', null, [401, 404, 404, 401, 404, 404]],
 
         // --- DHL Express shipments and the ERP handoff: admin tools ---------------------
         '_api_/dhl_shipments{._format}_get_collection' => ['GET', '/api/v1/dhl_shipments', null, self::READ_ADMIN],
         '_api_/dhl_shipments/{id}{._format}_get' => ['GET', '/api/v1/dhl_shipments/{dhlShipment}', null, self::READ_ADMIN],
         // The fixture shipment has no stored label: admins get past the access check to the 404.
-        'dhl_shipment_document' => ['GET', '/api/v1/dhl_shipments/{dhlShipment}/documents/label', null, [401, 403, 403, 403, 403, 404]],
-        'order_dhl_shipment_prefill' => ['GET', '/api/v1/orders/{order}/dhl-shipment/prefill', null, [401, 403, 403, 403, 403, 200]],
+        'dhl_shipment_document' => ['GET', '/api/v1/dhl_shipments/{dhlShipment}/documents/label', null, [401, 403, 403, 401, 403, 404]],
+        'order_dhl_shipment_prefill' => ['GET', '/api/v1/orders/{order}/dhl-shipment/prefill', null, [401, 403, 403, 401, 403, 200]],
         'order_erp_show' => ['GET', '/api/v1/orders/{order}/erp', null, self::READ_ADMIN],
         // Booking, pickup, cancelling and sending to the ERP call the carrier or the
         // middleware. An id that does not exist shows the access check without a call.
-        'order_dhl_shipment_book' => ['POST', '/api/v1/orders/999999999/dhl-shipments', [], [401, 403, 403, 403, 403, 404]],
-        'dhl_shipment_pickup_book' => ['POST', '/api/v1/dhl_shipments/999999999/pickup', [], [401, 403, 403, 403, 403, 404]],
-        'dhl_shipment_pickup_cancel' => ['DELETE', '/api/v1/dhl_shipments/999999999/pickup', null, [401, 403, 403, 403, 403, 404]],
-        'dhl_shipment_cancel' => ['POST', '/api/v1/dhl_shipments/999999999/cancel', [], [401, 403, 403, 403, 403, 404]],
-        'order_erp_send' => ['POST', '/api/v1/orders/999999999/erp/send', [], [401, 403, 403, 403, 403, 404]],
+        'order_dhl_shipment_book' => ['POST', '/api/v1/orders/999999999/dhl-shipments', [], [401, 403, 403, 401, 403, 404]],
+        'dhl_shipment_pickup_book' => ['POST', '/api/v1/dhl_shipments/999999999/pickup', [], [401, 403, 403, 401, 403, 404]],
+        'dhl_shipment_pickup_cancel' => ['DELETE', '/api/v1/dhl_shipments/999999999/pickup', null, [401, 403, 403, 401, 403, 404]],
+        'dhl_shipment_cancel' => ['POST', '/api/v1/dhl_shipments/999999999/cancel', [], [401, 403, 403, 401, 403, 404]],
+        'order_erp_send' => ['POST', '/api/v1/orders/999999999/erp/send', [], [401, 403, 403, 401, 403, 404]],
 
         '_api_/tracking_events{._format}_get_collection' => ['GET', '/api/v1/tracking_events', null, self::READ_ANY_USER],
-        '_api_/tracking_events/{id}{._format}_get' => ['GET', '/api/v1/tracking_events/{trackingEvent}', null, [401, 200, 200, 200, 404, 200]],
+        '_api_/tracking_events/{id}{._format}_get' => ['GET', '/api/v1/tracking_events/{trackingEvent}', null, [401, 200, 200, 401, 404, 200]],
         '_api_/tracking_events{._format}_post' => ['POST', '/api/v1/tracking_events', 'trackingEvent', self::CREATE_ADMIN],
-        '_api_/tracking_events/{id}{._format}_delete' => ['DELETE', '/api/v1/tracking_events/{+trackingEvent}', null, [401, 403, 403, 403, 404, 204]],
+        '_api_/tracking_events/{id}{._format}_delete' => ['DELETE', '/api/v1/tracking_events/{+trackingEvent}', null, [401, 403, 403, 401, 404, 204]],
 
         // --- support tickets -----------------------------------------------------------
-        '_api_/support_tickets/{id}{._format}_get' => ['GET', '/api/v1/support_tickets/{ticket}', null, [401, 200, 200, 200, 404, 200]],
+        '_api_/support_tickets/{id}{._format}_get' => ['GET', '/api/v1/support_tickets/{ticket}', null, [401, 200, 200, 401, 404, 200]],
         '_api_/support_tickets{._format}_get_collection' => ['GET', '/api/v1/support_tickets', null, self::READ_ANY_USER],
-        '_api_/support_tickets{._format}_post' => ['POST', '/api/v1/support_tickets', 'form:ticket', [401, 201, 201, 403, 403, 201]],
-        '_api_/support_tickets/{id}{._format}_patch' => ['PATCH', '/api/v1/support_tickets/{ticket}', ['status' => 'open'], [401, 200, 200, 403, 403, 200]],
+        '_api_/support_tickets{._format}_post' => ['POST', '/api/v1/support_tickets', 'form:ticket', [401, 201, 201, 401, 403, 201]],
+        '_api_/support_tickets/{id}{._format}_patch' => ['PATCH', '/api/v1/support_tickets/{ticket}', ['status' => 'open'], [401, 200, 200, 401, 403, 200]],
         // The fixture ticket has no attachment; who may download one is in IsolationSupportTicketsApiTest.
-        'support_ticket_attachment' => ['GET', '/api/v1/support_tickets/{ticket}/attachment', null, [401, 404, 404, 404, 404, 404]],
+        'support_ticket_attachment' => ['GET', '/api/v1/support_tickets/{ticket}/attachment', null, [401, 404, 404, 401, 404, 404]],
 
         // --- users and invitations -----------------------------------------------------
-        '_api_/users{._format}_get_collection' => ['GET', '/api/v1/users', null, [401, 200, 200, 403, 200, 200]],
-        '_api_/users{._format}_post' => ['POST', '/api/v1/users', 'user', [401, 403, 201, 403, 403, 201]],
+        '_api_/users{._format}_get_collection' => ['GET', '/api/v1/users', null, [401, 200, 200, 401, 200, 200]],
+        '_api_/users{._format}_post' => ['POST', '/api/v1/users', 'user', [401, 403, 201, 401, 403, 201]],
         // {user} is a colleague of the client-A actors; reading yourself is the next row.
-        '_api_/users/{id}{._format}_get' => ['GET', '/api/v1/users/{user}', null, [401, 403, 200, 403, 404, 200]],
-        '_api_/users/{id}{._format}_get | self' => ['GET', '/api/v1/users/{self}', null, [401, 200, 200, 200, 200, 200]],
-        '_api_/users/{id}{._format}_patch' => ['PATCH', '/api/v1/users/{user}', ['phoneNumber' => '+43 1 000'], [401, 403, 200, 403, 404, 200]],
-        '_api_/users/{id}{._format}_patch | self' => ['PATCH', '/api/v1/users/{self}', ['phoneNumber' => '+43 1 000'], [401, 200, 200, 200, 200, 200]],
-        '_api_/users/{id}{._format}_delete' => ['DELETE', '/api/v1/users/{+user}', null, [401, 403, 204, 403, 404, 204]],
+        '_api_/users/{id}{._format}_get' => ['GET', '/api/v1/users/{user}', null, [401, 403, 200, 401, 404, 200]],
+        '_api_/users/{id}{._format}_get | self' => ['GET', '/api/v1/users/{self}', null, [401, 200, 200, 401, 200, 200]],
+        '_api_/users/{id}{._format}_patch' => ['PATCH', '/api/v1/users/{user}', ['phoneNumber' => '+43 1 000'], [401, 403, 200, 401, 404, 200]],
+        '_api_/users/{id}{._format}_patch | self' => ['PATCH', '/api/v1/users/{self}', ['phoneNumber' => '+43 1 000'], [401, 200, 200, 401, 200, 200]],
+        '_api_/users/{id}{._format}_delete' => ['DELETE', '/api/v1/users/{+user}', null, [401, 403, 204, 401, 404, 204]],
         'users_export_excel' => ['GET', '/api/users/export/excel', null, self::READ_ADMIN],
         'admin_request_password_reset' => ['POST', '/api/admin/users/{+user}/request-password-reset', null, self::UPDATE_ADMIN],
         'admin_get_password_reset_history' => ['GET', '/api/admin/users/{user}/password-reset-history', null, self::READ_ADMIN],
 
-        '_api_/user_invitations{._format}_get_collection' => ['GET', '/api/v1/user_invitations', null, [401, 403, 200, 403, 403, 200]],
-        '_api_/user_invitations{._format}_post' => ['POST', '/api/v1/user_invitations', 'invitation', [401, 403, 201, 403, 403, 201]],
-        '_api_/user_invitations/{id}{._format}_get' => ['GET', '/api/v1/user_invitations/{invitation}', null, [401, 403, 200, 403, 404, 200]],
-        '_api_/user_invitations/{id}{._format}_delete' => ['DELETE', '/api/v1/user_invitations/{+invitation}', null, [401, 403, 204, 403, 403, 204]],
+        '_api_/user_invitations{._format}_get_collection' => ['GET', '/api/v1/user_invitations', null, [401, 403, 200, 401, 403, 200]],
+        '_api_/user_invitations{._format}_post' => ['POST', '/api/v1/user_invitations', 'invitation', [401, 403, 201, 401, 403, 201]],
+        '_api_/user_invitations/{id}{._format}_get' => ['GET', '/api/v1/user_invitations/{invitation}', null, [401, 403, 200, 401, 404, 200]],
+        '_api_/user_invitations/{id}{._format}_delete' => ['DELETE', '/api/v1/user_invitations/{+invitation}', null, [401, 403, 204, 401, 403, 204]],
 
         // --- dashboard and profile -----------------------------------------------------
         '_api_/dashboard/performance_get' => ['GET', '/api/v1/dashboard/performance', null, self::READ_ANY_USER],
@@ -582,7 +583,7 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         $stored = [];
 
         try {
-            foreach (['client', 'finance', 'agent'] as $actor) {
+            foreach (['client', 'clientAdmin', 'agent'] as $actor) {
                 $path = tempnam(sys_get_temp_dir(), 'am');
                 file_put_contents($path, 'authorization matrix ' . self::$suffix);
                 $file = new UploadedFile($path, 'am-' . self::$suffix . '.txt', 'text/plain', null, true);

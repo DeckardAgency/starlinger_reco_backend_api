@@ -166,21 +166,9 @@ final class IsolationSupportTicketsApiTest extends IsolationTestCase
         self::assertStringContainsString('Spoofed ' . $this->key, $listA['raw']);
     }
 
-    public function testFinanceRoleCannotOpenOrChangeTickets(): void
-    {
-        $before = (int) $this->dbValue('SELECT COUNT(*) FROM support_ticket');
-        $open = $this->request('POST', '/api/v1/support_tickets', $this->financeA, ['subject' => 'Finance ' . $this->key, 'message' => 'A long enough message.'], 'multipart/form-data');
-        self::assertSame(403, $open['status'], 'opening a ticket');
-        self::assertSame($before, (int) $this->dbValue('SELECT COUNT(*) FROM support_ticket'));
-
-        $response = $this->request('PATCH', $this->iri('support_tickets', $this->ticketA), $this->financeA, ['status' => 'closed']);
-        self::assertSame(403, $response['status'], 'changing a ticket');
-        self::assertSame('open', $this->dbValue('SELECT status FROM support_ticket WHERE id = :id', ['id' => $this->ticketA->getId()]));
-    }
-
     /** @return array<string, User> */
     private function companyAUsers(): array
     {
-        return ['user' => $this->userA, 'client admin' => $this->adminA, 'finance' => $this->financeA];
+        return ['user' => $this->userA, 'client admin' => $this->adminA];
     }
 }

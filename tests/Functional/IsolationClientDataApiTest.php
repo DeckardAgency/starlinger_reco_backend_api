@@ -82,9 +82,6 @@ final class IsolationClientDataApiTest extends IsolationTestCase
         $own = $this->request('PATCH', $this->iri('addresses', $this->addressA), $this->userA, ['city' => 'Changed']);
         self::assertSame(200, $own['status'], json_encode($own['body']));
         self::assertSame('Changed', $this->dbValue('SELECT city FROM address WHERE id = :id', ['id' => $this->addressA->getId()]));
-
-        // The finance role reads addresses but does not write them.
-        self::assertSame(403, $this->request('PATCH', $this->iri('addresses', $this->addressA), $this->financeA, ['city' => 'Finance'])['status']);
     }
 
     public function testAddressCannotBeAttachedToAnotherCompany(): void
@@ -188,9 +185,25 @@ final class IsolationClientDataApiTest extends IsolationTestCase
         self::assertSame([$this->userB->getId()], $this->ids($admin));
     }
 
-    public function testFinanceRoleCannotListUsers(): void
+    /**
+     * Finance receives its company's order e-mails and nothing else: a token issued
+     * to it (before a role change, say) reads nothing of the company.
+     */
+    public function testFinanceAccountReadsNothingOfItsCompany(): void
     {
-        self::assertSame(403, $this->get('/api/v1/users', $this->financeA)['status']);
+        $urls = [
+            '/api/v1/users',
+            '/api/v1/orders',
+            '/api/orders/export/excel',
+            '/api/v1/addresses',
+            '/api/v1/client_product_prices',
+            '/api/v1/support_tickets',
+            $this->iri('clients', $this->clientA),
+            '/api/dashboard/performance-overview',
+        ];
+        foreach ($urls as $url) {
+            self::assertSame(401, $this->get($url, $this->financeA)['status'], $url);
+        }
     }
 
     public function testUserOfAnotherCompanyCannotBeReadChangedOrDeleted(): void
@@ -277,7 +290,7 @@ final class IsolationClientDataApiTest extends IsolationTestCase
 
         self::assertSame(404, $this->get($url, $this->adminA)['status']);
         self::assertSame(404, $this->request('DELETE', $url, $this->adminA)['status']);
-        foreach ([$this->userA, $this->financeA] as $user) {
+        foreach ([$this->userA] as $user) {
             self::assertContains($this->get($url, $user)['status'], [403, 404]);
             self::assertContains($this->request('DELETE', $url, $user)['status'], [403, 404]);
             self::assertSame(403, $this->get($this->iri('user_invitations', $this->invitationA), $user)['status']);
@@ -412,6 +425,6 @@ final class IsolationClientDataApiTest extends IsolationTestCase
     /** @return array<string, User> */
     private function companyAUsers(): array
     {
-        return ['user' => $this->userA, 'client admin' => $this->adminA, 'finance' => $this->financeA];
+        return ['user' => $this->userA, 'client admin' => $this->adminA];
     }
 }

@@ -105,9 +105,15 @@ class InvitationCreatedProcessor implements ProcessorInterface
             $data->setCreatedBy($currentUser);
         }
 
-        // An invitation without a functional role would create a user who can log in but
-        // do nothing (ROLE_USER only), so default to the customer role.
+        // An invitation without a functional role would create a user who can do nothing
+        // (ROLE_USER only), so default to the customer role.
         $data->setRoles(Roles::withFunctionalDefault($data->getRoles() ?: []));
+
+        // An invitation asks the person to set a password and log in. A finance-only
+        // account never logs in: it is created directly, without a password.
+        if (!Roles::mayLogIn($data->getRoles())) {
+            throw new BadRequestHttpException('A finance account cannot log in and is not invited. Create it in the user list without a password; it receives the order e-mails of its company.');
+        }
 
         $this->entityManager->persist($data);
         $this->entityManager->flush();

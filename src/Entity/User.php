@@ -105,7 +105,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     /**
      * @var string|null The plain password - not stored in a database
      */
-    #[Assert\NotBlank(groups: ['user:create'])]
+    // Required on create for every account that logs in. A finance-only account never
+    // logs in: it is created without one and gets a random password (UserPasswordHasher).
+    #[Assert\When(expression: 'this.mayLogIn()', constraints: [new Assert\NotBlank()], groups: ['user:create'])]
     #[PasswordPolicy]
     #[Groups(['user:create', 'user:update'])]
     private ?string $plainPassword = null;
@@ -245,9 +247,15 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         return array_unique($roles);
     }
 
+    /** Whether this account may log in at all (Roles::mayLogIn); finance-only accounts may not. */
+    public function mayLogIn(): bool
+    {
+        return Roles::mayLogIn($this->getRoles());
+    }
+
     /**
      * A user needs at least one functional role (see Roles::FUNCTIONAL): with ROLE_USER
-     * alone they can log in but see no cart, no orders and no error. Rejecting such an
+     * alone the account can do nothing (it cannot even log in). Rejecting such an
      * account at write time covers every entry point (admin API, client admins,
      * invitations).
      */

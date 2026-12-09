@@ -196,7 +196,7 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         self::assertSame(200, $mine['status']);
         self::assertSame([$this->draftA->getId()], $this->ids($mine));
 
-        foreach ([$this->adminA, $this->financeA] as $user) {
+        foreach ([$this->adminA] as $user) {
             $other = $this->get('/api/v1/drafts', $user);
             self::assertSame(200, $other['status']);
             self::assertNotContains($this->draftB->getId(), $this->ids($other));
@@ -500,7 +500,7 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         ];
 
         foreach ($urls as $url) {
-            foreach (['user' => $this->userA, 'client admin' => $this->adminA, 'finance' => $this->financeA] as $label => $user) {
+            foreach (['user' => $this->userA, 'client admin' => $this->adminA] as $label => $user) {
                 $response = $this->get($url, $user);
                 self::assertSame(200, $response['status'], "$url as $label");
                 self::assertStringContainsString('no-store', (string) $this->client->getResponse()->headers->get('Cache-Control'), $url);
@@ -511,7 +511,7 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         }
 
         // Like the list: colleagues see the orders of their own company.
-        foreach (['client admin' => $this->adminA, 'finance' => $this->financeA] as $label => $user) {
+        foreach (['client admin' => $this->adminA] as $label => $user) {
             self::assertStringContainsString(
                 $this->orderA->getOrderNumber(),
                 $this->spreadsheetText($this->get('/api/orders/export/excel', $user)['raw']),
@@ -562,7 +562,7 @@ final class IsolationOrdersApiTest extends IsolationTestCase
     /** @return array<string, User> */
     private function companyAUsers(): array
     {
-        return ['user' => $this->userA, 'client admin' => $this->adminA, 'finance' => $this->financeA];
+        return ['user' => $this->userA, 'client admin' => $this->adminA];
     }
 
     /** Every cell of every sheet of an .xlsx document, joined into one string. */

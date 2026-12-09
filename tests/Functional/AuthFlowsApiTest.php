@@ -537,7 +537,6 @@ final class AuthFlowsApiTest extends WebTestCase
     {
         yield 'customer' => [['ROLE_CLIENT'], true, false];
         yield 'client admin' => [['ROLE_CLIENT_ADMIN'], true, false];
-        yield 'finance' => [['ROLE_FINANCE'], true, false];
         yield 'client agent' => [['ROLE_CLIENT', 'ROLE_USER_CLIENT_AGENT'], true, true];
         yield 'admin' => [['ROLE_ADMIN'], false, false];
     }
@@ -587,6 +586,41 @@ final class AuthFlowsApiTest extends WebTestCase
         self::assertEquals(250.5, $me['body']['client']['amountSpent']);
         self::assertNull($me['body']['client']['maxActiveUsers'], 'no limit set');
         self::assertSame(1, $me['body']['client']['activeUsersCount']);
+    }
+
+    /** @return iterable<string, array{string[]}> */
+    public static function rolesThatMayNotLogIn(): iterable
+    {
+        yield 'finance only' => [['ROLE_FINANCE']];
+        yield 'no role' => [[]];
+    }
+
+    /**
+     * Finance receives its company's order e-mails and nothing else; an account
+     * without a role can do nothing. Neither logs in, refreshes or keeps a session,
+     * and the refusal reads like a wrong password.
+     *
+     * @param string[] $roles
+     */
+    #[DataProvider('rolesThatMayNotLogIn')]
+    public function testAccountsWithoutALoginRoleNeitherLogInNorKeepASession(array $roles): void
+    {
+        $user = $this->makeUser('nologin', $roles, $this->makeClient('A'));
+
+        $login = $this->login($user->getEmail(), self::PASSWORD);
+        self::assertSame(401, $login['status']);
+        self::assertSame(['code' => 401, 'message' => 'Invalid credentials.'], $login['body']);
+        self::assertArrayNotHasKey('BEARER', $login['cookies']);
+        self::assertNull($this->reload($user)->getLastLoginAt());
+
+        // A token or refresh token from before the role change no longer works.
+        self::assertSame(401, $this->asUser($user, 'GET', '/api/me')['status']);
+        self::assertSame(401, $this->asUser($user, 'GET', '/api/v1/orders')['status']);
+        self::assertSame(401, $this->call('POST', '/api/token/refresh', null, ['refresh_token' => $this->makeRefreshToken($user)])['status']);
+
+        // With a shop role next to it, finance logs in.
+        $both = $this->makeUser('both', ['ROLE_FINANCE', 'ROLE_CLIENT'], $this->makeClient('B'));
+        self::assertSame(204, $this->login($both->getEmail(), self::PASSWORD)['status']);
     }
 
     public function testProfileCarriesTheUserLimitAndTheSeatsTaken(): void

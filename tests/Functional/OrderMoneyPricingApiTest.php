@@ -625,7 +625,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
 
     public function testFinanceUserCannotCheckOut(): void
     {
-        // ROLE_FINANCE is notification-only: the operation lists the ordering roles.
+        // ROLE_FINANCE only receives e-mails and has no session at all: 401.
         $finance = $this->makeUser('finance', ['ROLE_FINANCE'], $this->company);
         $delivery = $this->makeAddress($this->company, 'Checkout Street 1', null);
         $this->em->flush();
@@ -638,7 +638,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
             ]],
         ]);
 
-        self::assertSame(403, $r['status'], json_encode($r['body']));
+        self::assertSame(401, $r['status'], json_encode($r['body']));
         self::assertSame(0, $this->orderCountOf($finance));
         self::assertSame(0.0, $this->amountSpent($this->company));
     }

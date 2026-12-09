@@ -7,13 +7,15 @@ namespace App\Tests\Unit\Security;
 use App\Entity\User;
 use App\Security\LoginUserChecker;
 use App\Security\UserChecker;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Security\Core\Exception\CustomUserMessageAccountStatusException;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 
 /**
- * UserChecker (JWT and refresh firewalls) refuses deactivated accounts only;
- * LoginUserChecker (login firewall) also refuses locked ones.
+ * UserChecker (JWT and refresh firewalls) refuses deactivated accounts and accounts
+ * without a role that may log in; LoginUserChecker (login firewall) also refuses
+ * locked ones.
  */
 final class UserCheckerTest extends TestCase
 {
@@ -41,6 +43,40 @@ final class UserCheckerTest extends TestCase
                 self::assertSame('Invalid credentials.', $e->getMessageKey(), $checker::class);
             }
         }
+    }
+
+    /** @return iterable<string, array{string[]}> */
+    public static function rolesThatMayNotLogIn(): iterable
+    {
+        yield 'finance only' => [['ROLE_FINANCE']];
+        yield 'no role' => [[]];
+        yield 'only ROLE_USER' => [['ROLE_USER']];
+    }
+
+    /** @param string[] $roles */
+    #[DataProvider('rolesThatMayNotLogIn')]
+    public function testAccountWithoutALoginRoleIsRefusedByBothCheckersWithTheGenericMessage(array $roles): void
+    {
+        $user = $this->user()->setRoles($roles);
+
+        foreach ([new UserChecker(), new LoginUserChecker()] as $checker) {
+            try {
+                $checker->checkPreAuth($user);
+                self::fail($checker::class . ' must refuse an account that may not log in');
+            } catch (CustomUserMessageAccountStatusException $e) {
+                self::assertSame('Invalid credentials.', $e->getMessageKey(), $checker::class);
+            }
+        }
+    }
+
+    public function testFinanceTogetherWithAShopRoleLogsIn(): void
+    {
+        $user = $this->user()->setRoles(['ROLE_FINANCE', 'ROLE_CLIENT']);
+
+        (new UserChecker())->checkPreAuth($user);
+        (new LoginUserChecker())->checkPreAuth($user);
+
+        $this->expectNotToPerformAssertions();
     }
 
     public function testLockedUserIsRefusedOnLoginOnly(): void
@@ -79,6 +115,6 @@ final class UserCheckerTest extends TestCase
 
     private function user(): User
     {
-        return (new User())->setEmail('user@example.test');
+        return (new User())->setEmail('user@example.test')->setRoles(['ROLE_CLIENT']);
     }
 }

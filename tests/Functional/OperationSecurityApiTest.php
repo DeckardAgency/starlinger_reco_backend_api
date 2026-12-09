@@ -34,7 +34,7 @@ final class OperationSecurityApiTest extends WebTestCase
 
         $company = (new Client())->setName('OpSec ' . $this->suffix)->setCode('OS-' . $this->suffix);
         $this->em->persist($company);
-        foreach (['customer' => 'ROLE_CLIENT', 'finance' => 'ROLE_FINANCE', 'cadmin' => 'ROLE_CLIENT_ADMIN'] as $tag => $role) {
+        foreach (['customer' => 'ROLE_CLIENT', 'cadmin' => 'ROLE_CLIENT_ADMIN'] as $tag => $role) {
             $user = (new User())
                 ->setEmail($tag . '-' . $this->suffix . '@example.test')
                 ->setFirstName('Test')
@@ -82,8 +82,6 @@ final class OperationSecurityApiTest extends WebTestCase
             yield 'customer creates invitation' . $format => ['customer', '/api/v1/user_invitations' . $format, [
                 'email' => 'invited-%s@example.test', 'firstName' => 'In', 'lastName' => 'Vited', 'roles' => ['ROLE_CLIENT_ADMIN'],
             ]];
-            yield 'finance user creates address' . $format => ['finance', '/api/v1/addresses' . $format, ['street' => 'OpSec street %s']];
-            yield 'finance user creates support ticket' . $format => ['finance', '/api/v1/support_tickets' . $format, ['subject' => 'OpSec %s', 'message' => 'x']];
         }
     }
 

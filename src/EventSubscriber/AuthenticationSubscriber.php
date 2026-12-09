@@ -4,6 +4,7 @@ namespace App\EventSubscriber;
 
 use App\Entity\User;
 use App\Repository\UserRepository;
+use App\Security\Roles;
 use App\Service\AuditLogger;
 use App\Service\LoginAttemptService;
 use App\Service\RequestInput;
@@ -84,6 +85,8 @@ class AuthenticationSubscriber implements EventSubscriberInterface
                 } else {
                     if (!$user->getIsActive()) {
                         $reason = 'account_inactive';
+                    } elseif (!Roles::mayLogIn($user->getRoles())) {
+                        $reason = 'no_login_role';
                     }
                     $this->loginAttemptService->recordFailedAttempt($user);
                 }

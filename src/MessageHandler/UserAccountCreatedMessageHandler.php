@@ -33,6 +33,12 @@ class UserAccountCreatedMessageHandler
             return;
         }
 
+        // The welcome e-mail points to the login page; a finance account cannot log in.
+        if (!$user->mayLogIn()) {
+            $this->logger->info('No welcome email: the account cannot log in', ['user_id' => $user->getId()]);
+            return;
+        }
+
         try {
             $loginUrl = rtrim($this->clientAppUrl, '/') . '/login';
 
