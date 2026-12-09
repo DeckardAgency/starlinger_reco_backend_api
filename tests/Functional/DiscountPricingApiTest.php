@@ -27,6 +27,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class DiscountPricingApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -101,6 +103,7 @@ final class DiscountPricingApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix;
                 $conn->executeStatement(
@@ -458,7 +461,7 @@ final class DiscountPricingApiTest extends WebTestCase
         return $this->request('POST', '/api/v1/orders', $as, [
             'isDraft' => false,
             'items' => [['product' => '/api/v1/products/' . $product->getId(), 'quantity' => $qty]],
-        ]);
+        ] + ($as->getClient() !== null ? $this->placement($this->em, $as->getClient()) : []));
     }
 
     private function makeClient(string $tag): Client

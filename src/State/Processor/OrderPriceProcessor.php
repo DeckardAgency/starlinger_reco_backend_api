@@ -5,6 +5,7 @@ namespace App\State\Processor;
 use ApiPlatform\Metadata\Operation;
 use ApiPlatform\State\ProcessorInterface;
 use ApiPlatform\Validator\Exception\ValidationException;
+use App\Entity\Address;
 use App\Entity\Order;
 use App\Entity\OrderItem;
 use App\Entity\User;
@@ -205,11 +206,18 @@ final class OrderPriceProcessor implements ProcessorInterface
                 $this->assertAgentOrdersForCustomers($data, $authenticatedUser);
             }
             $this->assertItemsAvailable($data);
+            $this->assertReadyToPlace($data);
         }
 
         if (!$isPlaced) {
             // Ensure all order items have the correct client-specific prices
-            $this->updateOrderItemPrices($data);
+            $deliveryAddress = $this->updateOrderItemPrices($data);
+
+            // The order keeps the address it is placed with (tax country, delivery
+            // charge, DHL booking); later edits of the address row do not reach it.
+            if ($becomesSubmitted) {
+                $data->snapshotShippingAddress($deliveryAddress);
+            }
 
             // Order limits bind carts and submissions; an order already in processing
             // keeps the quantities it was accepted with.
@@ -360,9 +368,11 @@ final class OrderPriceProcessor implements ProcessorInterface
     }
 
     /**
-     * Update all order item prices based on client-specific pricing
+     * Update all order item prices based on client-specific pricing.
+     *
+     * @return Address|null the delivery address the tax was taken from
      */
-    private function updateOrderItemPrices(Order $order): void
+    private function updateOrderItemPrices(Order $order): ?Address
     {
         // The order's company (Order::assignCompanies): for agent on-behalf-of orders
         // the managed client. It applies to the whole order (and tax/shipping); each
@@ -483,7 +493,7 @@ final class OrderPriceProcessor implements ProcessorInterface
         $resolvedAddress = null;
 
         if ($order->getShippingAddressId() !== null) {
-            $candidate = $this->entityManager->find(\App\Entity\Address::class, $order->getShippingAddressId());
+            $candidate = $this->entityManager->find(Address::class, $order->getShippingAddressId());
             // Only accept the address if it belongs to the order's (on-behalf) client (security)
             if ($candidate && $orderClient && $candidate->getClient()?->getId() === $orderClient->getId()) {
                 $resolvedAddress = $candidate;
@@ -519,6 +529,8 @@ final class OrderPriceProcessor implements ProcessorInterface
         foreach ($order->getItems() as $item) {
             $item->setTaxPercent($countryTaxPercent);
         }
+
+        return $resolvedAddress;
     }
 
     /**
@@ -757,6 +769,34 @@ final class OrderPriceProcessor implements ProcessorInterface
                     'Agent companies order on behalf of their customers. Please select a customer for every item.'
                 );
             }
+        }
+    }
+
+    /**
+     * What the checkout asks for before an order can be placed, required here for every
+     * way of placing it (POST /orders, a submitted draft, /orders/checkout): an active
+     * delivery address of the company the order is for, and an available delivery and
+     * payment type. Without them no delivery charge would reach abas. Admins are exempt
+     * (phone orders, corrections).
+     */
+    private function assertReadyToPlace(Order $order): void
+    {
+        $company = $order->getClient();
+        $addressId = $order->getShippingAddressId();
+        if ($addressId === null) {
+            throw new BadRequestHttpException('Please choose a delivery address for the order.');
+        }
+        $address = $this->entityManager->find(Address::class, $addressId);
+        if ($address === null || $company === null || $address->getClient()?->getId() !== $company->getId()
+            || !$address->getIsDelivery() || !$address->getIsActive()) {
+            throw new BadRequestHttpException('The delivery address is not an active delivery address of the company the order is for.');
+        }
+
+        if ($order->getDeliveryType() === null || !$order->getDeliveryType()->getIsActive()) {
+            throw new BadRequestHttpException('Please choose an available delivery type.');
+        }
+        if ($order->getPaymentType() === null || !$order->getPaymentType()->getIsActive()) {
+            throw new BadRequestHttpException('Please choose an available payment type.');
         }
     }
 

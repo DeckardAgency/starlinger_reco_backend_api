@@ -30,6 +30,8 @@ use Symfony\Component\Mime\Email;
  */
 final class MessagingDispatchApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -66,6 +68,7 @@ final class MessagingDispatchApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $this->em->clear();
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix . '@example.test';
@@ -264,7 +267,7 @@ final class MessagingDispatchApiTest extends WebTestCase
         $r = $this->request('POST', '/api/v1/orders', $this->customer, [
             'isDraft' => true,
             'items' => [['product' => '/api/v1/products/' . $this->product->getId(), 'quantity' => 1]],
-        ]);
+        ] + $this->placement($this->em, $this->company));
         self::assertSame(201, $r['status'], json_encode($r['body']));
         self::assertSame('draft', $r['body']['status'] ?? null);
 
@@ -276,7 +279,7 @@ final class MessagingDispatchApiTest extends WebTestCase
         $r = $this->request('POST', '/api/v1/orders', $this->customer, [
             'isDraft' => false,
             'items' => [['product' => '/api/v1/products/' . $this->product->getId(), 'quantity' => 2]],
-        ]);
+        ] + $this->placement($this->em, $this->company));
         self::assertSame(201, $r['status'], json_encode($r['body']));
 
         return (int) $r['body']['id'];

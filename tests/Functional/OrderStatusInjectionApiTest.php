@@ -26,6 +26,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class OrderStatusInjectionApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -70,6 +72,7 @@ final class OrderStatusInjectionApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix;
                 // FK-safe order: order_item -> order -> user -> product -> client.
@@ -339,8 +342,13 @@ final class OrderStatusInjectionApiTest extends WebTestCase
     }
 
     /** @return array{status:int, body:array<mixed>} */
+    /** POST as the customer; an order carries the company's delivery address and types. */
     private function post(string $url, array $json): array
     {
+        if ($url === '/api/v1/orders') {
+            $json += $this->placement($this->em, $this->clientA);
+        }
+
         return $this->send('POST', $url, $json);
     }
 

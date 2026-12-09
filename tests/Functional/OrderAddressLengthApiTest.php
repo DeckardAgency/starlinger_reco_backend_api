@@ -48,7 +48,7 @@ final class OrderAddressLengthApiTest extends IsolationTestCase
             'isDraft' => false,
             'shippingAddressId' => $addressId,
             'items' => [['product' => $this->iri('products', $this->product), 'quantity' => 1]],
-        ]);
+        ] + $this->placementTypes($this->em));
     }
 
     private function spent(): float

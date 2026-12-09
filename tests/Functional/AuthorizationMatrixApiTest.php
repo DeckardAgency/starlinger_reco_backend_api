@@ -784,7 +784,10 @@ final class AuthorizationMatrixApiTest extends WebTestCase
             'order' => ['isDraft' => true, 'items' => [['product' => $this->iri('products', 'product'), 'quantity' => 1]
                 + ($actor === 'agent' ? ['onBehalfOfClient' => $this->iri('clients', 'clientA')] : [])]]
                 + ($actor === 'agent' ? ['onBehalfOfClient' => $this->iri('clients', 'clientA')] : []),
-            'checkout' => ['groups' => [[
+            'checkout' => [
+                'deliveryType' => $this->iri('delivery_types', 'deliveryType'),
+                'paymentType' => $this->iri('payment_types', 'paymentType'),
+                'groups' => [[
                 // Agents and admins have no company of their own to order for.
                 'onBehalfOfClient' => in_array($actor, ['agent', 'admin'], true) ? $this->iri('clients', 'clientA') : null,
                 'shippingAddressId' => $this->create('address'),
@@ -964,9 +967,13 @@ final class AuthorizationMatrixApiTest extends WebTestCase
     {
         $item = (new OrderItem())->setProduct($this->ref(Product::class, 'product'))
             ->setQuantity(1)->setUnitPrice(10.0)->setSubtotal(10.0);
+        // With what it needs to be placed: client A's delivery address and the types.
         $order = (new Order())->setUser($this->ref(User::class, 'client'))
             ->setIsDraft($draft)->setStatus($draft ? Order::STATUS_DRAFT : Order::STATUS_NEW)
-            ->setTotalAmount(10.0)->setSubtotalBeforeDiscount(10.0);
+            ->setTotalAmount(10.0)->setSubtotalBeforeDiscount(10.0)
+            ->setShippingAddressId((int) $this->fixture('address'))
+            ->setDeliveryType($this->ref(DeliveryType::class, 'deliveryType'))
+            ->setPaymentType($this->ref(PaymentType::class, 'paymentType'));
         $order->addItem($item);
 
         return $order;

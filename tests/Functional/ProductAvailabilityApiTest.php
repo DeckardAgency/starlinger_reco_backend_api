@@ -20,6 +20,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class ProductAvailabilityApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -54,6 +56,7 @@ final class ProductAvailabilityApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix;
                 $conn->executeStatement(
@@ -119,7 +122,7 @@ final class ProductAvailabilityApiTest extends WebTestCase
         return $this->request('POST', '/api/v1/orders', $as, [
             'isDraft' => $draft,
             'items' => [['product' => '/api/v1/products/' . $product->getId(), 'quantity' => 1]],
-        ]);
+        ] + ($as->getClient() !== null ? $this->placement($this->em, $as->getClient()) : []));
     }
 
     private function makeProduct(string $tag, bool $active, bool $inStock): Product

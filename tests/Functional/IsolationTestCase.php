@@ -35,6 +35,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 abstract class IsolationTestCase extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     protected KernelBrowser $client;
     protected EntityManagerInterface $em;
     protected string $key;
@@ -90,6 +92,7 @@ abstract class IsolationTestCase extends WebTestCase
         try {
             if (isset($this->em)) {
                 // Plain SQL on the connection: it still works when a failed flush closed the EntityManager.
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $users = '%-' . $this->key . '@example.test';
                 $codes = '%-' . $this->key;

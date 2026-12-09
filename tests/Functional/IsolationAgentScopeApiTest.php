@@ -279,7 +279,7 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
     /** @return array{status:int, body:array<mixed>, raw:string} */
     private function checkout(User $as, Client $onBehalfOf, Address $shipping): array
     {
-        return $this->request('POST', '/api/v1/orders/checkout', $as, [
+        return $this->request('POST', '/api/v1/orders/checkout', $as, $this->placementTypes($this->em) + [
             'isDraft' => false,
             'groups' => [[
                 'onBehalfOfClient' => $this->iri('clients', $onBehalfOf),

@@ -143,13 +143,17 @@ class DeliveryCostCalculator
 
     /**
      * The order's net delivery charge, as the checkout showed it: shipping
-     * address country, summed item weight, the order's delivery type.
+     * address country, summed item weight, the order's delivery type. A placed
+     * order uses the country it was placed with (Order::$shippingCountry), not
+     * the address row as it is today; older orders fall back to the row.
      * Null when it can't be determined (no shipping address/country).
      */
     public function forOrder(Order $order): ?float
     {
-        $address = $order->getShippingAddressId() ? $this->addressRepository->find($order->getShippingAddressId()) : null;
-        $country = $address?->getCountry();
+        $country = $order->getShippingCountry();
+        if ($country === null && $order->getShippingAddressSnapshot() === null && $order->getShippingAddressId()) {
+            $country = $this->addressRepository->find($order->getShippingAddressId())?->getCountry();
+        }
         if (!$country) {
             return null;
         }

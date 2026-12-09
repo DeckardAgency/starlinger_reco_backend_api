@@ -85,7 +85,7 @@ final class OrderLifecycleDraftApiTest extends WebTestCase
         $submitted = $this->request('POST', '/api/v1/orders', $this->customer, [
             'isDraft' => false,
             'items' => [['product' => $this->iri($this->product), 'quantity' => 1]],
-        ]);
+        ] + $this->placement($this->em, $this->company));
         self::assertSame(201, $submitted['status'], json_encode($submitted['body']));
 
         $r = $this->request('GET', '/api/v1/drafts', $this->customer);
@@ -283,9 +283,12 @@ final class OrderLifecycleDraftApiTest extends WebTestCase
     /** @return array{status:int, body:array<mixed>} */
     private function createDraft(User $as, int $quantity): array
     {
+        // A draft with everything it needs to be placed later.
+        $company = $as->getClient();
+
         return $this->request('POST', '/api/v1/orders', $as, [
             'isDraft' => true,
             'items' => [['product' => $this->iri($this->product), 'quantity' => $quantity]],
-        ]);
+        ] + ($company !== null ? $this->placement($this->em, $company) : []));
     }
 }

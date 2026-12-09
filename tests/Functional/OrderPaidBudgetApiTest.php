@@ -23,6 +23,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class OrderPaidBudgetApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -63,6 +65,7 @@ final class OrderPaidBudgetApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix;
                 $conn->executeStatement(
@@ -150,7 +153,7 @@ final class OrderPaidBudgetApiTest extends WebTestCase
         $r = $this->request('POST', '/api/v1/orders', $this->customer, [
             'isDraft' => false,
             'items' => [['product' => '/api/v1/products/' . $this->product->getId(), 'quantity' => $qty]],
-        ]);
+        ] + $this->placement($this->em, $this->company));
         self::assertSame(201, $r['status'], 'Body: ' . json_encode($r['body']));
         self::assertSame('new', $r['body']['status']);
         self::assertNull($r['body']['paidAt'] ?? null);

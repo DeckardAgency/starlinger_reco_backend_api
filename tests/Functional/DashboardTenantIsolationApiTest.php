@@ -18,6 +18,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class DashboardTenantIsolationApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private const ENDPOINTS = [
         '/api/v1/dashboard/performance',
         '/api/dashboard/performance-overview',
@@ -68,6 +70,7 @@ final class DashboardTenantIsolationApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix;
                 $conn->executeStatement(
@@ -139,7 +142,7 @@ final class DashboardTenantIsolationApiTest extends WebTestCase
         ], json_encode([
             'isDraft' => false,
             'items' => [['product' => '/api/v1/products/' . $this->product->getId(), 'quantity' => 1]],
-        ], JSON_THROW_ON_ERROR));
+        ] + ($as->getClient() !== null ? $this->placement($this->em, $as->getClient()) : []), JSON_THROW_ON_ERROR));
         self::assertSame(201, $this->client->getResponse()->getStatusCode(), $this->client->getResponse()->getContent() ?: '');
     }
 

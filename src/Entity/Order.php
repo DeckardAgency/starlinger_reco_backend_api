@@ -165,7 +165,7 @@ use Symfony\Component\Validator\Constraints as Assert;
                             'application/ld+json' => ['schema' => OrderCheckoutController::OPENAPI_RESPONSE_SCHEMA],
                         ])
                     ),
-                    '400' => new Model\Response(description: 'Invalid payload, address not belonging to the group\'s client, duplicate client, or a purchase limit exceeded (`detail` explains which); nothing was created'),
+                    '400' => new Model\Response(description: 'Invalid payload, address not belonging to the group\'s client, a missing or unavailable delivery or payment type, duplicate client, or a purchase limit exceeded (`detail` explains which); nothing was created'),
                     '403' => new Model\Response(description: 'Caller may not act on behalf of one of the clients; nothing was created'),
                 ]
             )
@@ -424,6 +424,24 @@ class Order
     #[ORM\Column(name: 'shipping_address_id', type: 'integer', nullable: true)]
     #[Groups(['order:read', 'order:write'])]
     private ?int $shippingAddressId = null;
+
+    /**
+     * The country of the delivery address when the order was placed. It decided the
+     * tax and decides the delivery charge, so a later change or deletion of the address
+     * row changes neither.
+     */
+    #[ORM\ManyToOne(targetEntity: Country::class)]
+    #[ORM\JoinColumn(name: 'shipping_country_id', nullable: true, onDelete: 'SET NULL')]
+    private ?Country $shippingCountry = null;
+
+    /**
+     * The delivery address as it was when the order was placed (see addressSnapshot());
+     * the DHL booking starts from it. Null for drafts and for orders placed without one.
+     *
+     * @var array<string, mixed>|null
+     */
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $shippingAddressSnapshot = null;
 
     #[ORM\Column(length: 255, nullable: true)]
     #[Assert\Length(max: 255)]
@@ -1448,6 +1466,45 @@ class Order
     public function getClient(): ?Client
     {
         return $this->client;
+    }
+
+    public function getShippingCountry(): ?Country
+    {
+        return $this->shippingCountry;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function getShippingAddressSnapshot(): ?array
+    {
+        return $this->shippingAddressSnapshot;
+    }
+
+    /**
+     * Keeps the delivery address the order is placed with: its country (tax, delivery
+     * charge) and its fields (DHL booking). Called when the order is placed.
+     */
+    public function snapshotShippingAddress(?Address $address): static
+    {
+        $this->shippingCountry = $address?->getCountry();
+        $this->shippingAddressSnapshot = $address !== null ? self::addressSnapshot($address) : null;
+
+        return $this;
+    }
+
+    /** @return array{addressId: ?int, name: ?string, street: ?string, postalCode: ?string, city: ?string, countryCode: ?string, countryName: ?string, email: ?string, phone: ?string} */
+    public static function addressSnapshot(Address $address): array
+    {
+        return [
+            'addressId' => $address->getId(),
+            'name' => $address->getName(),
+            'street' => $address->getStreet(),
+            'postalCode' => $address->getPostalCode(),
+            'city' => $address->getCity(),
+            'countryCode' => $address->getCountry()?->getCode(),
+            'countryName' => $address->getCountry()?->getName(),
+            'email' => $address->getEmail(),
+            'phone' => $address->getPhone(),
+        ];
     }
 
     public function getPlacedByClient(): ?Client

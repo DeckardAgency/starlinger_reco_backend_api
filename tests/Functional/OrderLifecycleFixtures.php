@@ -7,8 +7,10 @@ namespace App\Tests\Functional;
 use App\Entity\Address;
 use App\Entity\Client;
 use App\Entity\Country;
+use App\Entity\DeliveryType;
 use App\Entity\Order;
 use App\Entity\OrderItem;
+use App\Entity\PaymentType;
 use App\Entity\Product;
 use App\Entity\TaxType;
 use App\Entity\User;
@@ -26,6 +28,8 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
  */
 trait OrderLifecycleFixtures
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -48,6 +52,8 @@ trait OrderLifecycleFixtures
         if (!isset($this->em) || !$this->em->isOpen()) {
             return;
         }
+
+        $this->removePlacementFixtures($this->em);
 
         $conn = $this->em->getConnection();
         $like = '%-' . $this->suffix;
@@ -90,6 +96,7 @@ trait OrderLifecycleFixtures
         $this->deleteByIds('delivery_price', 'delivery_type_id', $deliveryTypeIds);
         $this->deleteByIds('fuel_surcharge', 'delivery_type_id', $deliveryTypeIds);
         $this->deleteByIds('delivery_type', 'id', $deliveryTypeIds);
+        $this->deleteByIds('payment_type', 'id', $ids('SELECT id FROM payment_type WHERE name LIKE :s'));
         $this->deleteByIds('packaging_price', 'id', $ids('SELECT id FROM packaging_price WHERE name LIKE :s'));
         $this->deleteByIds('country', 'id', $ids('SELECT id FROM country WHERE name LIKE :s'));
         $this->deleteByIds('tax_type', 'id', $ids('SELECT id FROM tax_type WHERE name LIKE :s'));
@@ -220,6 +227,10 @@ trait OrderLifecycleFixtures
     /** An order written straight to the database in the given status. */
     private function makeOrder(User $owner, Product $product, string $status, int $quantity = 1, bool $paid = false, ?Client $onBehalfOf = null): Order
     {
+        // Everything a draft needs to be placed: the company's delivery address and types.
+        $company = $onBehalfOf ?? $owner->getClient();
+        $placement = $company !== null ? $this->placement($this->em, $company) : null;
+
         // Requests clear the EntityManager, so re-attach by id.
         $order = (new Order())
             ->setUser($this->attached($owner))
@@ -227,6 +238,11 @@ trait OrderLifecycleFixtures
             // Shipping is refused for an order without a shipping address.
             ->setShippingAddress('Lifecycle Street 1, 1010 Vienna')
             ->setOnBehalfOfClient($onBehalfOf !== null ? $this->attached($onBehalfOf) : null);
+        if ($placement !== null) {
+            $order->setShippingAddressId($placement['shippingAddressId'])
+                ->setDeliveryType($this->em->getReference(DeliveryType::class, (int) basename($placement['deliveryType'])))
+                ->setPaymentType($this->em->getReference(PaymentType::class, (int) basename($placement['paymentType'])));
+        }
         if ($paid) {
             $order->setPaidAt(new \DateTime('-1 hour'));
         }

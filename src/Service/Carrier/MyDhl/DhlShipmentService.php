@@ -504,20 +504,25 @@ class DhlShipmentService
 
     private function receiverFromOrder(Order $order): array
     {
-        $address = $this->resolveShippingAddress($order);
-        $company = $address?->getClient() ?? $order->getClient();
+        // The address the order was placed with; for older orders the address row.
+        $address = $order->getShippingAddressSnapshot();
+        if ($address === null) {
+            $row = $this->resolveShippingAddress($order);
+            $address = $row !== null ? Order::addressSnapshot($row) : [];
+        }
+        $company = $order->getClient();
         $user = $order->getUser();
 
         return [
             'companyName' => $company?->getName() ?? '',
-            'fullName' => $user?->getFullName() ?: ($address?->getName() ?? ''),
-            'addressLine1' => $address?->getStreet() ?? '',
+            'fullName' => $user?->getFullName() ?: (string) ($address['name'] ?? ''),
+            'addressLine1' => (string) ($address['street'] ?? ''),
             'addressLine2' => '',
-            'postalCode' => $address?->getPostalCode() ?? '',
-            'cityName' => $address?->getCity() ?? '',
-            'countryCode' => $address?->getCountry()?->getCode() ?? '',
-            'email' => $address?->getEmail() ?: ($user?->getEmail() ?: ($company?->getEmail() ?? '')),
-            'phone' => $address?->getPhone() ?: ($user?->getPhoneNumber() ?: ($company?->getPhoneNumber() ?? '')),
+            'postalCode' => (string) ($address['postalCode'] ?? ''),
+            'cityName' => (string) ($address['city'] ?? ''),
+            'countryCode' => (string) ($address['countryCode'] ?? ''),
+            'email' => ($address['email'] ?? null) ?: ($user?->getEmail() ?: ($company?->getEmail() ?? '')),
+            'phone' => ($address['phone'] ?? null) ?: ($user?->getPhoneNumber() ?: ($company?->getPhoneNumber() ?? '')),
             'vatNumber' => $company?->getVatNumber() ?? '',
         ];
     }

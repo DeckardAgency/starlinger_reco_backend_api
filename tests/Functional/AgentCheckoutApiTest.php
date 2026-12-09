@@ -25,6 +25,8 @@ use Twig\Environment;
  */
 final class AgentCheckoutApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -93,6 +95,7 @@ final class AgentCheckoutApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix;
                 $conn->executeStatement(
@@ -133,8 +136,6 @@ final class AgentCheckoutApiTest extends WebTestCase
             'isDraft' => false,
             'customerReference' => 'PO-' . $this->suffix,
             'notes' => 'Deliver before noon',
-            'paymentType' => null,
-            'deliveryType' => null,
             'groups' => [
                 $this->group($this->clientB, $this->bDelivery, null, 2),              // 2 x 100, default billing
                 $this->group($this->clientC, $this->cDelivery, $this->cBilling, 3),   // 3 x 100, explicit billing
@@ -301,7 +302,7 @@ final class AgentCheckoutApiTest extends WebTestCase
         // Accept: application/json; the endpoint serves plain JSON as well as JSON-LD).
         $r = $this->request('POST', '/api/v1/orders/checkout', $this->plainUser, [
             'groups' => [$this->group(null, $this->dDelivery, null, 1)],
-        ], 'application/json', 'application/json');
+        ] + $this->placementTypes($this->em), 'application/json', 'application/json');
         self::assertSame(201, $r['status'], 'Body: ' . json_encode($r['body']));
         self::assertCount(1, $r['body']['orders']);
         self::assertNull($r['body']['orders'][0]['onBehalfOfClient'] ?? null);
@@ -464,7 +465,8 @@ final class AgentCheckoutApiTest extends WebTestCase
     private function checkout(User $as, array $payload): array
     {
         // Plain application/json on purpose: the endpoint must accept it as well as ld+json.
-        return $this->request('POST', '/api/v1/orders/checkout', $as, $payload, 'application/json');
+        // Placing needs an available delivery and payment type.
+        return $this->request('POST', '/api/v1/orders/checkout', $as, $payload + $this->placementTypes($this->em), 'application/json');
     }
 
     /** @return array{status:int, body:array<mixed>} */

@@ -6,9 +6,13 @@ namespace App\Tests\Functional;
 
 use App\Entity\Client;
 use App\Entity\ClientProductPrice;
+use App\Entity\DeliveryType;
 use App\Entity\Discount;
+use App\Entity\Order;
+use App\Entity\PaymentType;
 use App\Entity\Product;
 use App\Entity\User;
+use App\Service\DeliveryCostCalculator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
@@ -309,18 +313,25 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertNotSame($first->getId(), $r['body']['shippingAddressId']);
     }
 
-    public function testShippingAddressOfAnotherClientIsIgnoredForTax(): void
+    public function testShippingAddressOfAnotherClientIsRefusedWhenPlacingAndDroppedFromADraft(): void
     {
         $this->makeAddress($this->company, 'Own Street 1', $this->makeCountry('T20', '20.00'));
         $foreign = $this->makeAddress($this->other, 'Foreign Street 9', $this->makeCountry('T00', '0.00'));
         $this->em->flush();
 
         $r = $this->order($this->customer, $this->product, 1, ['shippingAddressId' => $foreign->getId()]);
+        self::assertSame(400, $r['status'], json_encode($r['body']));
+        self::assertStringContainsString('not an active delivery address', (string) ($r['body']['detail'] ?? ''));
+        self::assertSame(0, $this->orderCountOf($this->customer));
+        self::assertSame(0.0, $this->amountSpent($this->company));
 
-        self::assertSame(201, $r['status'], json_encode($r['body']));
-        self::assertNull($r['body']['shippingAddressId'] ?? null, 'The foreign address is dropped.');
-        self::assertStringNotContainsString('Foreign Street 9', (string) ($r['body']['shippingAddress'] ?? ''));
-        self::assertEquals(20.0, $r['body']['items'][0]['taxPercent'], 'Tax falls back to the own delivery address.');
+        // A draft is only a cart: the foreign address is dropped and the tax falls back
+        // to the company's own delivery address.
+        $draft = $this->order($this->customer, $this->product, 1, ['isDraft' => true, 'shippingAddressId' => $foreign->getId()]);
+        self::assertSame(201, $draft['status'], json_encode($draft['body']));
+        self::assertNull($draft['body']['shippingAddressId'] ?? null, 'The foreign address is dropped.');
+        self::assertStringNotContainsString('Foreign Street 9', (string) ($draft['body']['shippingAddress'] ?? ''));
+        self::assertEquals(20.0, $draft['body']['items'][0]['taxPercent']);
     }
 
     public function testInactiveOrBillingOnlyAddressesDoNotDecideTheFallbackTax(): void
@@ -440,7 +451,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
             'isDraft' => false,
             'user' => $this->iri($colleague),
             'items' => [['product' => $this->iri($this->product), 'quantity' => 2]],
-        ]);
+        ] + $this->placement($this->em, $this->company));
         self::assertSame(201, $r['status'], json_encode($r['body']));
         self::assertSame($this->customer->getId(), (int) $this->orderRow((int) $r['body']['id'])['user_id']);
         self::assertSame(0, $this->orderCountOf($colleague));
@@ -451,24 +462,29 @@ final class OrderMoneyPricingApiTest extends WebTestCase
             'isDraft' => false,
             'user' => $this->iri($stranger),
             'items' => [['product' => $this->iri($this->product), 'quantity' => 2]],
-        ]);
+        ] + $this->placement($this->em, $this->company));
         self::assertSame(400, $r['status'], json_encode($r['body']));
         self::assertSame(0, $this->orderCountOf($stranger));
         self::assertSame(0.0, $this->amountSpent($this->other), 'The other client is not charged.');
         self::assertSame(200.0, $this->amountSpent($this->company));
     }
 
-    public function testUserWithoutACompanyOrdersAtCatalogPriceAndDebitsNobody(): void
+    public function testUserWithoutACompanyCannotPlaceAnOrder(): void
     {
         $loner = $this->makeUser('loner', ['ROLE_CLIENT'], null);
         $this->makeClientPrice($this->company, $this->product, 80.0);
         $this->em->flush();
 
-        $r = $this->order($loner, $this->product, 2);
+        // No company, so no delivery address it could be delivered to.
+        $r = $this->order($loner, $this->product, 2, $this->placementTypes($this->em));
+        self::assertSame(400, $r['status'], json_encode($r['body']));
+        self::assertSame(0, $this->orderCountOf($loner));
 
-        self::assertSame(201, $r['status'], json_encode($r['body']));
-        self::assertEquals(100.0, $r['body']['items'][0]['unitPrice']);
-        self::assertEquals(200.0, $r['body']['totalAmount']);
+        // A cart is priced at the catalogue price and debits nobody.
+        $draft = $this->order($loner, $this->product, 2, ['isDraft' => true]);
+        self::assertSame(201, $draft['status'], json_encode($draft['body']));
+        self::assertEquals(100.0, $draft['body']['items'][0]['unitPrice']);
+        self::assertEquals(200.0, $draft['body']['totalAmount']);
         self::assertSame(0.0, $this->amountSpent($this->company));
     }
 
@@ -566,6 +582,98 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame(200.0, $this->amountSpent($this->company));
     }
 
+    // --- what placing an order needs, and what it keeps ---------------------------
+
+    /**
+     * Like the checkout: an order is placed only with an active delivery address of
+     * its company and an available delivery and payment type. Nothing is debited
+     * for a refused order.
+     */
+    public function testPlacingNeedsAnActiveDeliveryAddressOfTheCompanyAndAvailableTypes(): void
+    {
+        $types = $this->placementTypes($this->em);
+        $active = $this->makeAddress($this->company, 'Active Street 1', null);
+        $closed = $this->makeAddress($this->company, 'Closed Street 2', null)->setIsActive(false);
+        $invoiceOnly = $this->makeAddress($this->company, 'Invoice Street 3', null, false, true);
+        $foreign = $this->makeAddress($this->other, 'Foreign Street 4', null);
+        $retiredDelivery = (new DeliveryType())->setName('Retired delivery -' . $this->suffix)->setIsActive(false);
+        $retiredPayment = (new PaymentType())->setName('Retired payment -' . $this->suffix)->setIsActive(false);
+        $this->em->persist($retiredDelivery);
+        $this->em->persist($retiredPayment);
+        $this->em->flush();
+
+        $refused = [
+            'no delivery address' => ['shippingAddressId' => null] + $types,
+            'a switched-off address' => ['shippingAddressId' => $closed->getId()] + $types,
+            'an invoice-only address' => ['shippingAddressId' => $invoiceOnly->getId()] + $types,
+            'another company\'s address' => ['shippingAddressId' => $foreign->getId()] + $types,
+            'no delivery type' => ['shippingAddressId' => $active->getId(), 'deliveryType' => null] + $types,
+            'a retired delivery type' => ['shippingAddressId' => $active->getId(), 'deliveryType' => '/api/v1/delivery_types/' . $retiredDelivery->getId()] + $types,
+            'no payment type' => ['shippingAddressId' => $active->getId(), 'paymentType' => null] + $types,
+            'a retired payment type' => ['shippingAddressId' => $active->getId(), 'paymentType' => '/api/v1/payment_types/' . $retiredPayment->getId()] + $types,
+        ];
+        foreach ($refused as $label => $placement) {
+            $r = $this->order($this->customer, $this->product, 1, $placement);
+            self::assertSame(400, $r['status'], $label . ': ' . json_encode($r['body']));
+        }
+        self::assertSame(0, $this->orderCountOf($this->customer));
+        self::assertSame(0.0, $this->amountSpent($this->company));
+
+        // A cart needs none of it.
+        $draft = $this->order($this->customer, $this->product, 1, ['isDraft' => true, 'shippingAddressId' => null, 'deliveryType' => null, 'paymentType' => null]);
+        self::assertSame(201, $draft['status'], json_encode($draft['body']));
+
+        $placed = $this->order($this->customer, $this->product, 1, ['shippingAddressId' => $active->getId()] + $types);
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+    }
+
+    /**
+     * A placed order keeps the delivery address it was placed with: the country that
+     * decided the tax and decides the delivery charge, and the address fields for the
+     * DHL booking. Editing or deleting the address row afterwards changes neither.
+     */
+    public function testAPlacedOrderKeepsTheDeliveryAddressItWasPlacedWith(): void
+    {
+        $country = $this->makeCountry('T10', '10.00');
+        $address = $this->makeAddress($this->company, 'Placed Street 1', $country)->setName('Goods In')->setPhone('+43 1 234');
+        $this->em->flush();
+
+        $placed = $this->order($this->customer, $this->product, 1, ['shippingAddressId' => $address->getId()]);
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+        $orderId = (int) $placed['body']['id'];
+
+        $row = $this->orderRow($orderId);
+        self::assertSame($country->getId(), (int) $row['shipping_country_id']);
+        $snapshot = json_decode((string) $row['shipping_address_snapshot'], true);
+        self::assertSame('Placed Street 1', $snapshot['street']);
+        self::assertSame('Goods In', $snapshot['name']);
+        self::assertSame('+43 1 234', $snapshot['phone']);
+        self::assertSame($country->getCode(), $snapshot['countryCode']);
+
+        // The customer moves the address to another country, then deletes it.
+        $elsewhere = $this->makeCountry('T25', '25.00');
+        $this->em->flush();
+        $conn = $this->em->getConnection();
+        $conn->executeStatement('UPDATE address SET street = :s, country_id = :c WHERE id = :id', ['s' => 'Moved Street 9', 'c' => $elsewhere->getId(), 'id' => $address->getId()]);
+        $conn->executeStatement('DELETE FROM address WHERE id = :id', ['id' => $address->getId()]);
+
+        $this->em->clear();
+        $order = $this->em->find(Order::class, $orderId);
+        self::assertSame($country->getId(), $order->getShippingCountry()?->getId());
+        self::assertNotNull(
+            self::getContainer()->get(DeliveryCostCalculator::class)->forOrder($order),
+            'the delivery charge still has the country the order was placed with'
+        );
+
+        // An administrator's save leaves it as placed.
+        $saved = $this->request('PATCH', '/api/v1/orders/' . $orderId, $this->admin, ['status' => 'in_process']);
+        self::assertSame(200, $saved['status'], json_encode($saved['body']));
+        $after = $this->orderRow($orderId);
+        self::assertSame($row['shipping_address_snapshot'], $after['shipping_address_snapshot']);
+        self::assertSame($row['shipping_address'], $after['shipping_address']);
+        self::assertEquals(10.0, $this->itemRow($orderId)['tax_percent']);
+    }
+
     // --- single-client checkout ---------------------------------------------------
 
     public function testCheckoutForTheOwnCompanyCreatesOnePricedOrder(): void
@@ -575,7 +683,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $this->makeClientPrice($this->company, $this->product, 80.0);
         $this->em->flush();
 
-        $r = $this->request('POST', '/api/v1/orders/checkout', $this->customer, [
+        $r = $this->request('POST', '/api/v1/orders/checkout', $this->customer, $this->placementTypes($this->em) + [
             'isDraft' => false,
             'customerReference' => 'PO-' . $this->suffix,
             'groups' => [[
@@ -619,7 +727,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $delivery = $this->makeAddress($this->company, 'Checkout Street 1', null);
         $this->em->flush();
 
-        $r = $this->request('POST', '/api/v1/orders/checkout', $this->customer, [
+        $r = $this->request('POST', '/api/v1/orders/checkout', $this->customer, $this->placementTypes($this->em) + [
             'isDraft' => false,
             'groups' => [[
                 'shippingAddressId' => $delivery->getId(),
@@ -703,13 +811,20 @@ final class OrderMoneyPricingApiTest extends WebTestCase
 
     // --- helpers ------------------------------------------------------------------
 
-    /** @return array{status:int, body:array<mixed>} */
+    /**
+     * Places an order as $as: with its company's delivery address and available types,
+     * unless $extra says otherwise.
+     *
+     * @return array{status:int, body:array<mixed>}
+     */
     private function order(User $as, Product $product, int $quantity, array $extra = []): array
     {
+        $company = $as->getClient();
+
         return $this->request('POST', '/api/v1/orders', $as, $extra + [
             'isDraft' => false,
             'items' => [['product' => $this->iri($product), 'quantity' => $quantity]],
-        ]);
+        ] + ($company !== null ? $this->placement($this->em, $company) : []));
     }
 
     private function makeClientPrice(Client $client, Product $product, float $price): ClientProductPrice

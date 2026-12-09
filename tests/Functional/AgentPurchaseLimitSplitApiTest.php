@@ -22,6 +22,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class AgentPurchaseLimitSplitApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -69,6 +71,7 @@ final class AgentPurchaseLimitSplitApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = '%-' . $this->suffix;
                 $conn->executeStatement(
@@ -166,7 +169,7 @@ final class AgentPurchaseLimitSplitApiTest extends WebTestCase
                 ->get(JWTTokenManagerInterface::class)->create($this->agentUser),
             'HTTP_ACCEPT' => 'application/ld+json',
             'CONTENT_TYPE' => 'application/ld+json',
-        ], json_encode(['isDraft' => false, 'items' => $items], JSON_THROW_ON_ERROR));
+        ], json_encode(['isDraft' => false, 'items' => $items] + $this->placement($this->em, $this->agentClient), JSON_THROW_ON_ERROR));
 
         $response = $this->client->getResponse();
         $body = json_decode($response->getContent() ?: 'null', true);

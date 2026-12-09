@@ -43,6 +43,8 @@ use Symfony\Component\Mime\Email;
  */
 final class ErpIntegrationApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private const TOKEN = 'test-webhook-token-for-the-test-suite-only';
 
     private KernelBrowser $client;
@@ -97,6 +99,7 @@ final class ErpIntegrationApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = ['s' => '%-' . $this->suffix . '@erp-test.example'];
                 $orderIds = $conn->fetchFirstColumn('SELECT o.id FROM `order` o JOIN user u ON o.user_id = u.id WHERE u.email LIKE :s', $like);
@@ -709,10 +712,11 @@ final class ErpIntegrationApiTest extends WebTestCase
 
     private function placeOrder(int $quantity): Order
     {
+        // A delivery address without a country: no delivery charge, no delivery line.
         $this->client->request('POST', '/api/v1/orders', [], [], $this->headers($this->customer, 'application/ld+json'), json_encode([
             'isDraft' => false,
             'items' => [['product' => '/api/v1/products/' . $this->product->getId(), 'quantity' => $quantity]],
-        ], JSON_THROW_ON_ERROR));
+        ] + $this->placement($this->em, $this->customer->getClient()), JSON_THROW_ON_ERROR));
         self::assertSame(201, $this->httpStatus(), json_encode($this->json()));
 
         return $this->reload($this->em->find(Order::class, $this->json()['id']));

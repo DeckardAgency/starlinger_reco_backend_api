@@ -21,6 +21,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class OrderNumberSequenceApiTest extends WebTestCase
 {
+    use OrderPlacementFixtures;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private string $suffix;
@@ -71,6 +73,7 @@ final class OrderNumberSequenceApiTest extends WebTestCase
     {
         try {
             if (isset($this->em) && $this->em->isOpen()) {
+                $this->removePlacementFixtures($this->em);
                 $conn = $this->em->getConnection();
                 $like = ['s' => '%-' . $this->suffix];
                 $conn->executeStatement('DELETE oi FROM order_item oi JOIN `order` o ON oi.order_ref_id = o.id JOIN user u ON o.user_id = u.id WHERE u.email LIKE :s', $like);
@@ -155,8 +158,10 @@ final class OrderNumberSequenceApiTest extends WebTestCase
         return [['product' => '/api/v1/products/' . $this->product->getId(), 'quantity' => 1]];
     }
 
+    /** POST /orders as the customer, with the company's delivery address and types. */
     private function post(array $payload): array
     {
+        $payload += $this->placement($this->em, $this->company);
         $this->client->request('POST', '/api/v1/orders', [], [], $this->headers('application/ld+json'), json_encode($payload, JSON_THROW_ON_ERROR));
 
         return $this->body();
