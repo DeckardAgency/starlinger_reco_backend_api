@@ -79,7 +79,7 @@ use ApiPlatform\OpenApi\Model;
             ),
         ),
         new GetCollection(
-            // The old shop's "Latest first": available parts first, then newest.
+            // The old shop's "Latest first": available parts first, then newest (ProductSearchFilter keeps it after its rank).
             order: ['inStock' => 'DESC', 'createdAt' => 'DESC', 'id' => 'DESC'],
             paginationItemsPerPage: 30,
             paginationClientItemsPerPage: true,
