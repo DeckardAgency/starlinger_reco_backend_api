@@ -79,6 +79,8 @@ use ApiPlatform\OpenApi\Model;
             ),
         ),
         new GetCollection(
+            // The old shop's "Latest first": available parts first, then newest.
+            order: ['inStock' => 'DESC', 'createdAt' => 'DESC', 'id' => 'DESC'],
             paginationItemsPerPage: 30,
             paginationClientItemsPerPage: true,
             normalizationContext: ['groups' => ['product:read', 'media_item:read']],
@@ -126,7 +128,7 @@ use ApiPlatform\OpenApi\Model;
     normalizationContext: ['groups' => ['product:read', 'media_item:read']],
     denormalizationContext: ['groups' => ['product:write', 'media_item:write']]
 )]
-#[ApiFilter(OrderFilter::class, properties: ['id', 'name', 'createdAt', 'partNo', 'shortDescription', 'qty', 'qtyStep', 'price'])]
+#[ApiFilter(OrderFilter::class, properties: ['id', 'name', 'createdAt', 'partNo', 'shortDescription', 'qty', 'qtyStep', 'price', 'inStock'])]
 #[ApiFilter(SearchFilter::class, properties: [
     'id' => 'exact',
     'slug' => 'exact',
