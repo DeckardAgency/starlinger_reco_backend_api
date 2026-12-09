@@ -7,6 +7,7 @@ namespace App\Security\Voter;
 use App\Security\Roles;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
+use Symfony\Component\Security\Core\Authorization\Voter\Vote;
 
 /**
  * "May this caller place orders?" Every endpoint that creates, drafts, submits or
@@ -23,7 +24,7 @@ final class ShopVoter extends Voter
         return $attribute === self::CAN_SHOP;
     }
 
-    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token): bool
+    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token, ?Vote $vote = null): bool
     {
         return Roles::canShop($token->getRoleNames());
     }

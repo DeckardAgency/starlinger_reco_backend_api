@@ -100,17 +100,10 @@ use ApiPlatform\OpenApi\Model;
             openapi: new Model\Operation(
                 tags: ['Product'],
                 responses: [
-                    '200' => [
-                        'description' => 'Excel file with products',
-                        'content' => [
-                            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => [
-                                'schema' => [
-                                    'type' => 'string',
-                                    'format' => 'binary'
-                                ]
-                            ]
-                        ]
-                    ]
+                    '200' => new Model\Response(
+                        description: 'Excel file with products',
+                        content: new \ArrayObject(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => ['schema' => ['type' => 'string', 'format' => 'binary']]])
+                    )
                 ],
                 summary: 'Export all products to Excel',
                 description: 'Downloads all products in Excel format'

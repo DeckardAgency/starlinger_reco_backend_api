@@ -59,17 +59,10 @@ use Symfony\Component\Validator\Constraints as Assert;
             openapi: new Model\Operation(
                 tags: ['Order'],
                 responses: [
-                    '200' => [
-                        'description' => 'Downloads all orders and order items in Excel format',
-                        'content' => [
-                            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => [
-                                'schema' => [
-                                    'type' => 'string',
-                                    'format' => 'binary'
-                                ]
-                            ]
-                        ]
-                    ]
+                    '200' => new Model\Response(
+                        description: 'Downloads all orders and order items in Excel format',
+                        content: new \ArrayObject(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => ['schema' => ['type' => 'string', 'format' => 'binary']]])
+                    )
                 ],
                 summary: 'Export all orders to Excel',
                 description: 'Downloads all orders and order items in Excel format'
@@ -82,17 +75,10 @@ use Symfony\Component\Validator\Constraints as Assert;
             openapi: new Model\Operation(
                 tags: ['Order'],
                 responses: [
-                    '200' => [
-                        'description' => 'Downloads order details in PDF format',
-                        'content' => [
-                            'application/pdf' => [
-                                'schema' => [
-                                    'type' => 'string',
-                                    'format' => 'binary'
-                                ]
-                            ]
-                        ]
-                    ]
+                    '200' => new Model\Response(
+                        description: 'Downloads order details in PDF format',
+                        content: new \ArrayObject(['application/pdf' => ['schema' => ['type' => 'string', 'format' => 'binary']]])
+                    )
                 ],
                 summary: 'Export order to PDF',
                 description: 'Downloads a single order with all details in PDF format'

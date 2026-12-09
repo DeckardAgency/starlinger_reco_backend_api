@@ -9,7 +9,7 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
@@ -32,7 +32,7 @@ final class ErpWebhookController extends AbstractController
     public function __construct(
         private readonly ErpCallbackHandler $handler,
         private readonly string $webhookToken,
-        private readonly RateLimiterFactory $webhookLimiter,
+        private readonly RateLimiterFactoryInterface $webhookLimiter,
         private readonly AuditLogger $audit,
     ) {
     }

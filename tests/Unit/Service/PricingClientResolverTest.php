@@ -141,10 +141,10 @@ final class PricingClientResolverTest extends TestCase
         $agentCompany = $this->client(1)->setIsClientAgent(true);
         $agentCompany->addManagedClient($managed);
         $this->actAs($this->user(['ROLE_USER_CLIENT_AGENT'], $agentCompany));
-        $this->em->method('find')->willReturnMap([
-            [Client::class, 5, null, null, $managed],
-            [Client::class, 6, null, null, $unmanaged],
-        ]);
+        // By id only: the lock arguments' defaults differ between Doctrine versions.
+        $this->em->method('find')->willReturnCallback(
+            static fn (string $class, mixed $id): ?Client => [5 => $managed, 6 => $unmanaged][(int) $id] ?? null
+        );
 
         $this->requestStack->push(new Request(['forClient' => '5']));
         self::assertSame($managed, $this->resolver->resolve());

@@ -85,7 +85,7 @@ class UserInvitationController extends AbstractController
 
         // The shared password policy (App\Validator\PasswordPolicy).
         $violations = $this->validator->validate($password, [
-            new Assert\NotBlank(['message' => 'Password cannot be blank']),
+            new Assert\NotBlank(message: 'Password cannot be blank'),
             new PasswordPolicy(),
         ]);
         if (count($violations) > 0) {

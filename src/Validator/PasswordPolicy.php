@@ -23,24 +23,15 @@ class PasswordPolicy extends Compound
     protected function getConstraints(array $options): array
     {
         return [
-            new Assert\Length([
-                'min' => self::MIN_LENGTH,
-                'minMessage' => 'Password must be at least {{ limit }} characters',
-                'max' => self::MAX_LENGTH,
-                'maxMessage' => 'Password cannot be longer than {{ limit }} characters',
-            ]),
-            new Assert\Regex([
-                'pattern' => '/[A-Z]/',
-                'message' => 'Password must contain at least one uppercase letter.',
-            ]),
-            new Assert\Regex([
-                'pattern' => '/[a-z]/',
-                'message' => 'Password must contain at least one lowercase letter.',
-            ]),
-            new Assert\Regex([
-                'pattern' => '/[0-9]/',
-                'message' => 'Password must contain at least one number.',
-            ]),
+            new Assert\Length(
+                min: self::MIN_LENGTH,
+                max: self::MAX_LENGTH,
+                minMessage: 'Password must be at least {{ limit }} characters',
+                maxMessage: 'Password cannot be longer than {{ limit }} characters',
+            ),
+            new Assert\Regex(pattern: '/[A-Z]/', message: 'Password must contain at least one uppercase letter.'),
+            new Assert\Regex(pattern: '/[a-z]/', message: 'Password must contain at least one lowercase letter.'),
+            new Assert\Regex(pattern: '/[0-9]/', message: 'Password must contain at least one number.'),
         ];
     }
 }

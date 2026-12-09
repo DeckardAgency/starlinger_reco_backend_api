@@ -8,6 +8,7 @@ use App\Entity\User;
 use App\Security\OrderVisibility;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
+use Symfony\Component\Security\Core\Authorization\Voter\Vote;
 
 /**
  * Tenant-ownership check for the Order family: the `security` of the order PATCH
@@ -27,7 +28,7 @@ class OrderAccessVoter extends Voter
             && ($subject instanceof Order || $subject instanceof OrderItem);
     }
 
-    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token): bool
+    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token, ?Vote $vote = null): bool
     {
         $user = $token->getUser();
         if (!$user instanceof User) {

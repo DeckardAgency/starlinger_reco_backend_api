@@ -11,7 +11,7 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\RateLimiter\LimiterInterface;
-use Symfony\Component\RateLimiter\RateLimiterFactory;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\HttpKernel\Exception\TooManyRequestsHttpException;
 use Symfony\Component\Security\Core\User\UserInterface;
 
@@ -42,10 +42,10 @@ class LoginRateLimitSubscriber implements EventSubscriberInterface
 
     public function __construct(
         private UserRepository $users,
-        private RateLimiterFactory $loginLimiter,
-        private RateLimiterFactory $loginUsernameLimiter,
-        private RateLimiterFactory $sensitiveOperationsLimiter,
-        private RateLimiterFactory $apiLimiter,
+        private RateLimiterFactoryInterface $loginLimiter,
+        private RateLimiterFactoryInterface $loginUsernameLimiter,
+        private RateLimiterFactoryInterface $sensitiveOperationsLimiter,
+        private RateLimiterFactoryInterface $apiLimiter,
         private Security $security,
         private AuditLogger $audit
     ) {

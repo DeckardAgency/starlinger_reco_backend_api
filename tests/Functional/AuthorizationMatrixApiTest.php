@@ -314,7 +314,9 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/tracking_events{._format}_get_collection' => ['GET', '/api/v1/tracking_events', null, self::READ_ANY_USER],
         '_api_/tracking_events/{id}{._format}_get' => ['GET', '/api/v1/tracking_events/{trackingEvent}', null, [401, 200, 200, 401, 404, 200]],
         '_api_/tracking_events{._format}_post' => ['POST', '/api/v1/tracking_events', 'trackingEvent', self::CREATE_ADMIN],
-        '_api_/tracking_events/{id}{._format}_delete' => ['DELETE', '/api/v1/tracking_events/{+trackingEvent}', null, [401, 403, 403, 401, 404, 204]],
+        // A role check that does not need the record is made before it is loaded (API Platform
+        // 4.4): an agent gets 403 here whether or not the record is in its scope.
+        '_api_/tracking_events/{id}{._format}_delete' => ['DELETE', '/api/v1/tracking_events/{+trackingEvent}', null, [401, 403, 403, 401, 403, 204]],
 
         // --- support tickets -----------------------------------------------------------
         '_api_/support_tickets/{id}{._format}_get' => ['GET', '/api/v1/support_tickets/{ticket}', null, [401, 200, 200, 401, 404, 200]],
@@ -340,7 +342,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
 
         '_api_/user_invitations{._format}_get_collection' => ['GET', '/api/v1/user_invitations', null, [401, 403, 200, 401, 403, 200]],
         '_api_/user_invitations{._format}_post' => ['POST', '/api/v1/user_invitations', 'invitation', [401, 403, 201, 401, 403, 201]],
-        '_api_/user_invitations/{id}{._format}_get' => ['GET', '/api/v1/user_invitations/{invitation}', null, [401, 403, 200, 401, 404, 200]],
+        // Role check before the record is loaded (see tracking events): 403 for the agent.
+        '_api_/user_invitations/{id}{._format}_get' => ['GET', '/api/v1/user_invitations/{invitation}', null, [401, 403, 200, 401, 403, 200]],
         '_api_/user_invitations/{id}{._format}_delete' => ['DELETE', '/api/v1/user_invitations/{+invitation}', null, [401, 403, 204, 401, 403, 204]],
 
         // --- dashboard and profile -----------------------------------------------------

@@ -224,7 +224,7 @@ class PasswordResetController extends AbstractController
 
         // Validate against the shared password policy (App\Validator\PasswordPolicy)
         $passwordConstraints = [
-            new Assert\NotBlank(['message' => 'Password cannot be blank']),
+            new Assert\NotBlank(message: 'Password cannot be blank'),
             new PasswordPolicy(),
         ];
 
