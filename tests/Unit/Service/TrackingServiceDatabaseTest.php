@@ -138,6 +138,46 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
         self::assertSame(Order::STATUS_WAITING_FOR_PAYMENT, $this->storedStatus($order));
     }
 
+    public function testAnOrderPaidInAdvanceIsShippedAndDeliveredByItsParcelAndStaysPaid(): void
+    {
+        $order = $this->makeTrackedOrder('T1', Order::STATUS_PAID);
+        $order->setPaidAt(new \DateTime('2026-03-01 10:00:00'));
+        $this->em->flush();
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'PL', null, null]]);
+
+        $this->service->refreshOrder($order);
+        self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($order));
+
+        $this->carrier[$this->number('T1')] = $this->shipment([
+            ['2026-03-03T14:30:00+00:00', 'OK', null, null],
+            ['2026-03-02T08:00:00+00:00', 'PL', null, null],
+        ]);
+        $this->service->refreshOrder($order);
+
+        self::assertSame(Order::STATUS_DELIVERED, $this->storedStatus($order));
+        self::assertSame('2026-03-01 10:00:00', $this->storedPaidAt($order), 'the payment stays recorded');
+    }
+
+    public function testAnOrderPaidWhileItsParcelTravelsIsDeliveredWithoutGoingThroughShippingAgain(): void
+    {
+        $order = $this->makeTrackedOrder('T1', Order::STATUS_PAID);
+        $order->setDispatchedAt(new \DateTime('2026-03-01 16:00:00'))->setPaidAt(new \DateTime('2026-03-02 10:00:00'));
+        $this->em->flush();
+        $this->carrier[$this->number('T1')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'PL', null, null]]);
+
+        $this->service->refreshOrder($order);
+        self::assertSame(Order::STATUS_PAID, $this->storedStatus($order), 'already shipped: a moving parcel changes nothing');
+
+        $this->carrier[$this->number('T1')] = $this->shipment([
+            ['2026-03-03T14:30:00+00:00', 'OK', null, null],
+            ['2026-03-02T08:00:00+00:00', 'PL', null, null],
+        ]);
+        $this->service->refreshOrder($order);
+
+        self::assertSame(Order::STATUS_DELIVERED, $this->storedStatus($order));
+        self::assertSame('2026-03-02 10:00:00', $this->storedPaidAt($order), 'the payment stays recorded');
+    }
+
     public function testEventsWithATimezoneOffsetAreNotStoredAgainOnTheNextPoll(): void
     {
         $order = $this->makeTrackedOrder('T1', Order::STATUS_SHIPPED);
@@ -158,8 +198,11 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
         $this->makeEvent($arrived, 'delivered', '2026-03-03 14:30:00');
         $returned = $this->makeTrackedOrder('RETURNED', Order::STATUS_SHIPPED);
         $this->makeEvent($returned, 'returned', '2026-03-03 14:30:00');
+        // Payment registered or awaited while the parcel travels: still polled.
+        $paid = $this->makeTrackedOrder('PAID', Order::STATUS_PAID);
+        $waiting = $this->makeTrackedOrder('WAITING', Order::STATUS_WAITING_FOR_PAYMENT);
         $closed = [];
-        foreach ([Order::STATUS_DRAFT, Order::STATUS_DELIVERED, Order::STATUS_CANCELED, Order::STATUS_PAID, Order::STATUS_WAITING_FOR_PAYMENT, Order::STATUS_REVERSAL] as $status) {
+        foreach ([Order::STATUS_DRAFT, Order::STATUS_DELIVERED, Order::STATUS_CANCELED, Order::STATUS_REVERSAL] as $status) {
             $closed[] = $this->makeTrackedOrder('CLOSED-' . $status, $status);
         }
         $otherCarrier = $this->makeTrackedOrder('UPS', Order::STATUS_NEW, 'ups');
@@ -173,20 +216,25 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
             ['2026-03-03T14:30:00+00:00', 'OK', null, null],
             ['2026-03-02T08:00:00+00:00', 'PL', null, null],
         ]);
+        $this->carrier[$this->number('PAID')] = $this->shipment([['2026-03-02T08:00:00+00:00', 'PL', null, null]]);
+        $this->carrier[$this->number('WAITING')] = $this->shipment([['2026-03-03T14:30:00+00:00', 'OK', null, null]]);
 
         $result = $this->service->refreshAllPending();
 
         $mine = array_values(array_filter($this->requested, fn (string $n) => in_array($n, $this->numbers, true)));
         sort($mine);
-        $expected = [$this->number('MOVING'), $this->number('OPEN')];
+        $expected = [$this->number('MOVING'), $this->number('OPEN'), $this->number('PAID'), $this->number('WAITING')];
         sort($expected);
         self::assertSame($expected, $mine, 'only open DHL orders are polled');
-        self::assertSame(2, $result['created'], 'one new event each for the two open orders');
+        self::assertSame(4, $result['created'], 'one new event each for the four open orders');
         self::assertSame(0, $result['errors']);
-        self::assertGreaterThanOrEqual(3, $result['processed'], 'the two DHL orders and the one of another carrier');
+        self::assertGreaterThanOrEqual(5, $result['processed'], 'the four DHL orders and the one of another carrier');
 
         self::assertSame(Order::STATUS_NEW, $this->storedStatus($open), 'a label alone moves nothing');
         self::assertSame(Order::STATUS_DELIVERED, $this->storedStatus($moving));
+        self::assertSame(Order::STATUS_SHIPPED, $this->storedStatus($paid), 'paid in advance: shipped on pickup');
+        self::assertSame(Order::STATUS_WAITING_FOR_PAYMENT, $this->storedStatus($waiting), 'payment stays a human call');
+        self::assertCount(1, $this->storedEvents($waiting), 'but its parcel is tracked');
         self::assertSame([], $this->storedEvents($otherCarrier));
         self::assertSame([], $this->storedEvents($untracked));
         self::assertCount(1, $this->storedEvents($arrived));
@@ -268,5 +316,15 @@ final class TrackingServiceDatabaseTest extends DatabaseTestCase
     private function storedStatus(Order $order): string
     {
         return (string) $this->em->getConnection()->fetchOne('SELECT status FROM `order` WHERE id = :id', ['id' => $order->getId()]);
+    }
+
+    private function storedPaidAt(Order $order): ?string
+    {
+        $paidAt = $this->em->getConnection()->fetchOne(
+            "SELECT DATE_FORMAT(paid_at, '%Y-%m-%d %H:%i:%s') FROM `order` WHERE id = :id",
+            ['id' => $order->getId()]
+        );
+
+        return $paidAt === false ? null : $paidAt;
     }
 }

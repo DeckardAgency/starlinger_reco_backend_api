@@ -1158,6 +1158,7 @@ final class OrderPriceProcessor implements ProcessorInterface
             Order::STATUS_PAID => [
                 Order::STATUS_IN_PROCESS => 'start_processing',
                 Order::STATUS_READY_FOR_SHIPMENT => 'ready_to_ship',
+                Order::STATUS_DELIVERED => 'deliver',
                 Order::STATUS_CANCELED => 'cancel',
             ],
             Order::STATUS_READY_FOR_SHIPMENT => [

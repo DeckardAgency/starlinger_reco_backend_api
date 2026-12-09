@@ -126,7 +126,10 @@ class TrackingService
      * Carrier movement (picked up / in transit / out for delivery) walks the order
      * to "shipped"; a delivered parcel walks it on to "delivered". Each step goes
      * through the state machine, so guards and status-change notifications apply.
-     * "waiting_for_payment" has no automatic path out: payment stays a human call.
+     * A paid order that was not shipped yet (prepayment) walks the same way; one paid
+     * after it was shipped only moves when the parcel is delivered, straight to
+     * "delivered". paidAt keeps the payment either way. "waiting_for_payment" has no
+     * automatic path out: payment stays a human call.
      * Returns and exceptions are only logged: both need a human decision.
      */
     private function syncOrderStatusFromTracking(Order $order, ?string $latestStatus): void
@@ -152,6 +155,11 @@ class TrackingService
             TrackingStatus::DELIVERED => ['start_processing', 'ready_to_ship', 'ship', 'deliver'],
             default => [], // CREATED (label only): parcel not moving yet
         };
+
+        // Paid after it was shipped: past the shipping steps, only the delivery moves it.
+        if ($order->getStatus() === Order::STATUS_PAID && $order->getDispatchedAt() !== null) {
+            $transitions = array_values(array_intersect($transitions, ['deliver']));
+        }
 
         $applied = [];
         foreach ($transitions as $transition) {
@@ -204,6 +212,10 @@ class TrackingService
     }
 
     /**
+     * Orders whose parcel may still move: every status from "new" until delivered,
+     * including the payment statuses, which an order can reach while its parcel
+     * travels.
+     *
      * @return Order[] orders with a tracking number whose latest event isn't final
      */
     private function findPendingOrders(): array
@@ -218,6 +230,8 @@ class TrackingService
                 Order::STATUS_IN_PROCESS,
                 Order::STATUS_READY_FOR_SHIPMENT,
                 Order::STATUS_SHIPPED,
+                Order::STATUS_WAITING_FOR_PAYMENT,
+                Order::STATUS_PAID,
             ]);
 
         $orders = $qb->getQuery()->getResult();
