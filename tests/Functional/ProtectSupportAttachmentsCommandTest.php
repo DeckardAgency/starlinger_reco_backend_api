@@ -22,6 +22,10 @@ final class ProtectSupportAttachmentsCommandTest extends IsolationTestCase
     public function testOldPublicAttachmentsAreMovedIntoPrivateStorage(): void
     {
         $uploads = (string) self::getContainer()->getParameter('media_directory');
+        // A fresh checkout has no upload directory until something is uploaded.
+        if (!is_dir($uploads)) {
+            mkdir($uploads, 0775, true);
+        }
         $name = 'old-attachment-' . $this->key . '.pdf';
         file_put_contents($uploads . '/' . $name, '%PDF-1.4 old');
         $ticket = $this->makeTicket($this->userA, true);
