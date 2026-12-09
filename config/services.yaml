@@ -4,6 +4,9 @@ parameters:
     app.invitation_expiration_days: 7
     # VAT in percent on every order line and on the delivery charge, whatever the country (App\Service\Vat)
     app.vat_percent: '%env(float:VAT_PERCENT)%'
+    # How long a checkout waits for another checkout of the same cart still running
+    # (OrderCheckoutService::lockCart) before it answers 409.
+    app.checkout_lock_wait_seconds: 10
 
 services:
     _defaults:
@@ -221,3 +224,8 @@ services:
         arguments:
             $senderEmail: '%env(ORDER_SENDER_EMAIL)%'
             $clientAppUrl: '%app.client_url%'
+
+when@test:
+    parameters:
+        # The lock-contention test waits this long.
+        app.checkout_lock_wait_seconds: 1

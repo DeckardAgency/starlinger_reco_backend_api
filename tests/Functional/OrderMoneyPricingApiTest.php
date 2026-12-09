@@ -531,7 +531,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $this->em->getConnection()->executeStatement('UPDATE product SET in_stock = 0 WHERE id = :id', ['id' => $this->product->getId()]);
 
         $customer = $this->order($this->customer, $this->product, 1);
-        self::assertSame(400, $customer['status'], json_encode($customer['body']));
+        self::assertSame(422, $customer['status'], json_encode($customer['body']));
         self::assertSame(0.0, $this->amountSpent($this->company));
 
         $r = $this->request('POST', '/api/v1/orders', $this->admin, [
@@ -798,7 +798,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         yield 'negative quantity' => ['{"isDraft": true, "groups": [{"items": [{"product": "%product%", "quantity": -2}]}]}'];
         yield 'fractional quantity' => ['{"isDraft": true, "groups": [{"items": [{"product": "%product%", "quantity": 1.5}]}]}'];
         yield 'quantity as text' => ['{"isDraft": true, "groups": [{"items": [{"product": "%product%", "quantity": "many"}]}]}'];
-        yield 'unknown product' => ['{"isDraft": true, "groups": [{"items": [{"product": "/api/v1/products/999999999", "quantity": 1}]}]}'];
+        // An unknown product id is a product that is no longer available (422), see CheckoutCartGuardsApiTest.
         yield 'product is not an IRI' => ['{"isDraft": true, "groups": [{"items": [{"product": 12, "quantity": 1}]}]}'];
         yield 'IRI of another resource' => ['{"isDraft": true, "groups": [{"items": [{"product": "/api/v1/clients/%client%", "quantity": 1}]}]}'];
         yield 'shipping address id as text' => ['{"isDraft": true, "groups": [{"shippingAddressId": "abc", "items": [{"product": "%product%", "quantity": 1}]}]}'];

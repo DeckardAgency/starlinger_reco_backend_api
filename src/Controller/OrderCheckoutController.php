@@ -36,6 +36,13 @@ final class OrderCheckoutController
             'notes' => ['type' => 'string', 'nullable' => true, 'description' => 'Copied to every order.'],
             'paymentType' => ['type' => 'string', 'format' => 'iri-reference', 'nullable' => true, 'example' => '/api/v1/payment_types/1'],
             'deliveryType' => ['type' => 'string', 'format' => 'iri-reference', 'nullable' => true, 'example' => '/api/v1/delivery_types/2'],
+            'cartKey' => [
+                'type' => 'string',
+                'format' => 'uuid',
+                'nullable' => true,
+                'description' => 'The webshop cart being placed. A second checkout of the same cart by the same user returns the orders '
+                    . 'already placed from it (200, same body) instead of placing them again. Ignored for drafts.',
+            ],
             'groups' => [
                 'type' => 'array',
                 'minItems' => 1,
@@ -62,6 +69,13 @@ final class OrderCheckoutController
                             'nullable' => true,
                             'description' => 'Id of an active billing address of the group\'s client; defaults to its first active billing address.',
                         ],
+                        'expectedTotal' => [
+                            'type' => 'number',
+                            'nullable' => true,
+                            'example' => 245.5,
+                            'description' => 'The total the checkout showed for this order: net lines (each rounded to cents) plus the net '
+                                . 'delivery charge. When the order, priced now, differs by more than half a cent, nothing is placed (409). Ignored for drafts.',
+                        ],
                         'items' => [
                             'type' => 'array',
                             'minItems' => 1,
@@ -80,7 +94,7 @@ final class OrderCheckoutController
         ],
     ];
 
-    /** OpenAPI schema of the 201 response. */
+    /** OpenAPI schema of the 201 (and, for a cart placed before, 200) response. */
     public const OPENAPI_RESPONSE_SCHEMA = [
         'type' => 'object',
         'properties' => [
@@ -121,6 +135,8 @@ final class OrderCheckoutController
             throw new BadRequestHttpException('Request body must be a JSON object with a "groups" array.');
         }
 
-        return new JsonResponse($this->checkout->checkout($payload), Response::HTTP_CREATED);
+        $result = $this->checkout->checkout($payload);
+
+        return new JsonResponse($result->body, $result->created ? Response::HTTP_CREATED : Response::HTTP_OK);
     }
 }
