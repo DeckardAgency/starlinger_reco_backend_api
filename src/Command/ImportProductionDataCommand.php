@@ -190,6 +190,9 @@ class ImportProductionDataCommand extends Command
             if (!$entityFilter || in_array($entityFilter, ['order', 'order_item'], true)) {
                 $this->settleOpenPayments($conn);
             }
+            if (!$entityFilter || in_array($entityFilter, ['product', 'client_product_price'], true)) {
+                $this->roundPricesToCents($conn);
+            }
 
             $this->io->section('Import Summary');
             $summaryRows = [];
@@ -498,6 +501,34 @@ class ImportProductionDataCommand extends Command
         );
         $this->openPayments->recompute($conn);
         $this->io->writeln(sprintf('  %d delivered orders marked paid; amount spent = open payments (items + delivery) per company', $paid));
+    }
+
+    /**
+     * Prices have at most 2 decimals (App\Validator\Cents). The old shop stores 4; a
+     * legacy catalogue or customer price with more than 2 is rounded to cents here and
+     * named, so the admin can check it (the July 2026 copy of production has none).
+     */
+    private function roundPricesToCents(Connection $conn): void
+    {
+        if ($this->dryRun) {
+            return;
+        }
+
+        $rounded = [];
+        foreach (['product' => 'part_no', 'client_product_price' => 'id'] as $table => $label) {
+            foreach ($conn->fetchAllAssociative(sprintf('SELECT id, %s AS label, price FROM %s', $label, $table)) as $row) {
+                $price = (float) $row['price'];
+                $cents = round($price, 2);
+                if ($cents !== $price) {
+                    $conn->update($table, ['price' => $cents], ['id' => $row['id']]);
+                    $rounded[] = sprintf('%s %s: %s to %.2f', $table, $row['label'], $row['price'], $cents);
+                }
+            }
+        }
+
+        if ($rounded !== []) {
+            $this->io->warning(array_merge(['Prices with more than 2 decimals, rounded to cents:'], $rounded));
+        }
     }
 
     /**

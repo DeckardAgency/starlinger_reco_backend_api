@@ -94,12 +94,68 @@ final class ImportProductionDataCommandTest extends TestCase
      */
     public function testDiscountRulesBecomeDiscountsOnTheirProductsAndTheirPriceRowsAreNoCustomerPrices(): void
     {
+        $run = $this->importLegacyShop();
+
+        self::assertSame(
+            [[20, 3, 8.506]],
+            array_map(static fn (array $row): array => [$row['client_id'], $row['product_id'], $row['price']], $run['inserted']['client_product_price']),
+            "only the real customer price; the rule's row is not a customer price"
+        );
+        self::assertSame(
+            [[105, 1, '-30.0000'], [107, 0, '-90.0000'], [111, 1, '-10.0000']],
+            array_map(static fn (array $row): array => [$row['id'], $row['is_active'], $row['adjustment_percent']], $run['inserted']['discount'])
+        );
+        self::assertSame(
+            [[105, 1], [105, 2]],
+            array_map(static fn (array $row): array => [$row['discount_id'], $row['product_id']], $run['inserted']['product_discount']),
+            'the rule applies to exactly the products it selects'
+        );
+        self::assertStringContainsString('s_product_attribute_configuration_id = 324', $run['ruleQueries'][0]);
+        self::assertContains(
+            ['UPDATE discount SET is_active = 0 WHERE id IN (?)', [[111]]],
+            $run['statements'],
+            'a rule that selects no product would apply to every product: inactive'
+        );
+        self::assertStringContainsString('their product rules are not understood (check the products and activate them in the admin): 107 "special -90%"', $run['display']);
+        self::assertStringContainsString('1 company/product pairs get another discount than the old shop stored', $run['display']);
+        self::assertStringContainsString('company 10, product P-2: old shop no discount, webshop discount 105', $run['display']);
+    }
+
+    /** A price has at most 2 decimals; the old shop stores 4. */
+    public function testLegacyPricesWithMoreThanTwoDecimalsAreRoundedToCentsAndNamed(): void
+    {
+        $run = $this->importLegacyShop();
+
+        self::assertSame(
+            [['product', ['price' => 12.35], ['id' => 3]], ['client_product_price', ['price' => 8.51], ['id' => 2]]],
+            $run['updates']
+        );
+        self::assertStringContainsString(
+            'Prices with more than 2 decimals, rounded to cents: product P-3: 12.346 to 12.35 client_product_price 2: 8.506 to 8.51',
+            $run['display']
+        );
+    }
+
+    /**
+     * A full import of a small legacy shop: two companies, three products, discount
+     * rules and price rows. Both connections are mocks; the target records what is written.
+     *
+     * @return array{inserted: array<string, list<array<string, mixed>>>, statements: list<array{string, array<mixed>}>, updates: list<array{string, array<string, mixed>, array<string, mixed>}>, ruleQueries: list<string>, display: string}
+     */
+    private function importLegacyShop(): array
+    {
         $inserted = [];
         $statements = [];
+        $updates = [];
         $ruleQueries = [];
         $this->target->method('fetchFirstColumn')->willReturn([]);
         $this->target->method('insert')->willReturnCallback(function (string $table, array $row) use (&$inserted): int {
             $inserted[trim($table, '`')][] = $row;
+
+            return 1;
+        });
+        $this->target->method('update')->willReturnCallback(function (string $table, array $data, array $criteria) use (&$updates): int {
+            $updates[] = [$table, $data, $criteria];
 
             return 1;
         });
@@ -117,8 +173,15 @@ final class ImportProductionDataCommandTest extends TestCase
 
             return '0';
         });
-        // The lowest-id active discount that lists the company and links the product.
-        $this->target->method('fetchAllAssociative')->willReturnCallback(function () use (&$inserted): array {
+        $this->target->method('fetchAllAssociative')->willReturnCallback(function (string $sql) use (&$inserted): array {
+            if (str_contains($sql, 'AS label, price FROM product')) {
+                return array_map(static fn (array $row): array => ['id' => $row['id'], 'label' => $row['part_no'], 'price' => $row['price']], $inserted['product']);
+            }
+            if (str_contains($sql, 'AS label, price FROM client_product_price')) {
+                return array_map(static fn (array $row): array => ['id' => $row['id'], 'label' => $row['id'], 'price' => $row['price']], $inserted['client_product_price']);
+            }
+
+            // The lowest-id active discount that lists the company and links the product.
             $applied = [];
             foreach ($inserted['discount'] as $discount) {
                 foreach ($inserted['discount_client'] as $client) {
@@ -140,8 +203,8 @@ final class ImportProductionDataCommandTest extends TestCase
             'created' => '2024-01-01 00:00:00', 'modified' => '2024-01-01 00:00:00',
         ];
         $group = static fn (int $option): string => sprintf('[{"attributeId":"s_324","data":"s.discount_group","search_type":"in","search":{"value":"%d"}}]', $option);
-        $product = static fn (int $id): array => [
-            'id' => $id, 'name' => 'Part ' . $id, 'code' => 'P-' . $id, 'price_base' => '10.0000',
+        $product = static fn (int $id, string $price = '10.0000'): array => [
+            'id' => $id, 'name' => 'Part ' . $id, 'code' => 'P-' . $id, 'price_base' => $price,
             'show_on_store' => '{"3":1}', 'entity_state_id' => 1, 'created' => '2024-01-01 00:00:00', 'modified' => '2024-01-01 00:00:00',
         ];
         $priceRow = static fn (int $id, int $account, int $productId, ?int $type, ?string $discountPrice, ?string $price = null): array => [
@@ -173,13 +236,13 @@ final class ImportProductionDataCommandTest extends TestCase
                 ['discount_id' => 107, 'client_id' => 20],
                 ['discount_id' => 111, 'client_id' => 20],
             ],
-            str_contains($sql, 'FROM product_entity ORDER BY id') && str_contains($sql, 'OFFSET 0') => [$product(1), $product(2), $product(3)],
+            str_contains($sql, 'FROM product_entity ORDER BY id') && str_contains($sql, 'OFFSET 0') => [$product(1), $product(2), $product(3, '12.3460')],
             str_contains($sql, 'FROM product_account_price_entity') && str_contains($sql, 'OFFSET 0') => [
                 // Rule 105's result for company A, stored for product 1 only (product 2
                 // joined the discount group after the old shop last recalculated).
                 $priceRow(1, 10, 1, 105, '7.0000'),
                 // A real customer price.
-                $priceRow(2, 20, 3, null, null, '8.5000'),
+                $priceRow(2, 20, 3, null, null, '8.5060'),
             ],
             default => [],
         });
@@ -187,31 +250,13 @@ final class ImportProductionDataCommandTest extends TestCase
         $tester = $this->tester('dev');
         self::assertSame(Command::SUCCESS, $tester->execute(['--force' => true], ['interactive' => false]), $tester->getDisplay());
 
-        self::assertSame(
-            [[20, 3, 8.5]],
-            array_map(static fn (array $row): array => [$row['client_id'], $row['product_id'], $row['price']], $inserted['client_product_price']),
-            "only the real customer price; the rule's row is not a customer price"
-        );
-        self::assertSame(
-            [[105, 1, '-30.0000'], [107, 0, '-90.0000'], [111, 1, '-10.0000']],
-            array_map(static fn (array $row): array => [$row['id'], $row['is_active'], $row['adjustment_percent']], $inserted['discount'])
-        );
-        self::assertSame(
-            [[105, 1], [105, 2]],
-            array_map(static fn (array $row): array => [$row['discount_id'], $row['product_id']], $inserted['product_discount']),
-            'the rule applies to exactly the products it selects'
-        );
-        self::assertStringContainsString('s_product_attribute_configuration_id = 324', $ruleQueries[0]);
-        self::assertContains(
-            ['UPDATE discount SET is_active = 0 WHERE id IN (?)', [[111]]],
-            $statements,
-            'a rule that selects no product would apply to every product: inactive'
-        );
-
-        $display = $this->display($tester);
-        self::assertStringContainsString('their product rules are not understood (check the products and activate them in the admin): 107 "special -90%"', $display);
-        self::assertStringContainsString('1 company/product pairs get another discount than the old shop stored', $display);
-        self::assertStringContainsString('company 10, product P-2: old shop no discount, webshop discount 105', $display);
+        return [
+            'inserted' => $inserted,
+            'statements' => $statements,
+            'updates' => $updates,
+            'ruleQueries' => $ruleQueries,
+            'display' => $this->display($tester),
+        ];
     }
 
     /** The console wraps long messages; compare on single spaces. */

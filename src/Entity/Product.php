@@ -23,6 +23,7 @@ use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Symfony\Component\Serializer\Attribute\SerializedName;
+use App\Validator\Cents;
 use Symfony\Component\Validator\Constraints as Assert;
 use Gedmo\Mapping\Annotation as Gedmo;
 use ApiPlatform\OpenApi\Model;
@@ -181,6 +182,7 @@ class Product
     #[ORM\Column(type: "float")]
     #[Assert\NotNull]
     #[Assert\PositiveOrZero]
+    #[Cents]
     #[Groups(['product:read', 'product:write', 'order_item:read', 'order:read'])]
     private ?float $price = 0;
 
