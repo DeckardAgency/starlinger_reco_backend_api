@@ -274,6 +274,14 @@ class Product
     #[Groups(['product:read', 'product:write'])]
     private ?string $catalogCode = null;
 
+    /**
+     * More words the shop search looks in (ProductSearchFilter): the old shop's
+     * English meta description, which it searched too. Filled by the import only;
+     * not part of the API (no serialization group).
+     */
+    #[ORM\Column(name: 'search_text', type: 'text', nullable: true)]
+    private ?string $searchText = null;
+
     #[ORM\Column(length: 10, nullable: true, options: ['default' => 'EUR'])]
     #[Assert\Length(max: 10)]
     #[Groups(['product:read', 'product:write'])]
@@ -612,6 +620,18 @@ class Product
     public function setCatalogCode(?string $catalogCode): static
     {
         $this->catalogCode = $catalogCode;
+        return $this;
+    }
+
+    public function getSearchText(): ?string
+    {
+        return $this->searchText;
+    }
+
+    public function setSearchText(?string $searchText): static
+    {
+        $this->searchText = $searchText;
+
         return $this;
     }
 
