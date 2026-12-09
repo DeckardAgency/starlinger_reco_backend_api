@@ -11,8 +11,8 @@ use ApiPlatform\Metadata\GetCollection;
 use App\Repository\DhlShipmentRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Gedmo\Mapping\Annotation as Gedmo;
-use Symfony\Component\Serializer\Annotation\Groups;
-use Symfony\Component\Serializer\Annotation\SerializedName;
+use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Serializer\Attribute\SerializedName;
 
 /**
  * A DHL Express (MyDHL API) shipment booked for an order: AWB, label/invoice

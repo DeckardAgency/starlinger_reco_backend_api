@@ -19,8 +19,8 @@ use App\State\Processor\ClientDeleteProcessor;
 use App\State\Processor\ClientUsersProcessor;
 use Doctrine\ORM\Mapping as ORM;
 use App\Repository\ClientRepository;
-use Symfony\Component\Serializer\Annotation\Groups;
-use Symfony\Component\Serializer\Annotation\SerializedName;
+use Symfony\Component\Serializer\Attribute\Groups;
+use Symfony\Component\Serializer\Attribute\SerializedName;
 
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;

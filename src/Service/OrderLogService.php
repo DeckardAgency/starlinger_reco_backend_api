@@ -6,7 +6,7 @@ use App\Entity\Order;
 use App\Entity\OrderLog;
 use App\Entity\User;
 use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Component\Security\Core\Security;
+use Symfony\Bundle\SecurityBundle\Security;
 
 class OrderLogService
 {

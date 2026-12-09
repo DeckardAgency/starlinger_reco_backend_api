@@ -6,8 +6,18 @@ framework:
     # _method=DELETE reached every DELETE route.
     http_method_override: false
 
-    # Note that the session will be started ONLY if you read or write from it.
-    session: true
+    # Note that the session will be started ONLY if you read or write from it. The API
+    # is stateless (JWT cookies); these are the values Symfony 7 uses by default.
+    session:
+        handler_id: null
+        cookie_secure: auto
+        cookie_samesite: lax
+
+    # Symfony 7 defaults, set explicitly: PHP errors become exceptions the kernel
+    # handles, and they are logged.
+    handle_all_throwables: true
+    php_errors:
+        log: true
 
     #esi: true
     #fragments: true
