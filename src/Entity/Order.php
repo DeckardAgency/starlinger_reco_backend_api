@@ -109,7 +109,8 @@ use Symfony\Component\Validator\Constraints as Assert;
         // (OrderAccessVoter, on top of OrderClientExtension, which already 404s
         // foreign orders). What a non-admin may change is enforced in
         // OrderPriceProcessor::assertCustomerUpdateAllowed (drafts only; past draft
-        // only the archive flag).
+        // only the archive flag). A placed order is never re-priced and its lines are
+        // locked, for administrators as well.
         new Patch(
             security: "is_granted('CAN_SHOP') and is_granted('OWN_ORDER', object)",
             normalizationContext: ['groups' => ['order:read', 'order:item']],

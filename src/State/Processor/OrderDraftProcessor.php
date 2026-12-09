@@ -60,10 +60,11 @@ class OrderDraftProcessor implements ProcessorInterface
             throw new NotFoundHttpException('Order not found');
         }
 
-        // Both endpoints act on drafts only. Otherwise "save-draft" would turn any
-        // own order, even a shipped one, back into an editable, deletable draft, and
-        // "submit" would re-price an order that is already submitted.
-        if (!$order->isDraft() && !$this->security->isGranted('ROLE_ADMIN')) {
+        // Both endpoints act on drafts only, for administrators too. Otherwise
+        // "save-draft" would turn any own order, even a shipped one, back into an
+        // editable, deletable draft, and "submit" would place it, and debit the
+        // budget, a second time.
+        if (!$order->isDraft()) {
             throw new AccessDeniedHttpException('This order has already been submitted and can no longer be changed.');
         }
 

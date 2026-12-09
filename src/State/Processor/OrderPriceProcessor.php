@@ -170,6 +170,14 @@ final class OrderPriceProcessor implements ProcessorInterface
             $data->setTrackingUrl($stored['trackingUrl'] ?? null);
         }
 
+        // A placed order keeps the lines, prices and tax it was accepted with: abas has
+        // them and the budget was debited with them. Pricing runs only while the order
+        // is a draft or is being placed, for administrators as well.
+        $isPlaced = !$isNewOrder && ($originalOrder['status'] ?? null) !== Order::STATUS_DRAFT;
+        if ($isPlaced && $this->linesChanged($data)) {
+            throw new AccessDeniedHttpException('The items of a placed order can no longer be changed.');
+        }
+
         // Reject non-draft orders with no items
         if (!$data->isDraft() && $data->getItems()->isEmpty()) {
             throw new BadRequestHttpException('Cannot create an order with no items.');
@@ -189,21 +197,21 @@ final class OrderPriceProcessor implements ProcessorInterface
             $this->assertItemsAvailable($data);
         }
 
-        // Ensure all order items have the correct client-specific prices
-        $this->updateOrderItemPrices($data);
+        if (!$isPlaced) {
+            // Ensure all order items have the correct client-specific prices
+            $this->updateOrderItemPrices($data);
 
-        // Order limits bind carts and submissions; an order already in processing
-        // keeps the quantities it was accepted with.
-        if ($data->isDraft() || $becomesSubmitted) {
+            // Order limits bind carts and submissions; an order already in processing
+            // keeps the quantities it was accepted with.
             $this->assertQuantitiesWithinLimits($data);
+
+            $data->calculateTotalAmount();
+
+            $this->logger->info('Order prices calculated', [
+                'order_id' => $data->getId(),
+                'total_amount' => $data->getTotalAmount()
+            ]);
         }
-
-        $data->calculateTotalAmount();
-
-        $this->logger->info('Order prices calculated', [
-            'order_id' => $data->getId(),
-            'total_amount' => $data->getTotalAmount()
-        ]);
 
         // Tracking carrier and URL follow the tracking number on every save, not
         // just on the dispatch transition, so tracking still works when the number
@@ -613,16 +621,8 @@ final class OrderPriceProcessor implements ProcessorInterface
         }
 
         $changed = array_diff($this->changedFields($order), ['isArchived']);
-        $items = $order->getItems();
-        if (!$items instanceof PersistentCollection || $items->isDirty()) {
+        if ($this->linesChanged($order)) {
             $changed[] = 'items';
-        } elseif ($items->isInitialized()) {
-            foreach ($items as $item) {
-                if ($this->changedFields($item) !== []) {
-                    $changed[] = 'items';
-                    break;
-                }
-            }
         }
 
         if ($changed !== []) {
@@ -631,6 +631,28 @@ final class OrderPriceProcessor implements ProcessorInterface
                 implode(', ', array_unique($changed))
             ));
         }
+    }
+
+    /** Whether this request adds, removes or changes a line of an existing order. */
+    private function linesChanged(Order $order): bool
+    {
+        $items = $order->getItems();
+        if (!$items instanceof PersistentCollection) {
+            return true;
+        }
+        if ($items->isDirty()) {
+            return true;
+        }
+        if (!$items->isInitialized()) {
+            return false; // the request did not touch the lines
+        }
+        foreach ($items as $item) {
+            if ($this->changedFields($item) !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -508,6 +508,64 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame(200.0, $this->amountSpent($this->company));
     }
 
+    public function testAdminSavesOfAPlacedOrderKeepItsPricesTaxAndBudget(): void
+    {
+        $country = $this->makeCountry('T10', '10.00');
+        $address = $this->makeAddress($this->company, 'Snapshot Street 1', $country);
+        $this->em->flush();
+        $placed = $this->order($this->customer, $this->product, 2, ['shippingAddressId' => $address->getId()]);
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+        $orderId = (int) $placed['body']['id'];
+        self::assertSame(200.0, $this->amountSpent($this->company));
+
+        // After the order was placed the price, the tax rate and the address change.
+        $conn = $this->em->getConnection();
+        $conn->executeStatement('UPDATE product SET price = 250 WHERE id = :id', ['id' => $this->product->getId()]);
+        $conn->executeStatement('UPDATE tax_type SET percent = 30 WHERE id = :id', ['id' => $country->getTaxType()->getId()]);
+        $conn->executeStatement('UPDATE address SET street = :s WHERE id = :id', ['s' => 'Moved Street 9', 'id' => $address->getId()]);
+
+        $saved = $this->request('PATCH', '/api/v1/orders/' . $orderId, $this->admin, ['status' => 'in_process', 'notes' => 'Checked']);
+        self::assertSame(200, $saved['status'], json_encode($saved['body']));
+
+        $row = $this->orderRow($orderId);
+        self::assertSame('in_process', $row['status']);
+        self::assertEquals(200.0, $row['total_amount'], 'not re-priced at today\'s price');
+        self::assertEquals(20.0, $row['total_tax'], 'not re-taxed at today\'s rate');
+        self::assertStringContainsString('Snapshot Street 1', (string) $row['shipping_address'], 'the address text stays as placed');
+        $item = $this->itemRow($orderId);
+        self::assertEquals(100.0, $item['unit_price']);
+        self::assertEquals(10.0, $item['tax_percent']);
+        self::assertSame(200.0, $this->amountSpent($this->company));
+
+        // Cancelling credits exactly what was debited.
+        $cancelled = $this->request('PATCH', '/api/v1/orders/' . $orderId, $this->admin, ['status' => 'canceled', 'cancellationReason' => 'Test']);
+        self::assertSame(200, $cancelled['status'], json_encode($cancelled['body']));
+        self::assertEquals(200.0, $this->orderRow($orderId)['total_amount']);
+        self::assertSame(0.0, $this->amountSpent($this->company));
+    }
+
+    public function testTheItemsOfAPlacedOrderAreLockedForAdministratorsToo(): void
+    {
+        $placed = $this->order($this->customer, $this->product, 2);
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+        $orderId = (int) $placed['body']['id'];
+        $line = $placed['body']['items'][0];
+
+        $changes = [
+            'another line' => ['items' => [$line['@id'], ['product' => $this->iri($this->product), 'quantity' => 1]]],
+            'the line with a new quantity' => ['items' => [['product' => $this->iri($this->product), 'quantity' => 5]]],
+            'no lines' => ['items' => []],
+        ];
+        foreach ($changes as $label => $body) {
+            $r = $this->request('PATCH', '/api/v1/orders/' . $orderId, $this->admin, $body);
+            self::assertSame(403, $r['status'], $label . ': ' . json_encode($r['body']));
+        }
+
+        self::assertSame(2, (int) $this->itemRow($orderId)['quantity']);
+        self::assertEquals(200.0, $this->orderRow($orderId)['total_amount']);
+        self::assertSame(200.0, $this->amountSpent($this->company));
+    }
+
     // --- single-client checkout ---------------------------------------------------
 
     public function testCheckoutForTheOwnCompanyCreatesOnePricedOrder(): void
