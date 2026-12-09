@@ -5,6 +5,7 @@ namespace App\Entity;
 use ApiPlatform\Doctrine\Orm\Filter\OrderFilter;
 use ApiPlatform\Doctrine\Orm\Filter\SearchFilter;
 use ApiPlatform\Metadata\ApiFilter;
+use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Get;
@@ -170,6 +171,15 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
 
     #[ORM\Column(type: 'datetime', nullable: true)]
     private ?\DateTimeInterface $lastFailedLoginAt = null;
+
+    /**
+     * The last successful login with a password (a token refresh does not count).
+     * Written by AuthenticationSubscriber; for the access review of unused accounts.
+     */
+    #[ORM\Column(type: 'datetime', nullable: true)]
+    #[Groups(['user:read'])]
+    #[ApiProperty(security: "is_granted('ROLE_ADMIN')")]
+    private ?\DateTimeInterface $lastLoginAt = null;
 
     public function __construct()
     {
@@ -485,6 +495,18 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function getLastFailedLoginAt(): ?\DateTimeInterface
     {
         return $this->lastFailedLoginAt;
+    }
+
+    public function getLastLoginAt(): ?\DateTimeInterface
+    {
+        return $this->lastLoginAt;
+    }
+
+    public function setLastLoginAt(?\DateTimeInterface $lastLoginAt): static
+    {
+        $this->lastLoginAt = $lastLoginAt;
+
+        return $this;
     }
 
     public function setLastFailedLoginAt(?\DateTimeInterface $lastFailedLoginAt): static

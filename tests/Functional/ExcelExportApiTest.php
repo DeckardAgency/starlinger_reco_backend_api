@@ -47,14 +47,14 @@ final class ExcelExportApiTest extends IsolationTestCase
 
     public function testUserExportListsUsersWithTheirColumns(): void
     {
-        $this->userA->setFirstName(self::FORMULA);
+        $this->userA->setFirstName(self::FORMULA)->setLastLoginAt(new \DateTime('2026-11-30 08:15:00'));
         $this->makeOrder($this->userA);
         $this->em->flush();
 
         $sheet = $this->export('/api/users/export/excel', 'Users');
 
         self::assertSame(
-            ['ID', 'Email', 'First Name', 'Last Name', 'Phone', 'Roles', 'Client', 'Active', 'Orders Count', 'Created At'],
+            ['ID', 'Email', 'First Name', 'Last Name', 'Phone', 'Roles', 'Client', 'Active', 'Orders Count', 'Created At', 'Last Login'],
             $this->row($sheet, 1)
         );
         $row = $this->rowWhere($sheet, 'B', $this->userA->getEmail());
@@ -65,6 +65,7 @@ final class ExcelExportApiTest extends IsolationTestCase
         self::assertSame($this->clientA->getName(), $cells[6]);
         self::assertSame('Yes', $cells[7]);
         self::assertSame(1, (int) $cells[8]);
+        self::assertSame('2026-11-30 08:15:00', $cells[10]);
         $this->assertIsText($sheet, 'C' . $row, self::FORMULA);
     }
 

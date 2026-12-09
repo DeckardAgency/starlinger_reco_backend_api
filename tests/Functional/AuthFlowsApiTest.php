@@ -167,6 +167,50 @@ final class AuthFlowsApiTest extends WebTestCase
         self::assertSame(0, $this->reload($user)->getFailedLoginAttempts());
     }
 
+    public function testLoginRecordsTheLastLoginAndARefreshDoesNot(): void
+    {
+        $user = $this->makeUser('seen', ['ROLE_CLIENT'], $this->makeClient('A'));
+        $stored = $this->reload($user);
+        self::assertNull($stored->getLastLoginAt());
+        $updatedAt = $stored->getUpdatedAt();
+        $before = time() - 1; // the column keeps whole seconds
+
+        $login = $this->login($user->getEmail(), self::PASSWORD);
+        self::assertSame(204, $login['status']);
+
+        $stored = $this->reload($user);
+        self::assertNotNull($stored->getLastLoginAt());
+        self::assertGreaterThanOrEqual($before, $stored->getLastLoginAt()->getTimestamp());
+        self::assertEquals($updatedAt, $stored->getUpdatedAt(), 'a login is no change of the account');
+
+        // A refresh keeps an open session going; it is not a login.
+        $this->em->getConnection()->executeStatement(
+            'UPDATE `user` SET last_login_at = :at WHERE id = :id',
+            ['at' => '2026-01-02 03:04:05', 'id' => $user->getId()]
+        );
+        $refreshed = $this->call('POST', '/api/token/refresh', null, ['refresh_token' => (string) $login['cookies']['refresh_token']->getValue()]);
+        self::assertContains($refreshed['status'], [200, 204]);
+        self::assertSame('2026-01-02 03:04:05', $this->reload($user)->getLastLoginAt()?->format('Y-m-d H:i:s'));
+    }
+
+    public function testOnlyAdministratorsSeeTheLastLogin(): void
+    {
+        $user = $this->makeUser('seen', ['ROLE_CLIENT_ADMIN'], $this->makeClient('A'));
+        $admin = $this->makeUser('admin', ['ROLE_ADMIN'], null);
+        $this->em->getConnection()->executeStatement(
+            'UPDATE `user` SET last_login_at = :at WHERE id = :id',
+            ['at' => '2026-01-02 03:04:05', 'id' => $user->getId()]
+        );
+
+        $asAdmin = $this->asUser($admin, 'GET', '/api/v1/users/' . $user->getId());
+        self::assertSame(200, $asAdmin['status']);
+        self::assertStringStartsWith('2026-01-02T03:04:05', (string) $asAdmin['body']['lastLoginAt']);
+
+        $asSelf = $this->asUser($user, 'GET', '/api/v1/users/' . $user->getId());
+        self::assertSame(200, $asSelf['status']);
+        self::assertArrayNotHasKey('lastLoginAt', $asSelf['body']);
+    }
+
     public function testFailuresOlderThanFifteenMinutesNoLongerCount(): void
     {
         $user = $this->makeUser('stale', ['ROLE_CLIENT'], $this->makeClient('A'));

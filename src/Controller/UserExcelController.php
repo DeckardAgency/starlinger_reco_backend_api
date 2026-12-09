@@ -28,7 +28,7 @@ class UserExcelController extends AbstractController
 
         $headers = [
             'ID', 'Email', 'First Name', 'Last Name', 'Phone',
-            'Roles', 'Client', 'Active', 'Orders Count', 'Created At'
+            'Roles', 'Client', 'Active', 'Orders Count', 'Created At', 'Last Login'
         ];
         $this->writeHeaders($sheet, $headers);
 
@@ -57,9 +57,10 @@ class UserExcelController extends AbstractController
             $sheet->setCellValue('H' . $row, $user->getIsActive() ? 'Yes' : 'No');
             $sheet->setCellValue('I' . $row, $orderCount);
             $sheet->setCellValue('J' . $row, $user->getCreatedAt()?->format('Y-m-d H:i:s') ?? '');
+            $sheet->setCellValue('K' . $row, $user->getLastLoginAt()?->format('Y-m-d H:i:s') ?? '');
 
             if ($row % 2 == 0) {
-                $sheet->getStyle('A' . $row . ':J' . $row)->applyFromArray([
+                $sheet->getStyle('A' . $row . ':K' . $row)->applyFromArray([
                     'fill' => [
                         'fillType' => Fill::FILL_SOLID,
                         'startColor' => ['rgb' => 'F2F2F2']
@@ -70,7 +71,7 @@ class UserExcelController extends AbstractController
             $row++;
         }
 
-        $sheet->setAutoFilter('A1:J' . ($row - 1));
+        $sheet->setAutoFilter('A1:K' . ($row - 1));
 
         $writer = new Xlsx($spreadsheet);
         $response = new StreamedResponse(function () use ($writer) {

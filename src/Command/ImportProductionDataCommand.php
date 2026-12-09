@@ -397,6 +397,16 @@ class ImportProductionDataCommand extends Command
         return (int) (bool) $value;
     }
 
+    /** A legacy DATETIME as stored, or null for an empty or zero date. */
+    private function legacyDateTime(mixed $value): ?string
+    {
+        if (!is_string($value) || $value === '' || str_starts_with($value, '0000-00-00')) {
+            return null;
+        }
+
+        return $value;
+    }
+
     /**
      * Extract a scalar value from a potential JSON per-store field.
      * Returns the raw value if not JSON, or the preferred store's value if JSON.
@@ -943,6 +953,8 @@ class ImportProductionDataCommand extends Command
                 'client_id' => $clientId,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
+                // The old shop's last login, so unused accounts show from day one.
+                'last_login_at' => $this->legacyDateTime($row['last_login'] ?? null),
             ];
             $usedEmails[strtolower($email)] = true;
             $this->importedIds['user'][$userId] = true;
@@ -1006,6 +1018,8 @@ class ImportProductionDataCommand extends Command
                 'client_id' => $clientId,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
+                // Contacts had no login of their own in the old shop.
+                'last_login_at' => null,
             ];
             $usedEmails[strtolower($email)] = true;
             $this->importedIds['user'][$userId] = true;

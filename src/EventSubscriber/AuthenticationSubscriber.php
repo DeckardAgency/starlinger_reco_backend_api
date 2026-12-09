@@ -52,6 +52,9 @@ class AuthenticationSubscriber implements EventSubscriberInterface
 
         // Lexik fires this event for the refresh endpoint as well.
         $isRefresh = $this->requestStack->getCurrentRequest()?->attributes->get('_route') === 'gesdinet_jwt_refresh_token';
+        if (!$isRefresh) {
+            $this->loginAttemptService->recordLogin($user);
+        }
         $this->audit->log($isRefresh ? 'token.refresh.success' : 'login.success', [], $user->getId(), $user);
     }
 

@@ -107,6 +107,21 @@ class LoginAttemptService
     }
 
     /**
+     * Stamps the time of a successful password login (not a token refresh). Written
+     * with one UPDATE so the login neither bumps `updated_at` nor reaches the user
+     * audit listener: the column answers "when did this account last log in" for the
+     * access review of unused accounts.
+     */
+    public function recordLogin(User $user): void
+    {
+        $now = new \DateTime();
+        $this->entityManager->getConnection()->executeStatement(
+            'UPDATE `user` SET last_login_at = :now WHERE id = :id',
+            ['now' => $now->format('Y-m-d H:i:s'), 'id' => $user->getId()]
+        );
+    }
+
+    /**
      * Check if user account is currently locked
      *
      * @return array{locked: bool, message: string, remainingMinutes: int}
