@@ -5,7 +5,7 @@
 > document is adopted.
 
 Covers the three RECO applications (API, admin app, webshop), which run on one Ubuntu
-server: nginx, PHP-FPM 8.3, MySQL 8.0, the SSR service `reco-ssr` and the Messenger worker
+server: nginx, PHP-FPM 8.3, MySQL 8.4, the SSR service `reco-ssr` and the Messenger worker
 `reco-messenger` (which also runs the scheduler).
 
 Commands are run on the server, in the backend root (shown as `<backend-root>`).

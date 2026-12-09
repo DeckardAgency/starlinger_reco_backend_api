@@ -13,7 +13,7 @@ relative to the backend root on the server (`<backend-root>`).
 
 | # | What | Where | Why it matters |
 |---|------|-------|----------------|
-| 1 | Application database (MySQL 8.0) | The database named in `DATABASE_URL` in `.env.local` | Users, companies, products, prices, orders, support tickets, queued e-mails |
+| 1 | Application database (MySQL 8.4) | The database named in `DATABASE_URL` in `.env.local` | Users, companies, products, prices, orders, support tickets, queued e-mails |
 | 2 | Uploaded files | `public/uploads/` | Product images, documentation media, support ticket attachments (`media_directory` in `config/services.yaml`) |
 | 3 | DHL shipping labels | `var/storage/dhl-labels/` | Labels and commercial invoices of the DHL Express booking; they contain customer addresses. The application creates the folder with the first booking, so it can be missing on a server that has not booked yet |
 | 4 | Order documents | `var/storage/order-documents/` | Order confirmations (PDF) received from the abas ERP and offered to the customer for download; they contain prices and addresses. The database holds the file names, not the files. The application creates the folder with the first confirmation |
@@ -181,7 +181,7 @@ uploads; then do only the matching steps). Write down the time of every step.
 **Prerequisites of a new server**
 
 - [ ] PHP 8.3 with PHP-FPM and Composer, and the extensions CI installs (`PHP_EXTENSIONS` in `.github/workflows/ci.yml`; check with `php -m`).
-- [ ] MySQL 8.0 (the version the code and CI are built for).
+- [ ] MySQL 8.4 LTS (the version the code and CI are built for; `serverVersion=8.4.0` in `DATABASE_URL`).
 - [ ] nginx with TLS certificates for the API, webshop and admin host names.
 - [ ] `wkhtmltopdf` (order PDFs), `age` (backups), `git`.
 - [ ] Node 24 (`.nvmrc` of the two frontends) for the webshop's server-side rendering (`reco-ssr`) and to build the two frontends.
@@ -352,7 +352,7 @@ Checklist:
 - [ ] Take the newest backup from the **off-server** storage, not from the server's local copies.
 - [ ] `sha256sum -c SHA256SUMS` passes.
 - [ ] Decrypt with the private key taken from where it is normally stored.
-- [ ] Import the database into an empty MySQL 8.0. No errors.
+- [ ] Import the database into an empty MySQL 8.4. No errors.
 - [ ] Compare with production: run the three queries below on both. The counts must be close, and the newest order must be from the day of the backup.
 
   ```sql

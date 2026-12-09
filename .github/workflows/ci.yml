@@ -61,7 +61,7 @@ jobs:
         # Mapping only. The database sync check is skipped on purpose (no database in this job).
         run: php bin/console doctrine:schema:validate --skip-sync
 
-  # PHPUnit against a throwaway MySQL 8.0.
+  # PHPUnit against a throwaway MySQL 8.4 (LTS).
   #
   # How the database is built (read before changing):
   #  - config/packages/doctrine.yaml appends "_test" to the database name in the
@@ -80,12 +80,12 @@ jobs:
   #    the import commands. No test opens it, so it is left pointing at the
   #    unreachable default from .env.
   tests:
-    name: PHPUnit (MySQL 8.0)
+    name: PHPUnit (MySQL 8.4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:8.4
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: starlinger_reco_test
@@ -99,7 +99,7 @@ jobs:
     env:
       APP_ENV: test
       # Throwaway values for the CI database and keypair, not secrets.
-      DATABASE_URL: mysql://root:root@127.0.0.1:3306/starlinger_reco?serverVersion=8.0&charset=utf8mb4
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/starlinger_reco?serverVersion=8.4.0&charset=utf8mb4
       JWT_PASSPHRASE: ci-throwaway-passphrase
     steps:
       - uses: actions/checkout@v7

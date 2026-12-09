@@ -1,7 +1,7 @@
 # RECO backend API
 
-REST API for the Starlinger RECO spare-parts webshop, built with Symfony 6.4,
-API Platform 4.1 and Doctrine ORM on MySQL. It is consumed by two frontends that
+REST API for the Starlinger RECO spare-parts webshop, built with Symfony 7.4,
+API Platform 4.4 and Doctrine ORM on MySQL. It is consumed by two frontends that
 live in separate repositories: the admin app and the customer webshop.
 
 ## Requirements
@@ -11,7 +11,7 @@ live in separate repositories: the admin app and the customer webshop.
   `fileinfo`, `sodium` and `openssl`. `composer.json` requires `ctype` and
   `iconv`; the others are the set the CI workflow installs.
 - Composer 2
-- MySQL 8.0
+- MySQL 8.4 (LTS)
 - `wkhtmltopdf`, used to render order PDFs. Its path is set with
   `WKHTMLTOPDF_PATH`.
 - An SMTP server for outgoing mail. The development default is a local mail
@@ -167,7 +167,7 @@ placeholder credentials, so create `.env.test.local` (gitignored) with the
 login of your local MySQL:
 
 ```bash
-DATABASE_URL="mysql://<user>:<password>@127.0.0.1:3306/starlinger_reco?serverVersion=8.0&charset=utf8mb4"
+DATABASE_URL="mysql://<user>:<password>@127.0.0.1:3306/starlinger_reco?serverVersion=8.4.0&charset=utf8mb4"
 ```
 
 CI sets `DATABASE_URL` as an environment variable instead. Prepare the test
@@ -187,7 +187,7 @@ No test calls DHL or the ERP middleware. `.env.test` sets `ERP_SEND_MODE=on`
 with a middleware address that does not exist, and the DHL and ERP tests
 replace the HTTP client with canned answers.
 
-CI (`.github/workflows/ci.yml`) runs the same steps against MySQL 8.0, plus
+CI (`.github/workflows/ci.yml`) runs the same steps against MySQL 8.4, plus
 `composer audit`, `lint:container`, `lint:yaml config`,
 `doctrine:schema:validate --skip-sync`, a secret scan and a check that no
 database dump is tracked.
