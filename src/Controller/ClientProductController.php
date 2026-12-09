@@ -8,6 +8,7 @@ use App\Repository\ProductRepository;
 use App\Service\DiscountResolver;
 use App\Service\PriceAdjuster;
 use App\Service\RequestInput;
+use App\Validator\Cents;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -264,6 +265,9 @@ class ClientProductController extends AbstractController
         $price = $data['price'] ?? null;
         if ((!is_int($price) && !is_float($price)) || $price <= 0) {
             throw new BadRequestHttpException('"price" must be a number greater than 0.');
+        }
+        if (round($price, 2) != $price) {
+            throw new BadRequestHttpException('"price": ' . Cents::MESSAGE);
         }
 
         $discount = $data['discountPercentage'] ?? null;

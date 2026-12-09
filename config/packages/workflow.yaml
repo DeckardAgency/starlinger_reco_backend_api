@@ -43,8 +43,10 @@ framework:
                 ship:
                     from: ready_for_shipment
                     to: shipped
+                # Also from paid: an order paid while its parcel travels is delivered
+                # when DHL delivers it (TrackingService); paidAt keeps the payment.
                 deliver:
-                    from: shipped
+                    from: [shipped, paid]
                     to: delivered
                 cancel:
                     from: [draft, new, in_process, waiting_for_payment, paid, ready_for_shipment]

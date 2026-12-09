@@ -2,6 +2,8 @@ parameters:
     media_directory: '%kernel.project_dir%/public/uploads'
     app.client_url: '%env(CLIENT_APP_URL)%'
     app.invitation_expiration_days: 7
+    # VAT in percent on every order line and on the delivery charge, whatever the country (App\Service\Vat)
+    app.vat_percent: '%env(float:VAT_PERCENT)%'
 
 services:
     _defaults:
@@ -206,6 +208,10 @@ services:
     App\Controller\ErpWebhookController:
         arguments:
             $webhookToken: '%env(ERP_WEBHOOK_TOKEN)%'
+
+    App\Service\Vat:
+        arguments:
+            $percent: '%app.vat_percent%'
 
     App\Service\OrderDocumentStorage:
         arguments:

@@ -8,9 +8,16 @@ use App\Entity\Country;
 use App\Entity\DeliveryPrice;
 use App\Entity\DeliveryType;
 use App\Entity\FuelSurcharge;
+use App\Entity\Order;
 use App\Entity\PackagingPrice;
 use App\Entity\User;
+use App\Service\DeliveryCostCalculator;
+use App\Service\Erp\ErpClient;
+use App\Service\Erp\ErpOrderPayloadBuilder;
+use App\Service\Erp\ErpOrderSender;
+use App\Service\Vat;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
@@ -258,6 +265,56 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         self::assertStringContainsString($euros((float) $shown['body']['totalShippingCost']), $pdf);
         self::assertStringContainsString('Total value without 20 % VAT:</span>', $pdf);
         self::assertStringContainsString($euros(100.0 + (float) $shown['body']['totalShippingCost']), $pdf);
+    }
+
+    /**
+     * The delivery charge carries the shop's VAT like the lines (owner's decision,
+     * 9 Dec 2026): totalTax = 20 % of the items + round(20 % of the charge, 2), whether
+     * the charge is fixed when the order is placed or, as a fallback, at the abas hand-off.
+     */
+    public function testTheDeliveryChargeCarriesTheShopsVat(): void
+    {
+        $address = $this->makeAddress($this->attached($this->customer)->getClient(), 'Vat Street 1', $this->attached($this->country));
+        $product = $this->makeProduct('VAT', 100.0)->setWeight('7.5');
+        $this->em->flush();
+
+        $placed = $this->request('POST', '/api/v1/orders', $this->customer, [
+            'isDraft' => false,
+            'shippingAddressId' => $address->getId(),
+            'deliveryType' => '/api/v1/delivery_types/' . $this->packed->getId(),
+            'paymentType' => $this->placementTypes($this->em)['paymentType'],
+            'items' => [['product' => $this->iri($product), 'quantity' => 1]],
+        ]);
+
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+        $delivery = (float) $placed['body']['deliveryCost'];
+        self::assertGreaterThanOrEqual(40.0, $delivery);
+        $vat = 20.0 + round($delivery * 0.2, 2);
+        self::assertEquals($vat, $placed['body']['totalTax']);
+        self::assertEquals(100.0, $placed['body']['totalAmount'], 'net');
+
+        // An order placed when no charge could be calculated gets it at the abas hand-off.
+        $orderId = (int) $placed['body']['id'];
+        $conn = $this->em->getConnection();
+        $conn->executeStatement('UPDATE `order` SET delivery_cost = NULL, total_tax = 20 WHERE id = :id', ['id' => $orderId]);
+        $this->em->clear();
+        $container = self::getContainer();
+        $sender = new ErpOrderSender(
+            $container->get(ErpClient::class),
+            $container->get(ErpOrderPayloadBuilder::class),
+            $container->get(DeliveryCostCalculator::class),
+            $this->em,
+            new NullLogger(),
+            ErpOrderSender::MODE_LOG,
+            $container->get(Vat::class),
+        );
+        $result = $sender->send($this->em->find(Order::class, $orderId));
+        $conn->executeStatement('DELETE FROM erp_log WHERE order_id = :id', ['id' => $orderId]);
+
+        self::assertContains($result, [ErpOrderSender::RESULT_LOGGED, ErpOrderSender::RESULT_INVALID]);
+        $row = $conn->fetchAssociative('SELECT delivery_cost, total_tax FROM `order` WHERE id = :id', ['id' => $orderId]);
+        self::assertEquals($delivery, $row['delivery_cost']);
+        self::assertEquals($vat, $row['total_tax']);
     }
 
     public function testTheDeliveryChargeCountsAgainstThePurchaseLimit(): void

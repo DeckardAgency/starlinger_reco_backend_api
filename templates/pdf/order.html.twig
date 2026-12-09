@@ -296,7 +296,7 @@
             </div>
         {% endif %}
         <div class="total-row">
-            <span class="total-label">Total value without 20 % VAT:</span>
+            <span class="total-label">Total value without {{ vat_percent }} % VAT:</span>
             <span class="total-value">{{ (order.totalAmount + (order.deliveryCost ?? 0))|number_format(2, ',', '.') }} €</span>
         </div>
     </div>

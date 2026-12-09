@@ -40,6 +40,7 @@ final class OrderLifecycleTransitionApiTest extends WebTestCase
         ['ready_to_ship', 'paid', 'ready_for_shipment'],
         ['ship', 'ready_for_shipment', 'shipped'],
         ['deliver', 'shipped', 'delivered'],
+        ['deliver', 'paid', 'delivered'],
         ['cancel', 'draft', 'canceled'],
         ['cancel', 'new', 'canceled'],
         ['cancel', 'in_process', 'canceled'],

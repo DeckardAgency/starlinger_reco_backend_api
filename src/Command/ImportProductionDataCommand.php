@@ -8,6 +8,7 @@ use App\Entity\OrderDocument;
 use App\Service\OpenPayments;
 use App\Service\OrderDocumentStorage;
 use App\Service\OrderNumberSequence;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -52,6 +53,9 @@ class ImportProductionDataCommand extends Command
     /** Legacy tables that must be readable and hold rows before anything is emptied. */
     private const LEGACY_CORE_TABLES = ['account_entity', 'user_entity', 'country_entity', 'product_entity', 'order_entity'];
 
+    /** product_type_id of configurable products in the old shop (CrmConstants::PRODUCT_TYPE_CONFIGURABLE); never discounted. */
+    private const LEGACY_PRODUCT_TYPE_CONFIGURABLE = 2;
+
     private SymfonyStyle $io;
     private bool $dryRun = false;
     private int $batchSize = 100;
@@ -66,6 +70,10 @@ class ImportProductionDataCommand extends Command
     private array $accountUserMap = []; // account_id to first user_id
     private array $importedIds = [];
     private array $stats = [];
+    /** @var array<int, list<array{configurationId: int, options: list<int>}>> legacy rule id => its understood product conditions */
+    private array $discountRuleConditions = [];
+    /** @var array<string, int> "company:product" => the rule whose price the old shop stored for it (product_account_price_entity.type) */
+    private array $legacyRulePrices = [];
 
     public function __construct(
         private readonly Connection $legacyConnection,
@@ -181,6 +189,9 @@ class ImportProductionDataCommand extends Command
 
             if (!$entityFilter || in_array($entityFilter, ['order', 'order_item'], true)) {
                 $this->settleOpenPayments($conn);
+            }
+            if (!$entityFilter || in_array($entityFilter, ['product', 'client_product_price'], true)) {
+                $this->roundPricesToCents($conn);
             }
 
             $this->io->section('Import Summary');
@@ -493,6 +504,34 @@ class ImportProductionDataCommand extends Command
     }
 
     /**
+     * Prices have at most 2 decimals (App\Validator\Cents). The old shop stores 4; a
+     * legacy catalogue or customer price with more than 2 is rounded to cents here and
+     * named, so the admin can check it (the July 2026 copy of production has none).
+     */
+    private function roundPricesToCents(Connection $conn): void
+    {
+        if ($this->dryRun) {
+            return;
+        }
+
+        $rounded = [];
+        foreach (['product' => 'part_no', 'client_product_price' => 'id'] as $table => $label) {
+            foreach ($conn->fetchAllAssociative(sprintf('SELECT id, %s AS label, price FROM %s', $label, $table)) as $row) {
+                $price = (float) $row['price'];
+                $cents = round($price, 2);
+                if ($cents !== $price) {
+                    $conn->update($table, ['price' => $cents], ['id' => $row['id']]);
+                    $rounded[] = sprintf('%s %s: %s to %.2f', $table, $row['label'], $row['price'], $cents);
+                }
+            }
+        }
+
+        if ($rounded !== []) {
+            $this->io->warning(array_merge(['Prices with more than 2 decimals, rounded to cents:'], $rounded));
+        }
+    }
+
+    /**
      * The old shop never deletes a row: "delete" sets entity_state_id = 2 and hides
      * it everywhere. Rows that history refers to (products, contacts, countries,
      * types, groups) are imported inactive; price rows, links and orders are skipped.
@@ -741,11 +780,16 @@ class ImportProductionDataCommand extends Command
     }
 
     /**
-     * Imports discount_catalog_entity into discount. Legacy percent is positive = discount;
+     * Imports discount_catalog_entity (the old shop's discount rules) into discount.
+     * Legacy percent is positive = discount;
      * RECO stores a signed adjustment (negative = discount, positive = markup) and
-     * has no validity window: a legacy discount outside its window or without a
-     * percent is imported inactive so it cannot start applying (the same rule
+     * has no validity window: a legacy discount that is deleted, outside its window or
+     * without a percent is imported inactive so it cannot start applying (the same rule
      * the former migration Version20261018140000 applied to existing data).
+     *
+     * A rule selects the products it applies to (importProductDiscounts links them). A
+     * rule whose selection the import does not understand is imported inactive: without
+     * product links a discount would apply to every product.
      */
     private function importDiscounts(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
@@ -754,6 +798,7 @@ class ImportProductionDataCommand extends Command
         $rows = [];
         $now = date('Y-m-d H:i:s');
         $deactivated = 0;
+        $notUnderstood = [];
 
         foreach ($source as $row) {
             $legacyPercent = $row['discount_percent'] ?? $row['discount'] ?? null;
@@ -763,9 +808,17 @@ class ImportProductionDataCommand extends Command
             $to = $row['date_to'] ?? null;
             $outsideWindow = ($from && !str_starts_with($from, '0000-00-00') && $from > $now)
                 || ($to && !str_starts_with($to, '0000-00-00') && $to < $now);
-            if ($isActive && ($outsideWindow || (float) $legacyPercent == 0.0)) {
+            if ($isActive && (!$this->isLive($row) || $outsideWindow || (float) $legacyPercent == 0.0)) {
                 $isActive = 0;
                 $deactivated++;
+            }
+
+            $conditions = $this->legacyRuleConditions($legacy, $row['rules'] ?? null);
+            if ($conditions === null) {
+                $isActive = 0;
+                $notUnderstood[] = sprintf('%d "%s"', $row['id'], $row['name'] ?? '');
+            } else {
+                $this->discountRuleConditions[(int) $row['id']] = $conditions;
             }
 
             $rows[] = [
@@ -782,11 +835,92 @@ class ImportProductionDataCommand extends Command
 
         $this->io->writeln(sprintf('  Found %d discounts', count($rows)));
         if ($deactivated > 0) {
-            $this->io->writeln(sprintf('  %d imported inactive (outside their legacy validity window or without a percent)', $deactivated));
+            $this->io->writeln(sprintf('  %d imported inactive (deleted, outside their legacy validity window or without a percent)', $deactivated));
+        }
+        if ($notUnderstood !== []) {
+            $this->io->warning(sprintf(
+                'Imported inactive, their product rules are not understood (check the products and activate them in the admin): %s',
+                implode(', ', $notUnderstood)
+            ));
         }
         $this->importBatch($conn, 'discount', $rows);
         $this->resetAutoIncrement($conn, 'discount');
         $this->stats['Discount'] = count($rows);
+    }
+
+    /**
+     * The product conditions of a legacy discount rule, in the one shape production
+     * uses: product attributes ("s_<configuration id>", e.g. s_324 "Discount group")
+     * that hold one of the given options. All conditions must hold. No rules at all
+     * select every product, as in the old shop. Null: a shape the import does not know.
+     *
+     * @return list<array{configurationId: int, options: list<int>}>|null
+     */
+    private function legacyRuleConditions(Connection $legacy, ?string $rules): ?array
+    {
+        if ($rules === null || trim($rules) === '') {
+            return [];
+        }
+        $decoded = json_decode($rules, true);
+        if (!is_array($decoded) || !array_is_list($decoded)) {
+            return null;
+        }
+
+        $conditions = [];
+        foreach ($decoded as $rule) {
+            $attributeId = $rule['attributeId'] ?? null;
+            $value = $rule['search']['value'] ?? null;
+            $value = is_scalar($value) ? str_replace(' ', '', (string) $value) : '';
+            $valuePattern = match ($rule['search_type'] ?? null) {
+                'in' => '/^\d+(,\d+)*$/',
+                'eq' => '/^\d+$/',
+                default => null,
+            };
+            if ($valuePattern === null || !preg_match($valuePattern, $value)
+                || !is_string($attributeId) || !preg_match('/^s_(\d+)$/', $attributeId, $attribute)) {
+                return null;
+            }
+            // Type 3 attributes are free text: the old shop compares their attribute_value, not an option.
+            $type = $legacy->fetchOne(
+                'SELECT s_product_attribute_configuration_type_id FROM s_product_attribute_configuration_entity WHERE id = ?',
+                [(int) $attribute[1]]
+            );
+            if ($type === false || (int) $type === 3) {
+                return null;
+            }
+            $conditions[] = ['configurationId' => (int) $attribute[1], 'options' => array_map('intval', explode(',', $value))];
+        }
+
+        return $conditions;
+    }
+
+    /**
+     * The legacy products a rule selects, with the old shop's own query
+     * (DiscountRulesManager::recalculateDiscountRules): not deleted, not excluded from
+     * discounts, not a configurable product, and every condition holds.
+     *
+     * @param list<array{configurationId: int, options: list<int>}> $conditions
+     * @return list<int>
+     */
+    private function legacyRuleProductIds(Connection $legacy, array $conditions): array
+    {
+        $joins = '';
+        foreach ($conditions as $i => $condition) {
+            // Integers only (legacyRuleConditions), so they are written into the SQL.
+            $joins .= sprintf(
+                ' JOIN s_product_attributes_link_entity c%1$d ON c%1$d.product_id = p.id'
+                . ' AND c%1$d.s_product_attribute_configuration_id = %2$d AND c%1$d.configuration_option IN (%3$s)',
+                $i,
+                $condition['configurationId'],
+                implode(',', $condition['options'])
+            );
+        }
+
+        return array_map('intval', $legacy->fetchFirstColumn(
+            'SELECT DISTINCT p.id FROM product_entity p' . $joins
+            . ' WHERE p.entity_state_id = 1 AND (p.exclude_from_discounts IS NULL OR p.exclude_from_discounts = 0)'
+            . ' AND p.product_type_id NOT IN (' . self::LEGACY_PRODUCT_TYPE_CONFIGURABLE . ') ORDER BY p.id'
+        ));
     }
 
     /**
@@ -1576,12 +1710,21 @@ class ImportProductionDataCommand extends Command
         $this->stats['ProductProductLink'] = count($rows);
     }
 
+    /**
+     * Customer prices. The old shop also writes every discount rule's result into this
+     * table, one row per company and product (type = the rule's id, price = catalogue
+     * price minus the rule's percent). Those rows are not customer prices: the rule is
+     * imported as a discount and applied on the catalogue price, so importing them too
+     * took the percent off twice. They are kept for the comparison in importProductDiscounts.
+     */
     private function importClientProductPrices(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing ClientProductPrices');
 
+        $ruleIds = array_flip(array_map('intval', $legacy->fetchFirstColumn('SELECT id FROM discount_catalog_entity')));
         $offset = 0;
         $total = 0;
+        $fromRules = 0;
         $batch = [];
 
         while (true) {
@@ -1598,6 +1741,14 @@ class ImportProductionDataCommand extends Command
                 $productId = isset($row['product_id']) ? (int) $row['product_id'] : null;
 
                 if (!$clientId || !$productId) continue;
+
+                if (isset($row['type']) && isset($ruleIds[(int) $row['type']])) {
+                    $fromRules++;
+                    if (isset($this->importedIds['client'][$clientId], $this->importedIds['product'][$productId])) {
+                        $this->legacyRulePrices[$clientId . ':' . $productId] = (int) $row['type'];
+                    }
+                    continue;
+                }
 
                 // Filter by imported entities
                 if ($this->storeFilter) {
@@ -1635,6 +1786,7 @@ class ImportProductionDataCommand extends Command
 
         $this->resetAutoIncrement($conn, 'client_product_price');
         $this->io->writeln(sprintf('  Imported %d client product prices', $total));
+        $this->io->writeln(sprintf('  Skipped %d rows the old shop generated from its discount rules (imported as discounts)', $fromRules));
         $this->stats['ClientProductPrice'] = $total;
     }
 
@@ -1852,43 +2004,93 @@ class ImportProductionDataCommand extends Command
         $this->stats['OrderLog'] = count($rows);
     }
 
+    /**
+     * Links each imported discount rule to exactly the products its rule selects. A
+     * discount with product links applies to those products only (DiscountResolver),
+     * the percent comes from the discount, so the admin edits it in one place.
+     */
     private function importProductDiscounts(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
-        $this->io->section('Importing ProductDiscounts');
-
-        try {
-            $source = $legacy->fetchAllAssociative('SELECT * FROM product_discount_entity');
-        } catch (\Exception $e) {
-            $this->io->note('product_discount_entity not found in production, skipping');
-            $this->stats['ProductDiscount'] = 0;
-            return;
-        }
+        $this->io->section('Importing ProductDiscounts (the products each discount rule selects)');
 
         $rows = [];
-        foreach ($source as $row) {
-            $productId = isset($row['product_id']) ? (int) $row['product_id'] : null;
-            if ($this->storeFilter && $productId && !isset($this->importedIds['product'][$productId])) {
+        $selectsNothing = [];
+        $now = date('Y-m-d H:i:s');
+        foreach ($this->discountRuleConditions as $discountId => $conditions) {
+            $productIds = array_filter(
+                $this->legacyRuleProductIds($legacy, $conditions),
+                fn (int $productId): bool => isset($this->importedIds['product'][$productId])
+            );
+            if ($productIds === []) {
+                $selectsNothing[] = $discountId;
                 continue;
             }
-
-            $rows[] = [
-                'id' => (int) $row['id'],
-                'product_id' => $productId,
-                'discount_price_base' => $row['discount_price_base'] ?? null,
-                'discount_price_retail' => $row['discount_price_retail'] ?? null,
-                // Legacy rebate is positive = discount; RECO stores it signed (negative = discount).
-                'rebate' => $this->legacyPercentToAdjustment($row['rebate'] ?? null),
-                'type' => isset($row['type']) ? (int) $row['type'] : null,
-                'applied_to' => $row['applied_to'] ?? null,
-                'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
-                'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
-            ];
+            foreach ($productIds as $productId) {
+                $rows[] = ['discount_id' => $discountId, 'product_id' => $productId, 'created_at' => $now, 'updated_at' => $now];
+            }
         }
 
-        $this->io->writeln(sprintf('  Found %d product discounts (filtered)', count($rows)));
+        $this->io->writeln(sprintf('  Linked %d discount rules to their products (%d links)', count($this->discountRuleConditions) - count($selectsNothing), count($rows)));
         $this->importBatch($conn, 'product_discount', $rows);
         $this->resetAutoIncrement($conn, 'product_discount');
         $this->stats['ProductDiscount'] = count($rows);
+
+        if ($this->dryRun) {
+            return;
+        }
+        // Without product links a discount applies to every product of its clients.
+        if ($selectsNothing !== []) {
+            $conn->executeStatement('UPDATE discount SET is_active = 0 WHERE id IN (?)', [$selectsNothing], [ArrayParameterType::INTEGER]);
+            $this->io->writeln(sprintf('  Imported inactive, their rule selects no product: %s', implode(', ', $selectsNothing)));
+        }
+        $this->compareWithLegacyRulePrices($conn);
+    }
+
+    /**
+     * The old shop stored each rule's result per company and product; where two rules
+     * of a company cover the same product, `type` names the one that won. The webshop
+     * applies the lowest-id active discount that lists the company and links the
+     * product (DiscountResolver). Reports every company and product where the two differ.
+     */
+    private function compareWithLegacyRulePrices(Connection $conn): void
+    {
+        $applied = [];
+        foreach ($conn->fetchAllAssociative(
+            'SELECT dc.client_id, pd.product_id, MIN(d.id) AS discount_id FROM discount d'
+            . ' JOIN discount_client dc ON dc.discount_id = d.id JOIN product_discount pd ON pd.discount_id = d.id'
+            . ' WHERE d.is_active = 1 GROUP BY dc.client_id, pd.product_id'
+        ) as $row) {
+            $applied[$row['client_id'] . ':' . $row['product_id']] = (int) $row['discount_id'];
+        }
+
+        $differences = array_keys(array_filter(
+            $this->legacyRulePrices + $applied,
+            fn (string $key): bool => ($this->legacyRulePrices[$key] ?? null) !== ($applied[$key] ?? null),
+            ARRAY_FILTER_USE_KEY
+        ));
+        if ($differences === []) {
+            $this->io->writeln(sprintf('  Same discount as the old shop for all %d company/product prices it stored', count($this->legacyRulePrices)));
+
+            return;
+        }
+
+        $lines = [sprintf(
+            '%d company/product pairs get another discount than the old shop stored (its stored prices can be out of date; check these discounts in the admin):',
+            count($differences)
+        )];
+        foreach (array_slice($differences, 0, 20) as $key) {
+            [$clientId, $productId] = explode(':', $key);
+            $old = $this->legacyRulePrices[$key] ?? null;
+            $new = $applied[$key] ?? null;
+            $lines[] = sprintf(
+                'company %s, product %s: old shop %s, webshop %s',
+                $clientId,
+                $conn->fetchOne('SELECT part_no FROM product WHERE id = ?', [(int) $productId]) ?: $productId,
+                $old !== null ? 'discount ' . $old : 'no discount',
+                $new !== null ? 'discount ' . $new : 'no discount'
+            );
+        }
+        $this->io->warning($lines);
     }
 
     private function importImportManuals(Connection $legacy, Connection $conn, string $defaultPassword): void

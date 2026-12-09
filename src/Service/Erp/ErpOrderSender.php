@@ -5,6 +5,7 @@ namespace App\Service\Erp;
 use App\Entity\ErpLog;
 use App\Entity\Order;
 use App\Service\DeliveryCostCalculator;
+use App\Service\Vat;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
@@ -56,6 +57,7 @@ class ErpOrderSender
         private readonly EntityManagerInterface $entityManager,
         private readonly LoggerInterface $logger,
         private readonly string $mode,
+        private readonly Vat $vat,
     ) {
     }
 
@@ -84,9 +86,10 @@ class ErpOrderSender
             return self::RESULT_SKIPPED;
         }
 
-        // Fix the delivery charge the first time the order is handed over.
+        // Fix the delivery charge the first time the order is handed over, and its VAT.
         if ($order->getDeliveryCost() === null) {
             $order->setDeliveryCost($this->deliveryCostCalculator->forOrder($order));
+            $this->vat->updateTotalTax($order);
         }
 
         $payload = $this->payloadBuilder->build($order);

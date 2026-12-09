@@ -12,6 +12,7 @@ use Doctrine\ORM\Mapping as ORM;
 use App\Repository\ClientProductPriceRepository;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Gedmo\Mapping\Annotation as Gedmo;
+use App\Validator\Cents;
 use Symfony\Component\Validator\Constraints as Assert;
 use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use ApiPlatform\Metadata\ApiFilter;
@@ -72,6 +73,7 @@ class ClientProductPrice
     #[ORM\Column(type: "float")]
     #[Assert\NotBlank]
     #[Assert\GreaterThan(0)]
+    #[Cents]
     #[Groups(['client_product_price:read', 'client_product_price:write', 'client:read:details', 'client_product:read'])]
     private float $price = 0;
 

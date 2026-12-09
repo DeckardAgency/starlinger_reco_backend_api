@@ -17,6 +17,7 @@ use App\Service\DiscountResolver;
 use App\Service\OrderQuantityLimit;
 use App\Service\PriceAdjuster;
 use App\Service\PriceCalculator;
+use App\Service\Vat;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\PersistentCollection;
 use Psr\Log\LoggerInterface;
@@ -61,6 +62,7 @@ final class OrderPriceProcessor implements ProcessorInterface
         private ValidatorInterface $validator,
         private DeliveryCostCalculator $deliveryCostCalculator,
         private OrderQuantityLimit $orderQuantityLimit,
+        private Vat $vat,
     ) {
     }
 
@@ -221,8 +223,8 @@ final class OrderPriceProcessor implements ProcessorInterface
             // Ensure all order items have the correct client-specific prices
             $deliveryAddress = $this->updateOrderItemPrices($data);
 
-            // The order keeps the address it is placed with (tax country, delivery
-            // charge, DHL booking); later edits of the address row do not reach it.
+            // The order keeps the address it is placed with (delivery charge, DHL
+            // booking); later edits of the address row do not reach it.
             if ($becomesSubmitted) {
                 $data->snapshotShippingAddress($deliveryAddress);
             }
@@ -258,6 +260,8 @@ final class OrderPriceProcessor implements ProcessorInterface
         // calculates it as a fallback.
         if ($becomesSubmitted) {
             $data->setDeliveryCost($this->deliveryCostCalculator->forOrder($data));
+            // The delivery charge carries VAT too: in the order's totalTax.
+            $this->vat->updateTotalTax($data);
         }
 
         // Tracking carrier and URL follow the tracking number on every save, not
@@ -418,7 +422,7 @@ final class OrderPriceProcessor implements ProcessorInterface
     /**
      * Update all order item prices based on client-specific pricing.
      *
-     * @return Address|null the delivery address the tax was taken from
+     * @return Address|null the delivery address the order is placed with
      */
     private function updateOrderItemPrices(Order $order): ?Address
     {
@@ -534,10 +538,8 @@ final class OrderPriceProcessor implements ProcessorInterface
             $item->setQuantity($item->getQuantity()); // setQuantity() recalculates the subtotal (tax is applied below)
         }
 
-        // Determine fallback tax rate from shipping address country.
-        // Prefer the explicitly selected shipping address (order.shippingAddressId);
-        // fall back to the client's first active delivery address for legacy/empty cases.
-        $countryTaxPercent = 0;
+        // The delivery address: the explicitly selected shipping address
+        // (order.shippingAddressId), else the client's first active delivery address.
         $resolvedAddress = null;
 
         if ($order->getShippingAddressId() !== null) {
@@ -566,17 +568,8 @@ final class OrderPriceProcessor implements ProcessorInterface
             }
         }
 
-        if ($resolvedAddress !== null && $resolvedAddress->getCountry()) {
-            $countryTax = $resolvedAddress->getCountry()->getTaxType()?->getPercent();
-            if ($countryTax !== null) {
-                $countryTaxPercent = (float) $countryTax;
-            }
-        }
-
-        // Apply the same country-derived tax rate to all items
-        foreach ($order->getItems() as $item) {
-            $item->setTaxPercent($countryTaxPercent);
-        }
+        // One VAT rate on every line, whatever the delivery country (Vat).
+        $this->vat->taxLines($order);
 
         return $resolvedAddress;
     }
@@ -1165,6 +1158,7 @@ final class OrderPriceProcessor implements ProcessorInterface
             Order::STATUS_PAID => [
                 Order::STATUS_IN_PROCESS => 'start_processing',
                 Order::STATUS_READY_FOR_SHIPMENT => 'ready_to_ship',
+                Order::STATUS_DELIVERED => 'deliver',
                 Order::STATUS_CANCELED => 'cancel',
             ],
             Order::STATUS_READY_FOR_SHIPMENT => [

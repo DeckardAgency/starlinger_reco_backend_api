@@ -14,6 +14,7 @@ use App\Repository\ProductDiscountRepository;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Serializer\Attribute\Groups;
 use Gedmo\Mapping\Annotation as Gedmo;
+use App\Validator\Cents;
 use Symfony\Component\Validator\Constraints as Assert;
 
 #[ApiResource(
@@ -73,6 +74,7 @@ class ProductDiscount
         new Assert\Type(type: 'numeric', message: 'This value should be a number.'),
         new Assert\PositiveOrZero(),
         new Assert\LessThan(100000000),
+        new Cents(),
     ])]
     #[Groups(['product_discount:read', 'product_discount:write'])]
     private ?string $discountPriceBase = null;

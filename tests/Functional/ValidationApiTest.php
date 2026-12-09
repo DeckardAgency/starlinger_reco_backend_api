@@ -352,6 +352,7 @@ final class ValidationApiTest extends WebTestCase
         yield 'product: name blank' => ['admin', 'POST', '/api/v1/products', ['name' => ''] + $productBase, $invalid, 'name'];
         yield 'product: name too long' => ['admin', 'POST', '/api/v1/products', ['name' => 'VL {sfx} ' . $long] + $productBase, $invalid, 'name'];
         yield 'product: negative price' => ['admin', 'POST', '/api/v1/products', ['price' => -5.0] + $productBase, $invalid, 'price'];
+        yield 'product: price with three decimals' => ['admin', 'POST', '/api/v1/products', ['price' => 10.005] + $productBase, $invalid, 'price'];
         yield 'product: price is a string' => ['admin', 'POST', '/api/v1/products', ['price' => 'cheap'] + $productBase, $badInput, 'price'];
         yield 'product: invalid product type' => ['admin', 'POST', '/api/v1/products', $productBase + ['productType' => 'XX'], $invalid, 'productType'];
         yield 'product: part number too long' => ['admin', 'POST', '/api/v1/products', ['partNo' => '{sfx}{x:60}'] + $productBase, $invalid, 'partNo'];
@@ -360,12 +361,14 @@ final class ValidationApiTest extends WebTestCase
         yield 'product: unknown featured image' => ['admin', 'POST', '/api/v1/products', $productBase + ['featuredImage' => '/api/v1/media_items/{missing}'], $badInput];
         yield 'product patch: invalid product type' => ['admin', 'PATCH', '/api/v1/products/{product}', ['productType' => 'XX'], $invalid, 'productType'];
         yield 'product patch: negative price' => ['admin', 'PATCH', '/api/v1/products/{product}', ['price' => -1.0], $invalid, 'price'];
+        yield 'product patch: price with three decimals' => ['admin', 'PATCH', '/api/v1/products/{product}', ['price' => 19.999], $invalid, 'price'];
         yield 'product patch: isActive is a string' => ['admin', 'PATCH', '/api/v1/products/{product}', ['isActive' => 'off'], $badInput, 'isActive'];
 
         // --- client product prices ---------------------------------------------------
         $priceBase = ['client' => '/api/v1/clients/{client}', 'product' => '/api/v1/products/{product}', 'price' => 50.0];
         yield 'client price: zero price' => ['admin', 'POST', '/api/v1/client_product_prices', ['price' => 0] + $priceBase, $invalid, 'price'];
         yield 'client price: negative price' => ['admin', 'POST', '/api/v1/client_product_prices', ['price' => -10.0] + $priceBase, $invalid, 'price'];
+        yield 'client price: price with three decimals' => ['admin', 'POST', '/api/v1/client_product_prices', ['price' => 50.125] + $priceBase, $invalid, 'price'];
         yield 'client price: price is a string' => ['admin', 'POST', '/api/v1/client_product_prices', ['price' => 'free'] + $priceBase, $badInput, 'price'];
         yield 'client price: client missing' => ['admin', 'POST', '/api/v1/client_product_prices', array_diff_key($priceBase, ['client' => 1]), $badInput, 'client'];
         yield 'client price: product missing' => ['admin', 'POST', '/api/v1/client_product_prices', array_diff_key($priceBase, ['product' => 1]), $badInput, 'product'];
@@ -373,6 +376,7 @@ final class ValidationApiTest extends WebTestCase
         yield 'client price: malformed date' => ['admin', 'POST', '/api/v1/client_product_prices', $priceBase + ['validFrom' => 'soon'], $badInput, 'validFrom'];
         yield 'client price: discount above 100' => ['admin', 'POST', '/api/v1/client_product_prices', $priceBase + ['discountPercentage' => 250.0], $invalid, 'discountPercentage'];
         yield 'client price endpoint: negative price' => ['admin', 'POST', '/api/v1/client/{client}/products/{product}/price', ['price' => -1], $badInput];
+        yield 'client price endpoint: price with three decimals' => ['admin', 'POST', '/api/v1/client/{client}/products/{product}/price', ['price' => 50.125], [400]];
         yield 'client price endpoint: price is a string' => ['admin', 'POST', '/api/v1/client/{client}/products/{product}/price', ['price' => 'free'], $badInput];
 
         // --- master data -------------------------------------------------------------
@@ -442,6 +446,7 @@ final class ValidationApiTest extends WebTestCase
 
         yield 'product discount: product id is a string' => ['admin', 'POST', '/api/v1/product_discounts', ['productId' => 'first', 'discountId' => 1], $badInput, 'productId'];
         yield 'product discount: non-numeric rebate' => ['admin', 'POST', '/api/v1/product_discounts', ['productId' => '{product:int}', 'rebate' => 'big', 'appliedTo' => 'VL {sfx}'], $invalid, 'rebate'];
+        yield 'product discount: fixed price with three decimals' => ['admin', 'POST', '/api/v1/product_discounts', ['productId' => '{product:int}', 'discountPriceBase' => '7.125', 'appliedTo' => 'VL {sfx}'], $invalid, 'discountPriceBase'];
         yield 'product link: ids are strings' => ['admin', 'POST', '/api/v1/product_product_links', ['parentProductId' => 'a', 'childProductId' => 'b', 'relationType' => 'alternative'], $badInput];
 
         yield 'documentation: title missing' => ['admin', 'POST', '/api/v1/documentations', ['content' => 'VL {sfx}'], $invalid, 'title'];

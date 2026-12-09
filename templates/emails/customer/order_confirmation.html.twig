@@ -170,7 +170,7 @@
                     {% endif %}
                     <tr>
                         <td colspan="3" class="grand">
-                            {% if shipping and shipping.country and shipping.country.code|lower == 'at' %}Total value without 20 % VAT:{% else %}Total value:{% endif %}
+                            {% if shipping and shipping.country and shipping.country.code|lower == 'at' %}Total value without {{ vat_percent }} % VAT:{% else %}Total value:{% endif %}
                             {% if shipping and shipping.city %}<br>DAP {{ shipping.city }} according to ICC IncoTerms 2020{% endif %}
                         </td>
                         <td colspan="2" class="grand-value">{{ (order.totalAmount + (deliveryCost ?? 0))|number_format(money, ',', '.') }} €</td>
