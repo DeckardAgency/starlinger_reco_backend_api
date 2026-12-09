@@ -377,8 +377,9 @@ class Order
 
     /**
      * Net delivery charge, sent to abas as the delivery line (article =
-     * delivery type's remote code). Fixed when the order is first handed to
-     * the ERP so later price-list changes don't alter a placed order.
+     * delivery type's remote code). Fixed when the order is placed, as in the
+     * old shop, so later price-list changes don't alter a placed order; orders
+     * placed without a shipping country get it at the first abas hand-off.
      */
     #[ORM\Column(type: 'float', nullable: true)]
     #[Groups(['order:read'])]
@@ -1499,16 +1500,32 @@ class Order
     }
 
     /**
-     * Sets the owning and the placing company from the current user and
-     * onBehalfOfClient. OrderPriceProcessor calls it while the order is a draft or
-     * is being placed; afterwards both stay as they are.
+     * Sets the owning and the placing company. The order belongs to the customer named
+     * on it, else the one customer all its lines are for, else the placing user's
+     * company (the same rule the open payments use, OpenPayments). OrderPriceProcessor
+     * calls it while the order is a draft or is being placed; afterwards both stay.
      */
     public function assignCompanies(): static
     {
-        $this->client = $this->onBehalfOfClient ?? $this->user?->getClient();
+        $this->client = $this->onBehalfOfClient ?? $this->onlyLineClient() ?? $this->user?->getClient();
         $this->placedByClient = $this->user?->getClient();
 
         return $this;
+    }
+
+    /** The customer every line names, when all lines name the same one; else null. */
+    private function onlyLineClient(): ?Client
+    {
+        $only = null;
+        foreach ($this->items as $item) {
+            $client = $item->getOnBehalfOfClient();
+            if ($client === null || ($only !== null && $only !== $client && $only->getId() !== $client->getId())) {
+                return null;
+            }
+            $only = $client;
+        }
+
+        return $only;
     }
 
     /** Orders created outside the API (checkout batches, fixtures) get their companies too. */

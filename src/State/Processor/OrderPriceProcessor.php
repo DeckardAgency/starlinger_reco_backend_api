@@ -12,7 +12,9 @@ use App\Entity\User;
 use App\Message\OrderCreatedMessage;
 use App\Message\OrderStatusChangedMessage;
 use App\Security\ClientAgentAuthorization;
+use App\Service\DeliveryCostCalculator;
 use App\Service\DiscountResolver;
+use App\Service\OrderQuantityLimit;
 use App\Service\PriceAdjuster;
 use App\Service\PriceCalculator;
 use Doctrine\ORM\EntityManagerInterface;
@@ -57,6 +59,8 @@ final class OrderPriceProcessor implements ProcessorInterface
         private WorkflowInterface $orderStateMachine,
         private ClientAgentAuthorization $agentAuth,
         private ValidatorInterface $validator,
+        private DeliveryCostCalculator $deliveryCostCalculator,
+        private OrderQuantityLimit $orderQuantityLimit,
     ) {
     }
 
@@ -209,6 +213,10 @@ final class OrderPriceProcessor implements ProcessorInterface
             $this->assertReadyToPlace($data);
         }
 
+        // Drafts and the order being placed get today's prices. A placed order is a
+        // frozen copy, as in the old shop (product decisions of 7 and 9 Dec 2026): no
+        // later save re-prices it, so the amount credited back on payment or
+        // cancellation is the amount debited.
         if (!$isPlaced) {
             // Ensure all order items have the correct client-specific prices
             $deliveryAddress = $this->updateOrderItemPrices($data);
@@ -229,6 +237,27 @@ final class OrderPriceProcessor implements ProcessorInterface
                 'order_id' => $data->getId(),
                 'total_amount' => $data->getTotalAmount()
             ]);
+        }
+
+        // A draft placed now gets today as its order date: in the old shop an order
+        // exists from the moment it is placed, and the 14-day order limit counts from it.
+        if ($becomesSubmitted && !$isNewOrder) {
+            $data->setCreatedAt(new \DateTime());
+        }
+
+        // The old shop's 14-day order limit per company. Staff orders are exempt,
+        // like the other cart rules.
+        if ($becomesSubmitted && !$this->security->isGranted('ROLE_ADMIN')) {
+            $this->assertWithinOrderWindow($data);
+        }
+
+        // The delivery charge is fixed when the order is placed, as in the old shop
+        // (product decision, 7 Dec 2026), from the same calculation the checkout
+        // showed and the country of the address the order is placed with (snapshot
+        // above). Null when there is no shipping country; the abas hand-off then
+        // calculates it as a fallback.
+        if ($becomesSubmitted) {
+            $data->setDeliveryCost($this->deliveryCostCalculator->forOrder($data));
         }
 
         // Tracking carrier and URL follow the tracking number on every save, not
@@ -360,6 +389,25 @@ final class OrderPriceProcessor implements ProcessorInterface
                     $item->getQuantity()
                 ));
             }
+        }
+
+        if (count($violations) > 0) {
+            throw new ValidationException($violations);
+        }
+    }
+
+    private function assertWithinOrderWindow(Order $order): void
+    {
+        $violations = new ConstraintViolationList();
+        foreach ($this->orderQuantityLimit->violations($order) as $violation) {
+            $violations->add(new ConstraintViolation(
+                $violation['message'],
+                null,
+                [],
+                $order,
+                sprintf('items[%d].quantity', $violation['index']),
+                $violation['quantity']
+            ));
         }
 
         if (count($violations) > 0) {
@@ -845,6 +893,21 @@ final class OrderPriceProcessor implements ProcessorInterface
                 $amounts[$clientId] = ['client' => $itemClient, 'amount' => 0.0];
             }
             $amounts[$clientId]['amount'] = round($amounts[$clientId]['amount'] + (float) $item->getSubtotal(), 2);
+        }
+
+        // The delivery charge is part of the open payment, as in the old shop
+        // (product decision, 8 Dec 2026). It is owed by the order's company
+        // (Order::assignCompanies: the customer named on the order, else the one
+        // customer all lines are for, else the placing user's company), which a later
+        // move of the user does not change. Fixed at placement, so debit and credit match.
+        $delivery = (float) ($order->getDeliveryCost() ?? 0);
+        if ($delivery > 0) {
+            $deliveryClient = $order->getClient();
+            if ($deliveryClient !== null && $deliveryClient->getId() !== null) {
+                $id = $deliveryClient->getId();
+                $amounts[$id] ??= ['client' => $deliveryClient, 'amount' => 0.0];
+                $amounts[$id]['amount'] = round($amounts[$id]['amount'] + $delivery, 2);
+            }
         }
 
         return $amounts;

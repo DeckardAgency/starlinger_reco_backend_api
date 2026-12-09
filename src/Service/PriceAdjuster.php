@@ -10,8 +10,11 @@ namespace App\Service;
  * Rules:
  *  - fixed price override: the client pays min(base, fixed). It is a discount
  *    only when it actually lowers the price; it never raises it.
- *  - percentage: round(base * (1 + percent / 100), 2). Negative = discount,
- *    positive = markup.
+ *  - percentage: base + round(base * percent / 100, 2). Negative = discount,
+ *    positive = markup. The amount is rounded to cents and then taken off (or
+ *    added), exactly as the old shop computes its discount prices
+ *    (DiscountRulesManager: price_base - round(price_base * percent / 100, 2));
+ *    rounding the whole price instead can land one cent apart.
  *  - no adjustment (null or 0 %): the base price, unchanged.
  *  - markup AND discount for the same client (applyAdjustments): the markup is
  *    applied first and becomes the client's regular price; the discount (or
@@ -70,7 +73,10 @@ final class PriceAdjuster
             return $this->unchanged($basePrice);
         }
 
-        $finalPrice = round($basePrice * (1 + $resolved->percent / 100), 2);
+        // round() is symmetric, so a negative percent gives exactly -round(base x |percent|).
+        // The outer round only drops float noise (10.05 - 3.02 = 7.030000000000001);
+        // every production price has at most two decimals.
+        $finalPrice = round($basePrice + round($basePrice * $resolved->percent / 100, 2), 2);
 
         if ($resolved->percent < 0) {
             return new AdjustedPrice(

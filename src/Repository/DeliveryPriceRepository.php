@@ -25,7 +25,7 @@ class DeliveryPriceRepository extends ServiceEntityRepository
     /**
      * Find price for a specific weight and DHL zone
      */
-    public function findPriceForWeightAndZone(DeliveryType $deliveryType, float $weight, int $dhlZone): ?DeliveryPrice
+    public function findPriceForWeightAndZone(DeliveryType $deliveryType, float|string $weight, int $dhlZone): ?DeliveryPrice
     {
         return $this->createQueryBuilder('dp')
             ->where('dp.deliveryType = :deliveryType')

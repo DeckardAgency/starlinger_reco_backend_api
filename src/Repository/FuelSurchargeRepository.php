@@ -3,7 +3,6 @@
 namespace App\Repository;
 
 use App\Entity\FuelSurcharge;
-use App\Entity\DeliveryType;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -23,16 +22,16 @@ class FuelSurchargeRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find the latest fuel surcharge for a delivery type
+     * The surcharge the old webshop charges (StarlingerHelperManager::getCurrentFuelSurcharge):
+     * the row with the newest date, whatever its delivery type, a future date included.
+     * Starlinger enters the next month's value about a week ahead, and the old shop
+     * charges it from that day on (product decision, 7 Dec 2026: same as the old shop).
      */
-    public function findLatestForDeliveryType(DeliveryType $deliveryType): ?FuelSurcharge
+    public function findCurrent(): ?FuelSurcharge
     {
         return $this->createQueryBuilder('fs')
-            ->where('fs.deliveryType = :deliveryType')
-            ->andWhere('fs.date <= :today')
-            ->setParameter('deliveryType', $deliveryType)
-            ->setParameter('today', new \DateTime())
             ->orderBy('fs.date', 'DESC')
+            ->addOrderBy('fs.id', 'DESC')
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();

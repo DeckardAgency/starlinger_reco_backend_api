@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Command;
 
 use App\Command\ImportProductionDataCommand;
+use App\Service\OpenPayments;
+use App\Service\OrderDocumentStorage;
 use App\Service\OrderNumberSequence;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -101,6 +103,8 @@ final class ImportProductionDataCommandTest extends TestCase
             $this->createMock(UserPasswordHasherInterface::class),
             new OrderNumberSequence($this->createMock(Connection::class)),
             $environment,
+            $this->createMock(OrderDocumentStorage::class),
+            new OpenPayments(),
         ));
     }
 }

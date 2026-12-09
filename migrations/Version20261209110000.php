@@ -13,7 +13,8 @@ use Doctrine\Migrations\AbstractMigration;
  * placing user's current company, so moving a user moved their order history.
  *
  * Existing orders are filled from what is known today: the customer an agent ordered
- * for, otherwise the placing user's current company. A user who was already moved
+ * for (on the order or, the same on every line, on its lines), otherwise the placing
+ * user's current company. A user who was already moved
  * before this migration has their orders attributed to the new company; the admin
  * can correct such a row by hand.
  */
@@ -27,7 +28,21 @@ final class Version20261209110000 extends AbstractMigration
     public function up(Schema $schema): void
     {
         $this->addSql('ALTER TABLE `order` ADD client_id INT DEFAULT NULL, ADD placed_by_client_id INT DEFAULT NULL');
-        $this->addSql('UPDATE `order` o JOIN `user` u ON u.id = o.user_id SET o.client_id = COALESCE(o.on_behalf_of_client_id, u.client_id), o.placed_by_client_id = u.client_id');
+        // The order's company: the customer named on it, else the one customer all its
+        // lines are for, else the user's company (Order::assignCompanies, OpenPayments).
+        $this->addSql(<<<'SQL'
+            UPDATE `order` o
+            JOIN `user` u ON u.id = o.user_id
+            LEFT JOIN (
+                SELECT oi.order_ref_id,
+                       CASE WHEN COUNT(DISTINCT COALESCE(oi.on_behalf_of_client_id, -1)) = 1
+                            THEN MIN(oi.on_behalf_of_client_id) END AS only_client
+                FROM order_item oi
+                GROUP BY oi.order_ref_id
+            ) line_clients ON line_clients.order_ref_id = o.id
+            SET o.client_id = COALESCE(o.on_behalf_of_client_id, line_clients.only_client, u.client_id),
+                o.placed_by_client_id = u.client_id
+            SQL);
         $this->addSql('ALTER TABLE `order` ADD CONSTRAINT FK_F529939819EB6921 FOREIGN KEY (client_id) REFERENCES client (id)');
         $this->addSql('ALTER TABLE `order` ADD CONSTRAINT FK_F529939881F75B8E FOREIGN KEY (placed_by_client_id) REFERENCES client (id)');
         $this->addSql('CREATE INDEX IDX_F529939819EB6921 ON `order` (client_id)');

@@ -192,11 +192,20 @@ class OrderCreatedMessageHandler
             $customerEmail = $user->getEmail();
             $customerName = $user->getFullName();
 
+            // The company the order is for (an agent's customer, else the user's own)
+            // and its shipping address: the old shop's confirmation shows both.
+            $company = $order->getOnBehalfOfClient() ?? $user->getClient();
+            $shippingAddress = $order->getShippingAddressId() !== null
+                ? $this->entityManager->find(\App\Entity\Address::class, $order->getShippingAddressId())
+                : null;
+
             $templateParams = [
                 'order' => $order,
                 'user' => $user,
                 'items' => $items,
                 'totalAmount' => $totalAmount,
+                'companyName' => $company?->getName(),
+                'shippingAddressEntity' => $shippingAddress,
                 'base_url' => $this->getBaseUrl(),
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,
@@ -204,16 +213,18 @@ class OrderCreatedMessageHandler
 
             $htmlContent = $this->twig->render('emails/customer/order_confirmation.html.twig', $templateParams);
 
+            // The old shop's subject: "Order confirmation #<number> - <company>"
+            $subject = 'Order confirmation #' . $order->getOrderNumber() . ($company?->getName() ? ' - ' . $company->getName() : '');
             $email = (new Email())
                 ->from(new Address($this->senderEmail, 'Starlinger Orders'))
                 ->to(new Address($customerEmail, $customerName))
-                ->subject('Your Starlinger Order #' . $order->getOrderNumber() . ' Confirmation')
+                ->subject($subject)
                 ->html($htmlContent);
 
             $this->logger->info('Sending customer email notification', [
                 'from' => $this->senderEmail,
                 'to' => $customerEmail,
-                'subject' => 'Your Starlinger Order #' . $order->getOrderNumber() . ' Confirmation'
+                'subject' => $subject
             ]);
 
             $this->mailer->send($email);
@@ -227,7 +238,7 @@ class OrderCreatedMessageHandler
                 [
                     'email_type' => 'order_confirmation',
                     'recipient' => $customerEmail,
-                    'subject' => 'Your Starlinger Order #' . $order->getOrderNumber() . ' Confirmation'
+                    'subject' => $subject
                 ]
             );
             $this->entityManager->flush();
@@ -277,6 +288,10 @@ class OrderCreatedMessageHandler
                 'user' => $order->getUser(),
                 'items' => $items,
                 'totalAmount' => $totalAmount,
+                'companyName' => $client->getName(),
+                'shippingAddressEntity' => $order->getShippingAddressId() !== null
+                    ? $this->entityManager->find(\App\Entity\Address::class, $order->getShippingAddressId())
+                    : null,
                 'base_url' => $this->getBaseUrl(),
                 'supportEmail' => $_ENV['SUPPORT_EMAIL'] ?? 'support@starlinger.com',
                 'supportPhone' => $_ENV['SUPPORT_PHONE'] ?? null,

@@ -5,17 +5,24 @@ namespace App\Serializer;
 use App\Entity\Product;
 use App\Service\DiscountResolver;
 use App\Service\PriceAdjuster;
+use App\Service\PriceCalculator;
 use App\Service\PricingClientResolver;
 use Symfony\Component\Serializer\Normalizer\NormalizerAwareInterface;
 use Symfony\Component\Serializer\Normalizer\NormalizerAwareTrait;
 use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
 
 /**
- * Adds the current client's price adjustment to every serialized Product:
- * `hasDiscount`, `campaignDiscountPercent` (positive, rendered as "-X%"),
- * `discountedPrice`, `discountSource`. A markup replaces `price` with the raised
- * price; a discount for the same client is then shown against that raised price.
- * Math lives in PriceAdjuster.
+ * Adds the current client's price to every serialized Product, priced exactly
+ * like an order line (OrderPriceProcessor::updateOrderItemPrices): the client's
+ * own price when one is valid, else the catalogue price, then markup and/or
+ * discount. Fields: `hasDiscount`, `campaignDiscountPercent` (positive, rendered
+ * as "-X%"), `discountedPrice`, `discountSource`, `hasCustomerPrice`.
+ *
+ * The old shop shows a customer's own price as "Your price" next to the
+ * "Regular price" (product decision, 7 Dec 2026: show it like the old shop),
+ * so a lower customer price is reported like a discount against the catalogue
+ * price. A markup replaces `price` with the raised price; a discount for the
+ * same client is then shown against that raised price. Math lives in PriceAdjuster.
  *
  * "Current client" is the user's own company, or the client named by
  * `?forClient=<id>` (client agents / admins); see PricingClientResolver, which
@@ -30,7 +37,8 @@ class ProductDiscountNormalizer implements NormalizerInterface, NormalizerAwareI
     public function __construct(
         private DiscountResolver $discountResolver,
         private PriceAdjuster $priceAdjuster,
-        private PricingClientResolver $pricingClientResolver
+        private PricingClientResolver $pricingClientResolver,
+        private PriceCalculator $priceCalculator,
     ) {}
 
     public function normalize(mixed $object, ?string $format = null, array $context = []): array|string|int|float|bool|\ArrayObject|null
@@ -43,22 +51,42 @@ class ProductDiscountNormalizer implements NormalizerInterface, NormalizerAwareI
         /** @var Product $object */
         $client = $this->pricingClientResolver->resolve();
 
-        $adjustments = $this->discountResolver->resolveAdjustments($object, $client);
-        $basePrice = (float) ($data['price'] ?? $object->getPrice());
-        $adjusted = $this->priceAdjuster->applyAdjustments($basePrice, $adjustments);
-
-        // A markup is simply the client's (regular) price; a discount is then shown
-        // against that price. No discount fields are set for a markup alone.
-        if ($adjusted->isMarkup && array_key_exists('price', $data)) {
-            $data['price'] = $adjusted->originalPriceForDisplay;
+        $catalogPrice = (float) ($data['price'] ?? $object->getPrice());
+        $basePrice = $catalogPrice;
+        $customerPrice = null;
+        if ($client !== null) {
+            $this->priceCalculator->prefetchAllClientPrices($client);
+            $customerPrice = $this->priceCalculator->getClientProductPrice($client, $object);
+            if ($customerPrice !== null) {
+                $basePrice = $customerPrice->getEffectivePrice();
+            }
         }
 
-        if ($adjusted->isDiscount) {
-            // Shown as: (marked-up) price, "-X%", new price.
+        $adjustments = $this->discountResolver->resolveAdjustments($object, $client);
+        $adjusted = $this->priceAdjuster->applyAdjustments($basePrice, $adjustments);
+
+        // The reference ("Regular price") is what the order line records as its
+        // original price: the marked-up price for a markup, else the catalogue price.
+        $reference = $adjusted->isMarkup ? $adjusted->originalPriceForDisplay : $catalogPrice;
+        $final = $adjusted->finalPrice;
+
+        if (array_key_exists('price', $data)) {
+            // A markup is simply the client's (regular) price. A customer price above
+            // the catalogue price is charged as is, so it is the price shown.
+            if ($adjusted->isMarkup || $final > $reference) {
+                $data['price'] = max($reference, $final);
+            }
+        }
+
+        $data['hasCustomerPrice'] = $customerPrice !== null;
+        if ($final < $reference) {
+            // Shown as: regular price, "-X%", the client's price.
             $data['hasDiscount'] = true;
-            $data['campaignDiscountPercent'] = $adjusted->discountPercentForDisplay;
-            $data['discountedPrice'] = $adjusted->finalPrice;
-            $data['discountSource'] = $adjustments->discount?->source;
+            $data['campaignDiscountPercent'] = $customerPrice === null && $adjusted->isDiscount
+                ? $adjusted->discountPercentForDisplay
+                : round(($reference - $final) / $reference * 100, 2);
+            $data['discountedPrice'] = $final;
+            $data['discountSource'] = $adjustments->discount?->source ?? 'customer_price';
         } else {
             $data['hasDiscount'] = false;
             $data['campaignDiscountPercent'] = 0;

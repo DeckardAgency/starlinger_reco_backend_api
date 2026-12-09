@@ -144,33 +144,30 @@ final class PricingRepositoriesTest extends DatabaseTestCase
 
     // --- fuel surcharge ---------------------------------------------------------
 
-    public function testLatestFuelSurchargeIgnoresFutureAndUndatedRows(): void
+    public function testCurrentFuelSurchargeIsTheNewestDateLikeTheOldShop(): void
     {
         $surcharges = self::getContainer()->get(FuelSurchargeRepository::class);
         $type = $this->makeDeliveryType('express');
         $otherType = $this->makeDeliveryType('economy');
-        $empty = $this->makeDeliveryType('pickup');
 
         $this->makeFuelSurcharge($type, '-60 days', '10.0000');
-        $current = $this->makeFuelSurcharge($type, '-5 days', '12.5000');
-        $this->makeFuelSurcharge($type, '+10 days', '15.0000');
+        $this->makeFuelSurcharge($type, '-5 days', '12.5000');
+        // Entered ahead of its date: the old shop charges it from the day it exists.
+        $next = $this->makeFuelSurcharge($otherType, '+10 days', '15.0000');
+        // Entered later, but dated earlier: the date decides, not the entry order.
+        $this->makeFuelSurcharge($type, '-1 day', '7.0000');
+        // Undated rows sort last.
         $this->makeFuelSurcharge($type, null, '99.0000');
-        $this->makeFuelSurcharge($otherType, '-1 day', '7.0000');
 
-        self::assertSame($current->getId(), $surcharges->findLatestForDeliveryType($type)?->getId());
-        self::assertSame('12.5000', $surcharges->findLatestForDeliveryType($type)->getFuelSurcharge());
-        self::assertSame('7.0000', $surcharges->findLatestForDeliveryType($otherType)->getFuelSurcharge());
-        self::assertNull($surcharges->findLatestForDeliveryType($empty));
+        self::assertSame($next->getId(), $surcharges->findCurrent()?->getId());
+        self::assertSame('15.0000', $surcharges->findCurrent()->getFuelSurcharge());
     }
 
-    public function testFuelSurchargeDatedTodayAlreadyApplies(): void
+    public function testNoFuelSurchargeRowsMeansNone(): void
     {
         $surcharges = self::getContainer()->get(FuelSurchargeRepository::class);
-        $type = $this->makeDeliveryType('express');
-        $this->makeFuelSurcharge($type, '-5 days', '12.5000');
-        $today = $this->makeFuelSurcharge($type, 'today', '13.0000');
 
-        self::assertSame($today->getId(), $surcharges->findLatestForDeliveryType($type)?->getId());
+        self::assertNull($surcharges->findCurrent());
     }
 
     // --- packaging price --------------------------------------------------------

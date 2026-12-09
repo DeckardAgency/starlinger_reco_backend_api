@@ -271,13 +271,15 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         '_api_/orders/export/excel_get_collection' => ['GET', '/api/v1/orders/export/excel', null, self::READ_ANY_USER],
         'orders_export_excel' => ['GET', '/api/orders/export/excel', null, self::READ_ANY_USER],
         // The PDF follows the order itself: whoever may read the order may read its PDF.
-        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, 200, 200, 401, 404, 200]],
+        'order_export_pdf' => ['GET', '/api/v1/orders/{order}/export/pdf', null, [401, self::OK, self::OK, 401, 404, self::OK]],
         '_api_/orders{._format}_post' => ['POST', '/api/v1/orders', 'order', [401, 201, 201, 401, 201, 201]],
         // {draft} is the client actor's draft. Drafts are personal: its own user and Starlinger
         // admins only; to a colleague (the client admin) it does not exist.
         '_api_/orders/{id}{._format}_patch' => ['PATCH', '/api/v1/orders/{draft}', ['notes' => 'Matrix'], [401, 200, 404, 401, 404, 200]],
         '_api_/orders/{id}{._format}_delete' => ['DELETE', '/api/v1/orders/{+draft}', null, [401, 204, 404, 401, 404, 204]],
         'order_checkout' => ['POST', '/api/v1/orders/checkout', 'checkout', [401, 201, 201, 401, 201, 201]],
+        // Own company only without clientId; another company is a 403 (OrderQuantityWindowApiTest).
+        'order_limits' => ['GET', '/api/v1/order-limits', null, self::READ_ANY_USER],
         '_api_/drafts_get_collection' => ['GET', '/api/v1/drafts', null, self::READ_ANY_USER],
         // Drafts are personal: only the user who owns the draft may save or submit it.
         // Only the draft's own user (client); everybody else who passes the role check gets

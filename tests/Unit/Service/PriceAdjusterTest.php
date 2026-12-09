@@ -86,6 +86,11 @@ final class PriceAdjusterTest extends TestCase
         yield '-33.3333% of 10 = 6.66667 -> 6.67' => [10.0, -33.3333, 6.67];
         yield '-12.5% of 7.99 = 6.99125 -> 6.99' => [7.99, -12.5, 6.99];
         yield '+0.5% of 1 = 1.005 -> 1.01' => [1.0, 0.5, 1.01];
+        // The old shop rounds the discount AMOUNT to cents, then subtracts it.
+        // Rounding the whole price instead would give one cent more in each case below.
+        yield 'old shop: -30% of 10.05 = 10.05 - 3.02 = 7.03 (not 7.04)' => [10.05, -30.0, 7.03];
+        yield 'old shop: -10% of 8.05 = 8.05 - 0.81 = 7.24 (not 7.25)' => [8.05, -10.0, 7.24];
+        yield 'old shop: -10% of 1234.45 = 1234.45 - 123.45 = 1111.00 (not 1111.01)' => [1234.45, -10.0, 1111.0];
     }
 
     public function testDiscountDisplayPercentIsTheAbsoluteValue(): void
