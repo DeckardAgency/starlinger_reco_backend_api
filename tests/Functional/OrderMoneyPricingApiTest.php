@@ -21,7 +21,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *  - the client-specific price replaces the catalog price as the base, within its
  *    validity window, and campaign markup/discount apply on top of it;
  *  - quantities follow the product's quantity step;
- *  - tax comes from the country of the delivery address;
+ *  - VAT: one rate (VAT_PERCENT, 20 %) on every line, whatever the delivery country;
  *  - the client budget: debit on submission, limit check, unlimited clients.
  */
 final class OrderMoneyPricingApiTest extends WebTestCase
@@ -314,11 +314,12 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame($expected * 2.0, $this->amountSpent($this->company));
     }
 
-    // --- tax ----------------------------------------------------------------------
+    // --- VAT ----------------------------------------------------------------------
 
-    public function testTaxFollowsTheCountryOfTheDeliveryAddress(): void
+    public function testEveryLineCarriesTheShopsVatWhateverTheDeliveryCountry(): void
     {
-        $country = $this->makeCountry('T20', '20.00');
+        // The tax type of the delivery country decides nothing (owner's decision, 9 Dec 2026).
+        $country = $this->makeCountry('T07', '7.00');
         $this->makeAddress($this->company, 'Tax Street 1', $country);
         $this->em->flush();
 
@@ -328,15 +329,14 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $item = $r['body']['items'][0];
         self::assertEquals(20.0, $item['taxPercent']);
         self::assertEquals(60.0, $item['taxAmount']);
+        self::assertEquals(0.0, $r['body']['deliveryCost'] ?? 0.0, 'no delivery charge here: no VAT on it');
         self::assertEquals(60.0, $r['body']['totalTax']);
-        self::assertEquals(300.0, $r['body']['totalAmount'], 'The total is net; tax is reported separately.');
+        self::assertEquals(300.0, $r['body']['totalAmount'], 'The total is net; VAT is reported separately.');
         self::assertSame(300.0, $this->amountSpent($this->company), 'The budget counts net amounts.');
     }
 
-    public function testTaxIsCalculatedOnTheDiscountedPriceAndRoundedToCents(): void
+    public function testVatIsCalculatedOnTheDiscountedPriceAndRoundedToCents(): void
     {
-        $country = $this->makeCountry('T19', '19.00');
-        $this->makeAddress($this->company, 'Tax Street 2', $country);
         $cheap = $this->makeProduct('TAXED', 9.99);
         $this->makeDiscount('Ten off', '-10.0000');
         $this->em->flush();
@@ -347,11 +347,21 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $item = $r['body']['items'][0];
         self::assertEquals(8.99, $item['unitPrice'], '9.99 less 10 % is 8.991.');
         self::assertEqualsWithDelta(26.97, $item['subtotal'], 0.0001);
-        self::assertEquals(5.12, $item['taxAmount'], '19 % of 26.97 is 5.1243.');
-        self::assertEquals(5.12, $r['body']['totalTax']);
+        self::assertEquals(5.39, $item['taxAmount'], '20 % of 26.97 is 5.394.');
+        self::assertEquals(5.39, $r['body']['totalTax']);
     }
 
-    public function testSelectedShippingAddressDecidesTheTaxRate(): void
+    public function testAnAddressWithoutACountryStillCarriesTheShopsVat(): void
+    {
+        $r = $this->order($this->customer, $this->product, 1);
+
+        self::assertSame(201, $r['status'], json_encode($r['body']));
+        self::assertEquals(20.0, $r['body']['items'][0]['taxPercent']);
+        self::assertEquals(20.0, $r['body']['items'][0]['taxAmount']);
+        self::assertEquals(20.0, $r['body']['totalTax']);
+    }
+
+    public function testTheSelectedShippingAddressIsTheOrdersAddress(): void
     {
         $first = $this->makeAddress($this->company, 'First Street 1', $this->makeCountry('T20', '20.00'));
         $second = $this->makeAddress($this->company, 'Second Street 2', $this->makeCountry('T07', '7.00'));
@@ -360,8 +370,6 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $r = $this->order($this->customer, $this->product, 1, ['shippingAddressId' => $second->getId()]);
 
         self::assertSame(201, $r['status'], json_encode($r['body']));
-        self::assertEquals(7.0, $r['body']['items'][0]['taxPercent']);
-        self::assertEquals(7.0, $r['body']['totalTax']);
         self::assertSame($second->getId(), $r['body']['shippingAddressId']);
         self::assertStringContainsString('Second Street 2', (string) $r['body']['shippingAddress']);
         self::assertNotSame($first->getId(), $r['body']['shippingAddressId']);
@@ -379,36 +387,11 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         self::assertSame(0, $this->orderCountOf($this->customer));
         self::assertSame(0.0, $this->amountSpent($this->company));
 
-        // A draft is only a cart: the foreign address is dropped and the tax falls back
-        // to the company's own delivery address.
+        // A draft is only a cart: the foreign address is dropped.
         $draft = $this->order($this->customer, $this->product, 1, ['isDraft' => true, 'shippingAddressId' => $foreign->getId()]);
         self::assertSame(201, $draft['status'], json_encode($draft['body']));
         self::assertNull($draft['body']['shippingAddressId'] ?? null, 'The foreign address is dropped.');
         self::assertStringNotContainsString('Foreign Street 9', (string) ($draft['body']['shippingAddress'] ?? ''));
-        self::assertEquals(20.0, $draft['body']['items'][0]['taxPercent']);
-    }
-
-    public function testInactiveOrBillingOnlyAddressesDoNotDecideTheFallbackTax(): void
-    {
-        $this->makeAddress($this->company, 'Closed Street 1', $this->makeCountry('T20', '20.00'))->setIsActive(false);
-        $this->makeAddress($this->company, 'Billing Street 2', $this->makeCountry('T19', '19.00'), false, true);
-        $this->em->flush();
-
-        $r = $this->order($this->customer, $this->product, 1);
-
-        self::assertSame(201, $r['status'], json_encode($r['body']));
-        self::assertEquals(0.0, $r['body']['items'][0]['taxPercent']);
-        self::assertEquals(0.0, $r['body']['totalTax']);
-    }
-
-    public function testNoDeliveryAddressMeansNoTax(): void
-    {
-        $r = $this->order($this->customer, $this->product, 1);
-
-        self::assertSame(201, $r['status'], json_encode($r['body']));
-        self::assertEquals(0.0, $r['body']['items'][0]['taxPercent']);
-        self::assertEquals(0.0, $r['body']['items'][0]['taxAmount']);
-        self::assertEquals(0.0, $r['body']['totalTax']);
     }
 
     // --- budget -------------------------------------------------------------------
@@ -588,10 +571,12 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $orderId = (int) $placed['body']['id'];
         self::assertSame(200.0, $this->amountSpent($this->company));
 
-        // After the order was placed the price, the tax rate and the address change.
+        // After the order was placed the price and the address change, and the order
+        // carries another VAT rate than today's (as one placed before a change of VAT_PERCENT).
         $conn = $this->em->getConnection();
         $conn->executeStatement('UPDATE product SET price = 250 WHERE id = :id', ['id' => $this->product->getId()]);
-        $conn->executeStatement('UPDATE tax_type SET percent = 30 WHERE id = :id', ['id' => $country->getTaxType()->getId()]);
+        $conn->executeStatement('UPDATE order_item SET tax_percent = 10, tax_amount = 20 WHERE order_ref_id = :id', ['id' => $orderId]);
+        $conn->executeStatement('UPDATE `order` SET total_tax = 20 WHERE id = :id', ['id' => $orderId]);
         $conn->executeStatement('UPDATE address SET street = :s WHERE id = :id', ['s' => 'Moved Street 9', 'id' => $address->getId()]);
 
         $saved = $this->request('PATCH', '/api/v1/orders/' . $orderId, $this->admin, ['status' => 'in_process', 'notes' => 'Checked']);
@@ -683,7 +668,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
 
     /**
      * A placed order keeps the delivery address it was placed with: the country that
-     * decided the tax and decides the delivery charge, and the address fields for the
+     * decides the delivery charge, and the address fields for the
      * DHL booking. Editing or deleting the address row afterwards changes neither.
      */
     public function testAPlacedOrderKeepsTheDeliveryAddressItWasPlacedWith(): void
@@ -725,7 +710,7 @@ final class OrderMoneyPricingApiTest extends WebTestCase
         $after = $this->orderRow($orderId);
         self::assertSame($row['shipping_address_snapshot'], $after['shipping_address_snapshot']);
         self::assertSame($row['shipping_address'], $after['shipping_address']);
-        self::assertEquals(10.0, $this->itemRow($orderId)['tax_percent']);
+        self::assertEquals(20.0, $this->itemRow($orderId)['tax_percent']);
     }
 
     // --- single-client checkout ---------------------------------------------------

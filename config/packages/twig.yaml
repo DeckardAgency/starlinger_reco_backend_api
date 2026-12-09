@@ -1,5 +1,8 @@
 twig:
     file_name_pattern: '*.twig'
+    globals:
+        # Net totals are labelled "without <rate> % VAT" (App\Service\Vat)
+        vat_percent: '%app.vat_percent%'
 
 when@test:
     twig:

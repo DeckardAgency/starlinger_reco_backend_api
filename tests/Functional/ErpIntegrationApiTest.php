@@ -18,6 +18,7 @@ use App\MessageHandler\OrderConfirmationMailMessageHandler;
 use App\MessageHandler\OrderStatusChangedMessageHandler;
 use App\MessageHandler\SendOrderToErpMessageHandler;
 use App\Service\DeliveryCostCalculator;
+use App\Service\Vat;
 use App\Service\Erp\ErpClient;
 use App\Service\Erp\ErpOrderPayloadBuilder;
 use App\Service\Erp\ErpOrderSender;
@@ -204,6 +205,7 @@ final class ErpIntegrationApiTest extends WebTestCase
             $this->em,
             new NullLogger(),
             ErpOrderSender::MODE_LOG,
+            $container->get(Vat::class),
         );
 
         self::assertSame(ErpOrderSender::RESULT_LOGGED, $sender->send($this->reload($order)));
