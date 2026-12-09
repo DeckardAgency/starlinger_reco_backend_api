@@ -192,7 +192,8 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         $agentFinance = $this->makeUser('finance-agent', ['ROLE_FINANCE'], $this->company);
         $managedFinance = $this->makeUser('finance-managed', ['ROLE_FINANCE'], $this->otherCompany);
         $order = $this->makeOrder(Order::STATUS_NEW);
-        $order->setOnBehalfOfClient($this->otherCompany);
+        // As if an agent of this company had placed it for the other one.
+        $order->setOnBehalfOfClient($this->otherCompany)->assignCompanies();
         $this->em->flush();
 
         $this->orderCreatedHandler()(new OrderCreatedMessage((int) $order->getId()));

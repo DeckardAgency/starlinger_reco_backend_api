@@ -5,16 +5,17 @@ namespace App\Security\Voter;
 use App\Entity\Order;
 use App\Entity\OrderItem;
 use App\Entity\User;
+use App\Security\OrderVisibility;
 use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
 use Symfony\Component\Security\Core\Authorization\Voter\Voter;
 
 /**
  * Tenant-ownership check for the Order family: the `security` of the order PATCH
  * and DELETE operations (`is_granted('OWN_ORDER', object)`) and the PDF and document
- * controllers. Admins pass; a user with a client must match the owning order's
- * client; a user without a client must be the order's own user. Lines named in the
- * `items` of an order write are checked by OrderPriceProcessor (a line never leaves
- * the order it belongs to).
+ * controllers. Admins pass; everybody else only for an order OrderVisibility lets
+ * them see (the order's own company, or the agent company that placed it while it
+ * still manages the customer). Lines named in the `items` of an order write are
+ * checked by OrderPriceProcessor (a line never leaves the order it belongs to).
  */
 class OrderAccessVoter extends Voter
 {
@@ -37,27 +38,13 @@ class OrderAccessVoter extends Voter
             return true;
         }
 
-        $owner = $this->resolveOwner($subject);
-        if (!$owner instanceof User) {
-            // Cannot establish ownership => deny for non-admins.
-            return false;
-        }
-
-        $userClient = $user->getClient();
-        if ($userClient !== null) {
-            return $owner->getClient()?->getId() === $userClient->getId();
-        }
-
-        // No client: only the user's own order family.
-        return $owner->getId() === $user->getId();
-    }
-
-    private function resolveOwner(mixed $subject): ?User
-    {
-        return match (true) {
-            $subject instanceof Order => $subject->getUser(),
-            $subject instanceof OrderItem => $subject->getOrderRef()?->getUser(),
+        $order = match (true) {
+            $subject instanceof Order => $subject,
+            $subject instanceof OrderItem => $subject->getOrderRef(),
             default => null,
         };
+
+        // Without an order its ownership cannot be established: deny for non-admins.
+        return $order !== null && OrderVisibility::allows($user, $order);
     }
 }

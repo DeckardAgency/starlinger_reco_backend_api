@@ -496,7 +496,8 @@ final class AgentCheckoutApiTest extends WebTestCase
             ->setShippingAddress($shipping)
             ->setBillingAddress($billing)
             ->setCreatedAt(new \DateTime())
-            ->setUpdatedAt(new \DateTime());
+            ->setUpdatedAt(new \DateTime())
+            ->assignCompanies(); // as a placed order stores them
         $item = (new OrderItem())->setProduct($this->product)->setQuantity(2)->setUnitPrice(100.0);
         $item->setOnBehalfOfClient($onBehalfOf);
         $order->addItem($item);

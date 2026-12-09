@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Security\OrderVisibility;
 use App\Service\RequestInput;
 use App\Service\SpreadsheetExport;
 use Doctrine\ORM\QueryBuilder;
@@ -101,8 +102,9 @@ class OrderExcelController extends AbstractController
                    ->setParameter('statuses', $statusFilters);
             }
 
+            // The company the order belongs to, not the user's current one.
             if ($clientCodeFilter) {
-                $qb->leftJoin('u.client', 'c')
+                $qb->leftJoin('o.client', 'c')
                    ->andWhere('c.code = :clientCode')
                    ->setParameter('clientCode', $clientCodeFilter);
             }
@@ -245,10 +247,7 @@ class OrderExcelController extends AbstractController
         }
     }
 
-    /**
-     * The same scope as the order list (OrderClientExtension): the orders of the
-     * caller's company, or the caller's own orders when the account has no company.
-     */
+    /** The same scope as the order list (OrderClientExtension, OrderVisibility). */
     private function scopeToCaller(QueryBuilder $qb, mixed $user): void
     {
         if (!$user instanceof User) {
@@ -257,13 +256,7 @@ class OrderExcelController extends AbstractController
             return;
         }
 
-        if ($user->getClient() !== null) {
-            $qb->andWhere('IDENTITY(u.client) = :scopeClientId')
-               ->setParameter('scopeClientId', $user->getClient()->getId());
-        } else {
-            $qb->andWhere('u.id = :scopeUserId')
-               ->setParameter('scopeUserId', $user->getId());
-        }
+        OrderVisibility::restrict($qb, 'o', $user, 'xs');
     }
 
     /** A "true"/"false" query parameter; null when absent. */

@@ -166,6 +166,20 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
         self::assertSame(404, $this->request('PATCH', $this->iri('orders', $this->orderOfB), $this->agent, ['notes' => 'x'])['status']);
     }
 
+    public function testTheCustomerSeesWhatItsAgentOrderedForIt(): void
+    {
+        $list = $this->ids($this->get('/api/v1/orders?itemsPerPage=100', $this->userM));
+        self::assertContains($this->orderForM->getId(), $list);
+        self::assertContains($this->orderOfM->getId(), $list);
+        self::assertSame(200, $this->get($this->iri('orders', $this->orderForM), $this->userM)['status']);
+
+        // The company an order belongs to is a filter of its own.
+        self::assertSame(
+            [$this->orderForM->getId()],
+            $this->ids($this->get('/api/v1/orders?client.code=' . urlencode((string) $this->managed->getCode()), $this->agent))
+        );
+    }
+
     public function testAgentDoesNotSeeUsersOrPricesOfOtherCompanies(): void
     {
         $users = $this->get('/api/v1/users?itemsPerPage=100', $this->agent);
@@ -253,6 +267,11 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
         self::assertSame(403, $this->get($this->iri('products', $this->product) . '?forClient=' . $this->managed->getId(), $this->agent)['status']);
         self::assertSame(400, $this->checkout($this->agent, $this->managed, $this->addressM)['status'], 'answers like a missing id');
         self::assertSame(1, $this->ordersPlacedBy($this->agent));
+
+        // Nor does it keep reading the orders it placed for that customer; the customer does.
+        self::assertSame(404, $this->get($this->iri('orders', $this->orderForM), $this->agent)['status']);
+        self::assertSame([], $this->ids($this->get('/api/v1/orders', $this->agent)));
+        self::assertSame(200, $this->get($this->iri('orders', $this->orderForM), $this->userM)['status']);
     }
 
     // --- helpers ------------------------------------------------------------------

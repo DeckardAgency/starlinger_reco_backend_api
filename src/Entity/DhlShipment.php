@@ -519,7 +519,6 @@ class DhlShipment
     #[Groups(['dhl_shipment:read'])]
     public function getCustomerName(): ?string
     {
-        return $this->order?->getOnBehalfOfClient()?->getName()
-            ?? $this->order?->getUser()?->getClient()?->getName();
+        return $this->order?->getClient()?->getName();
     }
 }

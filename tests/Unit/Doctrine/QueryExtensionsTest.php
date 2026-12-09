@@ -91,18 +91,18 @@ final class QueryExtensionsTest extends KernelTestCase
 
     // --- OrderClientExtension ---------------------------------------------------
 
-    /** @return iterable<string, array{class-string, string}> */
+    /** @return iterable<string, array{class-string, string, string}> class, joins, alias of the order */
     public static function orderFamily(): iterable
     {
-        yield 'order' => [Order::class, 'INNER JOIN o.user oce_u'];
-        yield 'order item' => [OrderItem::class, 'INNER JOIN o.orderRef oce_o INNER JOIN oce_o.user oce_u'];
-        yield 'order log' => [OrderLog::class, 'INNER JOIN o.order oce_o INNER JOIN oce_o.user oce_u'];
-        yield 'tracking event' => [TrackingEvent::class, 'INNER JOIN o.orderRef oce_o INNER JOIN oce_o.user oce_u'];
+        yield 'order' => [Order::class, '', 'o'];
+        yield 'order item' => [OrderItem::class, ' INNER JOIN o.orderRef oce_o', 'oce_o'];
+        yield 'order log' => [OrderLog::class, ' INNER JOIN o.order oce_o', 'oce_o'];
+        yield 'tracking event' => [TrackingEvent::class, ' INNER JOIN o.orderRef oce_o', 'oce_o'];
     }
 
     /** @param class-string $class */
     #[DataProvider('orderFamily')]
-    public function testOrderFamilyIsScopedToTheUsersClientForEveryNonAdminRole(string $class, string $joins): void
+    public function testOrderFamilyIsScopedToTheCompanyTheOrderBelongsToForEveryNonAdminRole(string $class, string $joins, string $order): void
     {
         foreach (self::NON_ADMIN_ROLES as $role) {
             $extension = new OrderClientExtension($this->security($this->user(8, [$role], 31)));
@@ -113,12 +113,13 @@ final class QueryExtensionsTest extends KernelTestCase
                     ? $extension->applyToCollection($qb, new QueryNameGenerator(), $class)
                     : $extension->applyToItem($qb, new QueryNameGenerator(), $class, ['id' => 1]);
 
+                // The order's own company column, never the placing user's current company.
                 self::assertSame(
-                    "SELECT o FROM $class o $joins WHERE IDENTITY(oce_u.client) = :oce_client_id",
+                    "SELECT o FROM $class o$joins WHERE IDENTITY($order.client) = :oce_client",
                     $qb->getDQL(),
                     "$role $kind"
                 );
-                self::assertSame(['oce_client_id' => 31], $this->parameters($qb), "$role $kind");
+                self::assertSame(['oce_client' => 31], $this->parameters($qb), "$role $kind");
             }
             $this->assertRuns($qb);
         }
@@ -126,21 +127,39 @@ final class QueryExtensionsTest extends KernelTestCase
 
     /** @param class-string $class */
     #[DataProvider('orderFamily')]
-    public function testUserWithoutAClientOnlyLoadsTheirOwnOrderFamily(string $class, string $joins): void
+    public function testAgentCompanyAlsoSeesWhatItPlacedForTheCustomersItStillManages(string $class, string $joins, string $order): void
+    {
+        $extension = new OrderClientExtension($this->security($this->agent()));
+        $qb = $this->qb($class);
+
+        $extension->applyToCollection($qb, new QueryNameGenerator(), $class);
+
+        self::assertSame(
+            "SELECT o FROM $class o$joins WHERE (IDENTITY($order.client) = :oce_client"
+            . " OR (IDENTITY($order.placedByClient) = :oce_client AND IDENTITY($order.client) IN (:oce_managed)))",
+            $qb->getDQL()
+        );
+        self::assertSame(['oce_managed' => [40, 41], 'oce_client' => 31], $this->parameters($qb));
+        $this->assertRuns($qb);
+    }
+
+    /** @param class-string $class */
+    #[DataProvider('orderFamily')]
+    public function testUserWithoutAClientOnlyLoadsTheirOwnOrdersThatBelongToNoCompany(string $class, string $joins, string $order): void
     {
         $extension = new OrderClientExtension($this->security($this->user(8, ['ROLE_CLIENT'], null)));
         $qb = $this->qb($class);
 
         $extension->applyToCollection($qb, new QueryNameGenerator(), $class);
 
-        self::assertSame("SELECT o FROM $class o $joins WHERE oce_u.id = :oce_user_id", $qb->getDQL());
-        self::assertSame(['oce_user_id' => 8], $this->parameters($qb));
+        self::assertSame("SELECT o FROM $class o$joins WHERE IDENTITY($order.user) = :oce_user AND $order.client IS NULL", $qb->getDQL());
+        self::assertSame(['oce_user' => 8], $this->parameters($qb));
         $this->assertRuns($qb);
     }
 
     /** @param class-string $class */
     #[DataProvider('orderFamily')]
-    public function testAdminLoadsEveryClientsOrderFamily(string $class, string $joins): void
+    public function testAdminLoadsEveryClientsOrderFamily(string $class): void
     {
         $extension = new OrderClientExtension($this->security($this->user(1, ['ROLE_ADMIN'], null)));
         $qb = $this->qb($class);

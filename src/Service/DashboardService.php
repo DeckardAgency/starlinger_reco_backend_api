@@ -3,6 +3,7 @@
 namespace App\Service;
 
 use App\Entity\Order;
+use App\Security\OrderVisibility;
 use Doctrine\ORM\EntityManagerInterface;
 
 class DashboardService
@@ -93,14 +94,15 @@ class DashboardService
     {
         $conn = $this->entityManager->getConnection();
 
-        $joinClause = $clientId !== null ? 'JOIN `user` u ON o.user_id = u.id' : '';
-        $clientWhere = $clientId !== null ? 'AND u.client_id = :clientId' : '';
+        // The orders the company may see (OrderVisibility): its own, and an agent
+        // company's orders for customers it still manages.
+        $clientWhere = $clientId !== null ? 'AND ' . OrderVisibility::sql('o', 'clientId') : '';
 
         $sql = "
             SELECT
                 -- Shop orders (non-draft, non-cancelled)
                 (SELECT COUNT(*)
-                 FROM `order` o {$joinClause}
+                 FROM `order` o
                  WHERE o.created_at >= :startDate
                  AND o.created_at <= :endDate
                  AND o.status NOT IN (:draftStatus, :cancelledStatus)
@@ -108,7 +110,7 @@ class DashboardService
 
                 -- Active carts (draft orders)
                 (SELECT COUNT(*)
-                 FROM `order` o {$joinClause}
+                 FROM `order` o
                  WHERE o.created_at >= :startDate
                  AND o.created_at <= :endDate
                  AND o.status = :draftStatus
@@ -116,7 +118,7 @@ class DashboardService
 
                 -- Completed carts (delivered orders)
                 (SELECT COUNT(*)
-                 FROM `order` o {$joinClause}
+                 FROM `order` o
                  WHERE o.created_at >= :startDate
                  AND o.created_at <= :endDate
                  AND o.status = :deliveredStatus
@@ -124,7 +126,7 @@ class DashboardService
 
                 -- Total shop revenue
                 (SELECT COALESCE(SUM(o.total_amount), 0)
-                 FROM `order` o {$joinClause}
+                 FROM `order` o
                  WHERE o.created_at >= :startDate
                  AND o.created_at <= :endDate
                  AND o.status NOT IN (:draftStatus, :cancelledStatus)
@@ -132,7 +134,7 @@ class DashboardService
 
                 -- Cancelled orders revenue
                 (SELECT COALESCE(SUM(o.total_amount), 0)
-                 FROM `order` o {$joinClause}
+                 FROM `order` o
                  WHERE o.created_at >= :startDate
                  AND o.created_at <= :endDate
                  AND o.status = :cancelledStatus
@@ -189,15 +191,15 @@ class DashboardService
     {
         $conn = $this->entityManager->getConnection();
 
-        $joinClause = $clientId !== null ? 'JOIN `user` u ON o.user_id = u.id' : '';
-        $clientWhere = $clientId !== null ? 'AND u.client_id = :clientId' : '';
+        // The orders the company may see (OrderVisibility): its own, and an agent
+        // company's orders for customers it still manages.
+        $clientWhere = $clientId !== null ? 'AND ' . OrderVisibility::sql('o', 'clientId') : '';
 
         $sql = "
             SELECT
                 o.status,
                 COUNT(*) as count
             FROM `order` o
-            {$joinClause}
             WHERE o.status != :draftStatus
             {$clientWhere}
             GROUP BY o.status

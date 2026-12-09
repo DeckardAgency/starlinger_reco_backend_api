@@ -32,6 +32,7 @@ use Symfony\Component\Serializer\Annotation\Groups;
 use Symfony\Component\Serializer\Annotation\SerializedName;
 use Symfony\Component\Validator\Constraints as Assert;
 #[ORM\Entity(repositoryClass: OrderRepository::class)]
+#[ORM\HasLifecycleCallbacks]
 #[ORM\Table(name: '`order`')]
 #[ORM\Index(name: "idx_order_status", columns: ["status"])]
 #[ORM\Index(name: "idx_order_created_at", columns: ["created_at"])]
@@ -212,6 +213,8 @@ use Symfony\Component\Validator\Constraints as Assert;
     'user.email' => 'exact',
     'status' => 'exact',
     'user.client.code' => 'exact',
+    // The company the order belongs to (prefer this over the user's current company).
+    'client.code' => 'exact',
     'orderNumber' => 'partial',
     'checkoutReference' => 'exact'
 ])]
@@ -471,6 +474,26 @@ class Order
     #[ORM\JoinColumn(nullable: true)]
     #[Groups(['order:read', 'order:write'])]
     private ?Client $onBehalfOfClient = null;
+
+    /**
+     * The company the order belongs to: the customer an agent ordered for, otherwise
+     * the placing user's company. Fixed once the order is placed (it follows the user
+     * and onBehalfOfClient only while it is a draft), so moving a user to another
+     * company moves none of their orders. Who may see the order, whose budget it is
+     * charged to and which customer abas bills all follow this column.
+     */
+    #[ORM\ManyToOne(targetEntity: Client::class)]
+    #[ORM\JoinColumn(name: 'client_id', nullable: true)]
+    #[Groups(['order:read'])]
+    private ?Client $client = null;
+
+    /**
+     * The company of the user who placed the order: on an agent's order the agent's own
+     * company, which keeps seeing the order while it still manages the customer.
+     */
+    #[ORM\ManyToOne(targetEntity: Client::class)]
+    #[ORM\JoinColumn(name: 'placed_by_client_id', nullable: true)]
+    private ?Client $placedByClient = null;
 
     /**
      * @var Collection<int, OrderLog>
@@ -1419,5 +1442,37 @@ class Order
     {
         $this->onBehalfOfClient = $onBehalfOfClient;
         return $this;
+    }
+
+    public function getClient(): ?Client
+    {
+        return $this->client;
+    }
+
+    public function getPlacedByClient(): ?Client
+    {
+        return $this->placedByClient;
+    }
+
+    /**
+     * Sets the owning and the placing company from the current user and
+     * onBehalfOfClient. OrderPriceProcessor calls it while the order is a draft or
+     * is being placed; afterwards both stay as they are.
+     */
+    public function assignCompanies(): static
+    {
+        $this->client = $this->onBehalfOfClient ?? $this->user?->getClient();
+        $this->placedByClient = $this->user?->getClient();
+
+        return $this;
+    }
+
+    /** Orders created outside the API (checkout batches, fixtures) get their companies too. */
+    #[ORM\PrePersist]
+    public function assignCompaniesOnCreate(): void
+    {
+        if ($this->client === null && $this->placedByClient === null) {
+            $this->assignCompanies();
+        }
     }
 }

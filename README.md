@@ -279,6 +279,14 @@ Defined in `src/Security/Roles.php` and enforced in
 | `ROLE_FINANCE` | Receives the order e-mails of the own company and nothing else: an account with only this role cannot log in. It is created without a password and is never invited. Together with a shop role the account logs in with that role's rights. |
 | `ROLE_ADMIN` | Starlinger staff: master data, pricing, all clients and orders, exports. |
 
+Which orders a user sees is decided in one place, `src/Security/OrderVisibility.php`
+(order list and detail, PDF, Excel export, dashboard). An order stores the company it
+belongs to when it is placed (the customer an agent ordered for, otherwise the placing
+user's company) and the company of the user who placed it. A user sees the orders of
+their company; an agent company also sees the orders it placed for a customer while it
+still manages that customer. Moving a user to another company moves none of their
+orders, and a placed order cannot be moved to another company.
+
 ## DHL Express booking
 
 Admins book DHL Express shipments for an order through the MyDHL API

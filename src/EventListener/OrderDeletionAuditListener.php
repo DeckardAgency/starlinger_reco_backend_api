@@ -39,7 +39,7 @@ final class OrderDeletionAuditListener
             'order_number' => $order->getOrderNumber(),
             'status' => $order->getStatus(),
             'is_draft' => $order->isDraft(),
-            'client_id' => ($order->getOnBehalfOfClient() ?? $order->getUser()?->getClient())?->getId(),
+            'client_id' => $order->getClient()?->getId(),
             'total_amount' => $order->getTotalAmount(),
             'erp_status' => $order->getErpStatus(),
         ];

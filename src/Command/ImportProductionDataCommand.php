@@ -1562,9 +1562,15 @@ class ImportProductionDataCommand extends Command
                 $shippingAddressId = null;
             }
 
+            // The legacy account is the company the order belongs to (client ids are the
+            // legacy account ids); the old shop knew no agents, so it also placed it.
+            $orderClientId = isset($this->importedIds['client'][$accountId]) ? $accountId : null;
+
             $rows[] = [
                 'id' => (int) $row['id'],
                 'user_id' => $userId,
+                'client_id' => $orderClientId,
+                'placed_by_client_id' => $orderClientId,
                 'order_number' => $row['increment_id'] ? (string) $row['increment_id'] : 'ORD-' . $row['id'],
                 'status' => $status,
                 'total_amount' => (float) ($row['base_price_total'] ?? $row['price_total'] ?? 0),

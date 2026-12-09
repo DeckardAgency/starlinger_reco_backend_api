@@ -244,15 +244,15 @@ class OrderCreatedMessageHandler
     }
 
     /**
-     * Notify all ROLE_FINANCE users of the client the order is FOR: the managed
+     * Notify all ROLE_FINANCE users of the company the order belongs to: the managed
      * client when a client agent ordered on its behalf, otherwise the ordering
-     * user's own company. (Finance users only receive notifications, they have
-     * no webshop access.)
+     * user's company at the time (Order::$client). Finance users only receive
+     * notifications; they cannot log in.
      */
     private function sendFinanceNotifications(Order $order, array $items, float $totalAmount): void
     {
         try {
-            $client = $order->getOnBehalfOfClient() ?? $order->getUser()?->getClient();
+            $client = $order->getClient();
             if (!$client) {
                 return;
             }

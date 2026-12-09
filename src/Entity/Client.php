@@ -15,6 +15,7 @@ use ApiPlatform\Metadata\ApiFilter;
 use ApiPlatform\Metadata\ApiProperty;
 use App\Filter\ClientSearchFilter;
 use App\Filter\MissingDeliveryAddressFilter;
+use App\State\Processor\ClientDeleteProcessor;
 use App\State\Processor\ClientUsersProcessor;
 use Doctrine\ORM\Mapping as ORM;
 use App\Repository\ClientRepository;
@@ -47,7 +48,7 @@ use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
             denormalizationContext: ['groups' => ['client:write']],
             processor: ClientUsersProcessor::class
         ),
-        new Delete(security: "is_granted('ROLE_ADMIN')")
+        new Delete(security: "is_granted('ROLE_ADMIN')", processor: ClientDeleteProcessor::class)
     ],
     normalizationContext: ['groups' => ['client:read']],
     denormalizationContext: ['groups' => ['client:write']]

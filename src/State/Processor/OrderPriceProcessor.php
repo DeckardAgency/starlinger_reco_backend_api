@@ -178,6 +178,16 @@ final class OrderPriceProcessor implements ProcessorInterface
             throw new AccessDeniedHttpException('The items of a placed order can no longer be changed.');
         }
 
+        // The company an order belongs to follows its user and onBehalfOfClient while it
+        // is a draft and is fixed once it is placed: a placed order never moves.
+        if ($isPlaced) {
+            if (array_key_exists('user', $originalOrder ?? []) && $originalOrder['user'] !== $data->getUser()) {
+                $this->assertContactOfTheOrdersCompany($data);
+            }
+        } else {
+            $data->assignCompanies();
+        }
+
         // Reject non-draft orders with no items
         if (!$data->isDraft() && $data->getItems()->isEmpty()) {
             throw new BadRequestHttpException('Cannot create an order with no items.');
@@ -354,13 +364,10 @@ final class OrderPriceProcessor implements ProcessorInterface
      */
     private function updateOrderItemPrices(Order $order): void
     {
-        $user = $order->getUser();
-        $client = $user?->getClient();
-
-        // For agent on-behalf-of orders, price/tax against the managed client.
-        // Order-level applies to the whole order (and tax/shipping); each item may
-        // additionally override with its own onBehalfOfClient (mixed-client carts).
-        $orderClient = $order->getOnBehalfOfClient() ?? $client;
+        // The order's company (Order::assignCompanies): for agent on-behalf-of orders
+        // the managed client. It applies to the whole order (and tax/shipping); each
+        // item may additionally override with its own onBehalfOfClient (mixed-client carts).
+        $orderClient = $order->getClient();
 
         // Prefetch client-specific prices in one query per involved client instead
         // of one findCustomPrice query per item inside the loop below. Grouping
@@ -633,6 +640,20 @@ final class OrderPriceProcessor implements ProcessorInterface
         }
     }
 
+    /**
+     * An administrator may correct the contact of a placed order, but only to a user of
+     * the company it belongs to or of the company that placed it: the order never moves
+     * to another company (its prices, budget debit and abas customer are that company's).
+     */
+    private function assertContactOfTheOrdersCompany(Order $order): void
+    {
+        $contactCompany = $order->getUser()?->getClient()?->getId();
+        $companies = array_filter([$order->getClient()?->getId(), $order->getPlacedByClient()?->getId()]);
+        if ($contactCompany === null || !in_array($contactCompany, $companies, true)) {
+            throw new BadRequestHttpException('The contact of a placed order must be a user of its company; the order cannot be moved to another company.');
+        }
+    }
+
     /** Whether this request adds, removes or changes a line of an existing order. */
     private function linesChanged(Order $order): bool
     {
@@ -763,15 +784,15 @@ final class OrderPriceProcessor implements ProcessorInterface
     /**
      * Split the order total across the client(s) it is placed for, keyed by client id.
      * Each item's subtotal is attributed to its effective client (per-item
-     * onBehalfOfClient, else the order-level onBehalfOfClient, else the placing
-     * user's client). The per-client amounts sum to the order total (which is
-     * sum(item.subtotal)), so this is consistent with the limit check.
+     * onBehalfOfClient, else the order's company, Order::$client, which a later move
+     * of the user does not change). The per-client amounts sum to the order total
+     * (which is sum(item.subtotal)), so this is consistent with the limit check.
      *
      * @return array<int, array{client: \App\Entity\Client, amount: float}>
      */
     private function resolveClientAmounts(Order $order): array
     {
-        $orderClient = $order->getOnBehalfOfClient() ?? $order->getUser()?->getClient();
+        $orderClient = $order->getClient();
 
         $amounts = [];
         foreach ($order->getItems() as $item) {

@@ -70,6 +70,47 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         self::assertContains($this->orderB->getId(), $this->ids($admin));
     }
 
+    /**
+     * An order keeps the company it was placed for. Moving its user to another company
+     * moves none of the orders: the old company keeps them, the new one (the moved user
+     * included) does not get them, and a new contact cannot move the order either.
+     */
+    public function testAMovedUserTakesNoOrdersAlong(): void
+    {
+        $moved = $this->request('PATCH', $this->iri('users', $this->userA), $this->admin, ['client' => $this->iri('clients', $this->clientB)]);
+        self::assertSame(200, $moved['status'], json_encode($moved['body']));
+        self::assertSame($this->clientB->getId(), (int) $this->dbValue('SELECT client_id FROM user WHERE id = :id', ['id' => $this->userA->getId()]));
+
+        $order = $this->iri('orders', $this->orderA);
+        $number = (string) $this->orderA->getOrderNumber();
+        self::assertSame(200, $this->get($order, $this->adminA)['status'], 'company A keeps its order');
+        self::assertContains($this->orderA->getId(), $this->ids($this->get('/api/v1/orders?itemsPerPage=100', $this->adminA)));
+        self::assertStringContainsString($number, $this->spreadsheetText($this->get('/api/orders/export/excel', $this->adminA)['raw']));
+
+        foreach (['company B' => $this->adminB, 'the moved user' => $this->userA] as $label => $user) {
+            self::assertSame(404, $this->get($order, $user)['status'], $label);
+            self::assertNotContains($this->orderA->getId(), $this->ids($this->get('/api/v1/orders?itemsPerPage=100', $user)), $label);
+            self::assertStringNotContainsString($number, $this->spreadsheetText($this->get('/api/orders/export/excel', $user)['raw']), $label);
+        }
+
+        // An administrator may correct the contact, but only within the order's company.
+        $foreign = $this->request('PATCH', $order, $this->admin, ['user' => $this->iri('users', $this->userB)]);
+        self::assertSame(400, $foreign['status'], json_encode($foreign['body']));
+        self::assertSame($this->clientA->getId(), (int) $this->dbValue('SELECT client_id FROM `order` WHERE id = :id', ['id' => $this->orderA->getId()]));
+        $own = $this->request('PATCH', $order, $this->admin, ['user' => $this->iri('users', $this->adminA)]);
+        self::assertSame(200, $own['status'], json_encode($own['body']));
+        self::assertSame($this->clientA->getId(), (int) $this->dbValue('SELECT client_id FROM `order` WHERE id = :id', ['id' => $this->orderA->getId()]));
+    }
+
+    public function testACompanyWithOrdersCannotBeDeleted(): void
+    {
+        $response = $this->request('DELETE', $this->iri('clients', $this->clientA), $this->admin);
+
+        self::assertSame(409, $response['status'], json_encode($response['body']));
+        self::assertStringContainsString('Switch it off instead', (string) ($response['body']['detail'] ?? ''));
+        self::assertSame(1, (int) $this->dbValue('SELECT COUNT(*) FROM client WHERE id = :id', ['id' => $this->clientA->getId()]));
+    }
+
     public function testOrderFiltersCannotReachAnotherCompany(): void
     {
         $filters = [

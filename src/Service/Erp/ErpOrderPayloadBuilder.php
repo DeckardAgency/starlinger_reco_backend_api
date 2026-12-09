@@ -122,8 +122,7 @@ class ErpOrderPayloadBuilder
 
     public static function customerCode(Order $order): ?string
     {
-        $client = $order->getOnBehalfOfClient() ?? $order->getUser()?->getClient();
-
-        return $client?->getCode();
+        // The company the order belongs to, fixed when it was placed.
+        return $order->getClient()?->getCode();
     }
 }

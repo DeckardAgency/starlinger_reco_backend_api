@@ -11,8 +11,8 @@ use Symfony\Component\PropertyInfo\Type;
 
 /**
  * OR search filter for orders: matches the order number, the customer's own
- * reference, or the name of the ordering company (the placing user's client or
- * the client an agent ordered for). Tenant scoping is applied separately by
+ * reference, or the name of the company the order belongs to or of the agent
+ * company that placed it. Tenant scoping is applied separately by
  * OrderClientExtension, so a search never widens what the caller may see.
  * Usage: ?search=query
  */
@@ -41,12 +41,12 @@ final class OrderSearchFilter extends AbstractFilter
         $paramName = $queryNameGenerator->generateParameterName('search');
 
         $queryBuilder
-            ->leftJoin(sprintf('%s.user', $rootAlias), 'osf_user')
-            ->leftJoin('osf_user.client', 'osf_client')
-            ->leftJoin(sprintf('%s.onBehalfOfClient', $rootAlias), 'osf_behalf')
+            // The company the order belongs to, and the agent company that placed it.
+            ->leftJoin(sprintf('%s.client', $rootAlias), 'osf_client')
+            ->leftJoin(sprintf('%s.placedByClient', $rootAlias), 'osf_placed_by')
             ->andWhere(sprintf(
                 '%1$s.orderNumber LIKE :%2$s OR %1$s.customerReference LIKE :%2$s'
-                . ' OR osf_client.name LIKE :%2$s OR osf_behalf.name LIKE :%2$s',
+                . ' OR osf_client.name LIKE :%2$s OR osf_placed_by.name LIKE :%2$s',
                 $rootAlias,
                 $paramName
             ))

@@ -11,18 +11,16 @@ use App\Entity\OrderItem;
 use App\Entity\OrderLog;
 use App\Entity\TrackingEvent;
 use App\Entity\User;
+use App\Security\OrderVisibility;
 use Doctrine\ORM\QueryBuilder;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
- * Scopes the Order family of resources (Order, OrderItem, OrderLog,
- * TrackingEvent) to the authenticated user's client,
- * so a non-admin can only read or modify rows belonging to their own client.
- * Item operations are scoped too, so GET/PUT/PATCH/DELETE on another client's
- * row yields a 404. Admins bypass.
- *
- * A user without a client is restricted to their own records, never everyone's,
- * mirroring the null-client handling in ClientOwnershipExtension.
+ * Scopes the Order family of resources (Order, OrderItem, OrderLog, TrackingEvent)
+ * to the orders the caller may see (OrderVisibility): the orders of the caller's
+ * company, plus, for an agent company, the orders it placed for customers it still
+ * manages. Item operations are scoped too, so GET/PUT/PATCH/DELETE on any other row
+ * yields a 404. Admins bypass.
  *
  * This guards reads and item lookups, IRI resolution in a request body included:
  * a line of another company's order does not resolve. Inside the own company,
@@ -69,47 +67,26 @@ final class OrderClientExtension implements QueryCollectionExtensionInterface, Q
         }
 
         $rootAlias = $queryBuilder->getRootAliases()[0];
-        $userAlias = 'oce_u';
 
-        // Build the join chain from the resource down to the owning order's user.
-        switch ($resourceClass) {
-            case Order::class:
-                $queryBuilder->join(sprintf('%s.user', $rootAlias), $userAlias);
-                break;
-
-            case OrderItem::class:
-                $queryBuilder
-                    ->join(sprintf('%s.orderRef', $rootAlias), 'oce_o')
-                    ->join('oce_o.user', $userAlias);
-                break;
-
-            case OrderLog::class:
-                $queryBuilder
-                    ->join(sprintf('%s.order', $rootAlias), 'oce_o')
-                    ->join('oce_o.user', $userAlias);
-                break;
-
-            case TrackingEvent::class:
-                $queryBuilder
-                    ->join(sprintf('%s.orderRef', $rootAlias), 'oce_o')
-                    ->join('oce_o.user', $userAlias);
-                break;
-
-            default:
-                return;
+        // The alias of the owning order: the root itself, or a join from the child row.
+        $orderAlias = match ($resourceClass) {
+            Order::class => $rootAlias,
+            OrderItem::class => $this->joinOrder($queryBuilder, $rootAlias . '.orderRef'),
+            OrderLog::class => $this->joinOrder($queryBuilder, $rootAlias . '.order'),
+            TrackingEvent::class => $this->joinOrder($queryBuilder, $rootAlias . '.orderRef'),
+            default => null,
+        };
+        if ($orderAlias === null) {
+            return;
         }
 
-        $clientId = $user->getClient()?->getId();
+        OrderVisibility::restrict($queryBuilder, $orderAlias, $user, 'oce');
+    }
 
-        if ($clientId !== null) {
-            $queryBuilder
-                ->andWhere(sprintf('IDENTITY(%s.client) = :oce_client_id', $userAlias))
-                ->setParameter('oce_client_id', $clientId);
-        } else {
-            // No client => only the user's own records, never all tenants'.
-            $queryBuilder
-                ->andWhere(sprintf('%s.id = :oce_user_id', $userAlias))
-                ->setParameter('oce_user_id', $user->getId());
-        }
+    private function joinOrder(QueryBuilder $queryBuilder, string $association): string
+    {
+        $queryBuilder->join($association, 'oce_o');
+
+        return 'oce_o';
     }
 }

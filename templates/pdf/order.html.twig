@@ -213,16 +213,15 @@
 <div class="section">
     <div class="section-title">Customer Information</div>
     <div class="info-grid">
-        {# The company the order is FOR: the managed client when a client agent ordered on its behalf, else the user's own company. #}
-        {% set orderedFor = order.onBehalfOfClient ?: (order.user ? order.user.client : null) %}
+        {# The company the order belongs to (the managed client on an agent's order), fixed when it was placed. #}
         <div class="info-row">
             <div class="info-label">Company:</div>
-            <div class="info-value">{{ orderedFor ? orderedFor.name : '-' }}</div>
+            <div class="info-value">{{ order.client ? order.client.name : '-' }}</div>
         </div>
         {% if order.onBehalfOfClient and order.user %}
             <div class="info-row">
                 <div class="info-label">Ordered by (agent):</div>
-                <div class="info-value">{{ order.user.client ? order.user.client.name ~ ', ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</div>
+                <div class="info-value">{{ order.placedByClient ? order.placedByClient.name ~ ', ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</div>
             </div>
         {% endif %}
         <div class="info-row">

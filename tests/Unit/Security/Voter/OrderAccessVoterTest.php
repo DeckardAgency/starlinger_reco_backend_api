@@ -17,7 +17,8 @@ use Symfony\Component\Security\Core\Authorization\Voter\VoterInterface;
 
 /**
  * OrderAccessVoter (OWN_ORDER): tenant ownership of an order and of everything
- * hanging off it (items).
+ * hanging off it (items). Ownership is the company stored on the order
+ * (OrderVisibility), not the placing user's current company.
  */
 final class OrderAccessVoterTest extends TestCase
 {
@@ -86,6 +87,38 @@ final class OrderAccessVoterTest extends TestCase
     }
 
     #[DataProvider('subjects')]
+    public function testAnOrderStaysWithItsCompanyWhenItsUserMoves(string $kind): void
+    {
+        $mover = $this->user(2, ['ROLE_CLIENT'], $this->companyA);
+        $order = $this->subject($kind, $mover);
+        $mover->setClient($this->companyB);
+
+        $colleagueInA = $this->user(3, ['ROLE_CLIENT_ADMIN'], $this->companyA);
+        $colleagueInB = $this->user(4, ['ROLE_CLIENT_ADMIN'], $this->companyB);
+        self::assertSame(self::GRANTED, $this->vote($colleagueInA, $order), 'the company the order belongs to keeps it');
+        self::assertSame(self::DENIED, $this->vote($colleagueInB, $order), 'the new company does not get it');
+        self::assertSame(self::DENIED, $this->vote($mover, $order), 'the moved user does not take it along');
+    }
+
+    #[DataProvider('subjects')]
+    public function testAgentSeesWhatItPlacedForACustomerWhileItManagesIt(string $kind): void
+    {
+        $this->companyA->setIsClientAgent(true)->addManagedClient($this->companyB);
+        $agent = $this->user(3, ['ROLE_USER_CLIENT_AGENT'], $this->companyA);
+        $order = $this->subject($kind, $agent, $this->companyB);
+
+        $customer = $this->user(4, ['ROLE_CLIENT'], $this->companyB);
+        $agentColleague = $this->user(5, ['ROLE_USER_CLIENT_AGENT'], $this->companyA);
+        self::assertSame(self::GRANTED, $this->vote($customer, $order), 'the customer sees what its agent ordered for it');
+        self::assertSame(self::GRANTED, $this->vote($agent, $order), 'the agent who placed it');
+        self::assertSame(self::GRANTED, $this->vote($agentColleague, $order), 'and the rest of the agent company');
+
+        $this->companyA->removeManagedClient($this->companyB);
+        self::assertSame(self::DENIED, $this->vote($agent, $order), 'not once the customer is no longer managed');
+        self::assertSame(self::GRANTED, $this->vote($customer, $order), 'the customer keeps it');
+    }
+
+    #[DataProvider('subjects')]
     public function testUserWithoutClientOnlyOwnsTheirOwnRecords(string $kind): void
     {
         $loner = $this->user(3, ['ROLE_CLIENT'], null);
@@ -139,9 +172,10 @@ final class OrderAccessVoterTest extends TestCase
         return (new OrderAccessVoter())->vote($token, $subject, [OrderAccessVoter::OWN]);
     }
 
-    private function subject(string $kind, ?User $owner): object
+    /** An order as stored: its companies were set when it was placed. */
+    private function subject(string $kind, ?User $owner, ?Client $onBehalfOf = null): object
     {
-        $order = (new Order())->setUser($owner);
+        $order = (new Order())->setUser($owner)->setOnBehalfOfClient($onBehalfOf)->assignCompanies();
 
         return match ($kind) {
             'order' => $order,

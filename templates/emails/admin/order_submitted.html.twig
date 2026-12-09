@@ -9,11 +9,10 @@
 
     <div class="order-details" style="margin: 20px 0; padding: 15px; background-color: #f8f9fa; border-radius: 5px;">
         <h3>Order Information:</h3>
-        {# The company the order is FOR: the managed client when a client agent ordered on its behalf, else the user's own company. #}
-        {% set orderedFor = order.onBehalfOfClient ?: (order.user ? order.user.client : null) %}
-        <p><strong>Company:</strong> {{ orderedFor ? orderedFor.name : '-' }}</p>
+        {# The company the order belongs to (the managed client on an agent's order), fixed when it was placed. #}
+        <p><strong>Company:</strong> {{ order.client ? order.client.name : '-' }}</p>
         {% if order.onBehalfOfClient and order.user %}
-            <p><strong>Ordered by (agent):</strong> {{ order.user.client ? order.user.client.name ~ ', ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</p>
+            <p><strong>Ordered by (agent):</strong> {{ order.placedByClient ? order.placedByClient.name ~ ', ' : '' }}{{ order.user.fullName|trim ?: order.user.email }} ({{ order.user.email }})</p>
         {% endif %}
         <p><strong>Customer:</strong> {{ order.user.fullName }} ({{ order.user.email }})</p>
         <p><strong>Date:</strong> {{ order.createdAt|date('Y-m-d H:i:s') }}</p>

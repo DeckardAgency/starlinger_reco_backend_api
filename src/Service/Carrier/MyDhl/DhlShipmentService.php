@@ -505,7 +505,7 @@ class DhlShipmentService
     private function receiverFromOrder(Order $order): array
     {
         $address = $this->resolveShippingAddress($order);
-        $company = $address?->getClient() ?? $order->getOnBehalfOfClient() ?? $order->getUser()?->getClient();
+        $company = $address?->getClient() ?? $order->getClient();
         $user = $order->getUser();
 
         return [
@@ -531,7 +531,7 @@ class DhlShipmentService
             }
         }
 
-        $client = $order->getOnBehalfOfClient() ?? $order->getUser()?->getClient();
+        $client = $order->getClient();
         if (!$client instanceof Client) {
             return null;
         }
