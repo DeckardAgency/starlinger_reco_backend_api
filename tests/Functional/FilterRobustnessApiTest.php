@@ -40,6 +40,8 @@ final class FilterRobustnessApiTest extends WebTestCase
     private int $requests = 0;
     private int $companyId;
     private int $productId;
+    /** A product that contains none of the words of the injection terms. */
+    private int $otherProductId;
 
     protected function setUp(): void
     {
@@ -97,11 +99,18 @@ final class FilterRobustnessApiTest extends WebTestCase
             ->setPartNo('FR-' . $this->suffix)
             ->setPrice(10.0);
         $this->em->persist($product);
+        $other = (new Product())
+            ->setName('FR Washer plate')
+            ->setSlug('fr-washer-' . $this->suffix)
+            ->setPartNo('FRW-' . $this->suffix)
+            ->setPrice(10.0);
+        $this->em->persist($other);
         $this->em->flush();
 
         $this->userIds = array_map(static fn (User $u) => (int) $u->getId(), [...$this->admins, $customer]);
         $this->companyId = (int) $company->getId();
         $this->productId = (int) $product->getId();
+        $this->otherProductId = (int) $other->getId();
     }
 
     protected function tearDown(): void
@@ -115,7 +124,7 @@ final class FilterRobustnessApiTest extends WebTestCase
                 $this->em->clear();
                 $users = implode(',', array_map('intval', $this->userIds)) ?: '0';
                 $this->purge("DELETE FROM user WHERE id IN ({$users})");
-                $this->purge('DELETE FROM product WHERE id = :id', ['id' => $this->productId ?? 0]);
+                $this->purge('DELETE FROM product WHERE id IN (:a, :b)', ['a' => $this->productId ?? 0, 'b' => $this->otherProductId ?? 0]);
                 $this->purge('DELETE FROM client WHERE id = :id', ['id' => $this->companyId ?? 0]);
             }
         } finally {
@@ -183,13 +192,24 @@ final class FilterRobustnessApiTest extends WebTestCase
         $products = $this->members('/api/v1/products?search=' . urlencode("5' Bolt 100% " . $this->suffix));
         self::assertSame([$this->productId], array_column($products, 'id'));
 
+        $injections = ["' OR '1'='1", "x' OR 1=1 -- ", "') OR ('1'='1", "%' UNION SELECT 1 -- "];
+
         // An always-true injection finds nothing: no row contains that text.
-        foreach (['clients', 'users', 'products'] as $resource) {
-            foreach (["' OR '1'='1", "x' OR 1=1 -- ", "') OR ('1'='1", "%' UNION SELECT 1 -- "] as $injection) {
+        foreach (['clients', 'users'] as $resource) {
+            foreach ($injections as $injection) {
                 $response = $this->json('/api/v1/' . $resource . '?search=' . urlencode($injection . ' ' . $this->suffix));
                 self::assertSame(200, $response['status'], $resource . ' with ' . $injection);
                 self::assertSame(0, $response['body']['totalItems'] ?? null, $resource . ' with ' . $injection);
             }
+        }
+
+        // The product search falls back to single words (the run's marker finds the bolt),
+        // so it is asked about a product that holds none of the words: an injected
+        // always-true condition would list it.
+        foreach ($injections as $injection) {
+            $response = $this->json('/api/v1/products?id=' . $this->otherProductId . '&search=' . urlencode($injection . ' ' . $this->suffix));
+            self::assertSame(200, $response['status'], 'products with ' . $injection);
+            self::assertSame(0, $response['body']['totalItems'] ?? null, 'products with ' . $injection);
         }
 
         // The tables are still there and the fixtures untouched.

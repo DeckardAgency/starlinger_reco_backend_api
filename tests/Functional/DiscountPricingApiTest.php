@@ -225,7 +225,7 @@ final class DiscountPricingApiTest extends WebTestCase
         foreach ($r['body']['member'] ?? [] as $row) {
             $byId[$row['id']] = $row;
         }
-        self::assertSame([$this->p1->getId(), $this->p2->getId(), $this->p3->getId(), $this->p4->getId()], array_values(array_intersect(array_keys($byId), [$this->p1->getId(), $this->p2->getId(), $this->p3->getId(), $this->p4->getId()])), 'All four test products listed. Got ids: ' . implode(',', array_keys($byId)));
+        self::assertEqualsCanonicalizing([$this->p1->getId(), $this->p2->getId(), $this->p3->getId(), $this->p4->getId()], array_values(array_intersect(array_keys($byId), [$this->p1->getId(), $this->p2->getId(), $this->p3->getId(), $this->p4->getId()])), 'All four test products listed. Got ids: ' . implode(',', array_keys($byId)));
         self::assertSame(80.0, (float) $byId[$this->p1->getId()]['discountedPrice']);
         self::assertSame(60.0, (float) $byId[$this->p2->getId()]['discountedPrice']);
         self::assertSame(55.0, (float) $byId[$this->p3->getId()]['discountedPrice']);

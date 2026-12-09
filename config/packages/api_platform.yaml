@@ -28,8 +28,10 @@ api_platform:
 
         **Parts.** `GET /api/v1/products` lists catalogue parts (`id`, `partNo` = product code, `name`,
         `shortDescription`, `technicalDescription` (may contain HTML), `featuredImage.filePath`, `price`,
-        `currency`, `inStock`, `deepLink`). **Parts in stock:** add `inStock=true`. Search by code and/or name
-        with `search=<text>`. **Random parts in stock:** `GET /api/v1/products/random?limit=5`. Image paths are
+        `currency`, `inStock`, `deepLink`). **Parts in stock:** add `inStock=true`. Search like the webshop with
+        `search=<text>`: part number (also typed without or with other separators), name and descriptions, best
+        matches first. Default order: parts in stock first, then newest; sort with e.g. `order[price]=asc`.
+        **Random parts in stock:** `GET /api/v1/products/random?limit=5`. Image paths are
         relative to this API's host (`https://<api-host>/uploads/...`).
 
         **Deep links.** Orders and parts carry a `deepLink`: the absolute URL that opens the item in the

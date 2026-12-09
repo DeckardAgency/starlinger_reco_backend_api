@@ -80,6 +80,8 @@ use ApiPlatform\OpenApi\Model;
             ),
         ),
         new GetCollection(
+            // The old shop's "Latest first": available parts first, then newest (ProductSearchFilter keeps it after its rank).
+            order: ['inStock' => 'DESC', 'createdAt' => 'DESC', 'id' => 'DESC'],
             paginationItemsPerPage: 30,
             paginationClientItemsPerPage: true,
             normalizationContext: ['groups' => ['product:read', 'media_item:read']],
@@ -127,7 +129,7 @@ use ApiPlatform\OpenApi\Model;
     normalizationContext: ['groups' => ['product:read', 'media_item:read']],
     denormalizationContext: ['groups' => ['product:write', 'media_item:write']]
 )]
-#[ApiFilter(OrderFilter::class, properties: ['id', 'name', 'createdAt', 'partNo', 'shortDescription', 'qty', 'qtyStep', 'price'])]
+#[ApiFilter(OrderFilter::class, properties: ['id', 'name', 'createdAt', 'partNo', 'shortDescription', 'qty', 'qtyStep', 'price', 'inStock'])]
 #[ApiFilter(SearchFilter::class, properties: [
     'id' => 'exact',
     'slug' => 'exact',
@@ -273,6 +275,14 @@ class Product
     #[Assert\Length(max: 100)]
     #[Groups(['product:read', 'product:write'])]
     private ?string $catalogCode = null;
+
+    /**
+     * More words the shop search looks in (ProductSearchFilter): the old shop's
+     * English meta description, which it searched too. Filled by the import only;
+     * not part of the API (no serialization group).
+     */
+    #[ORM\Column(name: 'search_text', type: 'text', nullable: true)]
+    private ?string $searchText = null;
 
     #[ORM\Column(length: 10, nullable: true, options: ['default' => 'EUR'])]
     #[Assert\Length(max: 10)]
@@ -612,6 +622,18 @@ class Product
     public function setCatalogCode(?string $catalogCode): static
     {
         $this->catalogCode = $catalogCode;
+        return $this;
+    }
+
+    public function getSearchText(): ?string
+    {
+        return $this->searchText;
+    }
+
+    public function setSearchText(?string $searchText): static
+    {
+        $this->searchText = $searchText;
+
         return $this;
     }
 

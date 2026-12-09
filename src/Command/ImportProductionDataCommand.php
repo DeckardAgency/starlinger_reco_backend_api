@@ -1588,6 +1588,11 @@ class ImportProductionDataCommand extends Command
                 $techDesc = $this->extractLocalizedName($row['description'] ?? null, '');
                 if ($techDesc === '') $techDesc = null;
 
+                // The old shop searched the meta description too (filled for every part,
+                // unlike the description): kept for the shop search only.
+                $searchText = trim($this->extractLocalizedName($row['meta_description'] ?? null, ''));
+                if ($searchText === '') $searchText = null;
+
                 // Slug from url field (may also be JSON)
                 $slug = $this->extractLocalizedName($row['url'] ?? null, '');
                 if (empty($slug)) {
@@ -1623,6 +1628,7 @@ class ImportProductionDataCommand extends Command
                     'price' => (float) ($row['price_base'] ?? 0),
                     'weight' => $weight,
                     'technical_description' => $techDesc,
+                    'search_text' => $searchText,
                     'machine_text' => null,
                     'statistic' => null,
                     // Shown in the old shop: not deleted, active, visible.

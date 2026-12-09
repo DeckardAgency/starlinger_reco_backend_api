@@ -20,7 +20,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
  * The three `?search=` filters, applied to a real QueryBuilder. Nothing is written;
- * queries are compiled and run read-only with a row limit.
+ * queries are compiled and run read-only with a row limit. The product search ranks
+ * its hits like the old shop; its matching is covered by ProductSearchApiTest.
  */
 final class SearchFiltersTest extends KernelTestCase
 {
@@ -37,10 +38,20 @@ final class SearchFiltersTest extends KernelTestCase
     /** @return iterable<string, array{class-string<AbstractFilter>, class-string, string[], bool}> */
     public static function filters(): iterable
     {
+        yield from self::fieldFilters();
+        yield 'products' => [ProductSearchFilter::class, Product::class, [], true];
+    }
+
+    /**
+     * The filters that match the term in a list of fields.
+     *
+     * @return iterable<string, array{class-string<AbstractFilter>, class-string, string[], bool}>
+     */
+    public static function fieldFilters(): iterable
+    {
         // filter, entity, searched fields, numeric input also matches the id
         yield 'users' => [UserSearchFilter::class, User::class, ['email', 'firstName', 'lastName', 'username'], false];
         yield 'clients' => [ClientSearchFilter::class, Client::class, ['name', 'code', 'email'], true];
-        yield 'products' => [ProductSearchFilter::class, Product::class, ['name', 'partNo'], true];
     }
 
     /**
@@ -48,7 +59,7 @@ final class SearchFiltersTest extends KernelTestCase
      * @param class-string                 $entity
      * @param string[]                     $fields
      */
-    #[DataProvider('filters')]
+    #[DataProvider('fieldFilters')]
     public function testSearchMatchesAnyOfTheFieldsWithOneBoundParameter(string $filterClass, string $entity, array $fields, bool $matchesId): void
     {
         $qb = $this->apply($filterClass, $entity, ['search' => '  blade  ']);
@@ -64,7 +75,7 @@ final class SearchFiltersTest extends KernelTestCase
      * @param class-string                 $entity
      * @param string[]                     $fields
      */
-    #[DataProvider('filters')]
+    #[DataProvider('fieldFilters')]
     public function testNumericTermAlsoMatchesTheIdWhereSupported(string $filterClass, string $entity, array $fields, bool $matchesId): void
     {
         $qb = $this->apply($filterClass, $entity, ['search' => '42']);
@@ -113,7 +124,7 @@ final class SearchFiltersTest extends KernelTestCase
     #[DataProvider('hostileTerms')]
     public function testHostileTermsStayInsideTheBoundParameter(string $term): void
     {
-        foreach (self::filters() as [$filterClass, $entity]) {
+        foreach (self::fieldFilters() as [$filterClass, $entity]) {
             $qb = $this->apply($filterClass, $entity, ['search' => $term]);
             $trimmed = trim($term);
 
@@ -121,6 +132,38 @@ final class SearchFiltersTest extends KernelTestCase
             self::assertSame('%' . $trimmed . '%', $this->parameters($qb)['search_p1'], $filterClass);
             $this->assertRuns($qb);
         }
+    }
+
+    /**
+     * The product search binds the term (read like the old shop: lower case, without
+     * quotes and percent signs) and its words; LIKE wildcards in it are escaped.
+     */
+    #[DataProvider('hostileTerms')]
+    public function testHostileTermsStayInsideTheProductSearchParameters(string $term): void
+    {
+        $qb = $this->apply(ProductSearchFilter::class, Product::class, ['search' => $term]);
+
+        self::assertStringNotContainsString(trim($term), $qb->getDQL());
+        foreach ($this->parameters($qb) as $name => $value) {
+            self::assertIsScalar($value, $name);
+            if (is_string($value) && str_starts_with($name, 'search')) {
+                self::assertDoesNotMatchRegularExpression('/(?<!!)_/', trim($value, '%'), $name . ': a LIKE wildcard in the term is escaped');
+            }
+        }
+        $this->assertRuns($qb);
+    }
+
+    public function testProductSearchRanksItsHitsAndKeepsTheTermOutOfTheDql(): void
+    {
+        $qb = $this->apply(ProductSearchFilter::class, Product::class, ['search' => "  Filter  <b>Blank</b> 50%_ "]);
+        $parameters = $this->parameters($qb);
+
+        self::assertStringContainsString('AS HIDDEN search_rank', $qb->getDQL());
+        self::assertSame(['search_rank ASC'], array_map('strval', $qb->getDQLPart('orderBy')));
+        self::assertContains('%filter blank 50!_%', $parameters, 'tags, white space, case and "%" normalised; "_" escaped');
+        self::assertContains('filterblank50', $parameters, 'the part-number form: letters and digits only');
+        self::assertContains('%blank%', $parameters, 'each word is bound on its own');
+        $this->assertRuns($qb);
     }
 
     /**
@@ -179,7 +222,8 @@ final class SearchFiltersTest extends KernelTestCase
     /** The generated DQL compiles and the database accepts it. */
     private function assertRuns(QueryBuilder $qb): void
     {
-        $rows = (clone $qb)->select('o.id')->setMaxResults(1)->getQuery()->getScalarResult();
+        // The select stays as built: the product search orders by a hidden select.
+        $rows = (clone $qb)->setMaxResults(1)->getQuery()->getResult();
 
         self::assertLessThanOrEqual(1, count($rows));
     }

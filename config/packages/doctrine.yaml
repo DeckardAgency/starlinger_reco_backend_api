@@ -16,6 +16,10 @@ doctrine:
         validate_xml_mapping: true
         naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
         auto_mapping: true
+        dql:
+            string_functions:
+                # part numbers compared without hyphens/spaces (shop search)
+                SEARCH_KEY: App\Doctrine\Query\SearchKeyFunction
         mappings:
             App:
                 type: attribute

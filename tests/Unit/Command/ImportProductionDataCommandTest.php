@@ -14,6 +14,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
@@ -259,6 +262,62 @@ final class ImportProductionDataCommandTest extends TestCase
         ];
     }
 
+    public function testProductsKeepTheEnglishMetaDescriptionForTheSearch(): void
+    {
+        $this->legacy->method('fetchAllAssociative')->willReturnOnConsecutiveCalls(
+            [], // product_product_group_link_entity
+            [
+                $this->legacyProduct(112359, ['meta_description' => '{"3":"FILTER BLANK D125,3 \\/ MESH 20","6":"FILTERRONDE D125,3"}']),
+                $this->legacyProduct(112360, ['meta_description' => '{"3":"  "}']),
+                $this->legacyProduct(112361, ['meta_description' => null]),
+            ],
+            [],
+        );
+        $inserted = [];
+        $this->target->method('insert')->willReturnCallback(static function (string $table, array $row) use (&$inserted): int {
+            $inserted[$row['id']] = $row;
+
+            return 1;
+        });
+
+        $command = $this->command('dev');
+        $io = new \ReflectionProperty($command, 'io');
+        $io->setValue($command, new SymfonyStyle(new ArrayInput([]), new BufferedOutput()));
+        (new \ReflectionMethod($command, 'importProducts'))->invoke($command, $this->legacy, $this->target, 'unused');
+
+        self::assertSame('FILTER BLANK D125,3 / MESH 20', $inserted[112359]['search_text']);
+        self::assertNull($inserted[112360]['search_text'], 'blank: nothing to search');
+        self::assertNull($inserted[112361]['search_text']);
+    }
+
+    /**
+     * A product_entity row as the old shop stores it (per-store JSON texts).
+     *
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private function legacyProduct(int $id, array $overrides): array
+    {
+        return $overrides + [
+            'id' => $id,
+            'name' => '{"3":"FILTER BLANK","6":"FILTERRONDE"}',
+            'code' => 'AZRE-' . $id,
+            'catalog_code' => 'AZRE-' . $id,
+            'description' => '{"3":""}',
+            'short_description' => null,
+            'url' => null,
+            'price_base' => '64.0000',
+            'qty_step' => '100.0000',
+            'entity_state_id' => 1,
+            'active' => 1,
+            'is_visible' => 1,
+            'is_saleable' => 1,
+            'qty' => '9999.0000',
+            'created' => '2024-02-29 14:50:26',
+            'modified' => '2024-02-29 14:50:26',
+        ];
+    }
+
     /** The console wraps long messages; compare on single spaces. */
     private function display(CommandTester $tester): string
     {
@@ -267,10 +326,15 @@ final class ImportProductionDataCommandTest extends TestCase
 
     private function tester(string $environment): CommandTester
     {
+        return new CommandTester($this->command($environment));
+    }
+
+    private function command(string $environment): ImportProductionDataCommand
+    {
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->method('getConnection')->willReturn($this->target);
 
-        return new CommandTester(new ImportProductionDataCommand(
+        return new ImportProductionDataCommand(
             $this->legacy,
             $entityManager,
             $this->createMock(UserPasswordHasherInterface::class),
@@ -278,6 +342,6 @@ final class ImportProductionDataCommandTest extends TestCase
             $environment,
             $this->createMock(OrderDocumentStorage::class),
             new OpenPayments(),
-        ));
+        );
     }
 }
