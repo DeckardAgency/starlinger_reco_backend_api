@@ -213,6 +213,22 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         self::assertContains($this->customer->getEmail(), $recipients);
     }
 
+    public function testOrderCreatedNamesTheCompanyTheOrderBelongsToEvenAfterTheUserMoved(): void
+    {
+        $finance = $this->makeUser('finance', ['ROLE_FINANCE'], $this->company);
+        $order = $this->makeOrder(Order::STATUS_NEW);
+        // Moved to another company before the confirmation went out: the order stays with
+        // the company it was placed for (Order::$client).
+        $this->customer->setClient($this->otherCompany);
+        $this->em->flush();
+
+        $this->orderCreatedHandler()(new OrderCreatedMessage((int) $order->getId()));
+
+        $subjects = $this->subjectsByRecipient();
+        self::assertSame('Order confirmation #' . $order->getOrderNumber() . ' - ' . $this->company->getName(), $subjects[$this->customer->getEmail()]);
+        self::assertArrayHasKey($finance->getEmail(), $subjects);
+    }
+
     public function testOrderCreatedSendsNothingForDraftsOrUnknownOrders(): void
     {
         $draft = $this->makeOrder(Order::STATUS_DRAFT);

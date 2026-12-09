@@ -192,9 +192,10 @@ class OrderCreatedMessageHandler
             $customerEmail = $user->getEmail();
             $customerName = $user->getFullName();
 
-            // The company the order is for (an agent's customer, else the user's own)
-            // and its shipping address: the old shop's confirmation shows both.
-            $company = $order->getOnBehalfOfClient() ?? $user->getClient();
+            // The company the order belongs to (Order::$client: an agent's customer, else
+            // the user's company when it was placed) and its shipping address: the old
+            // shop's confirmation shows both.
+            $company = $order->getClient() ?? $user->getClient();
             $shippingAddress = $order->getShippingAddressId() !== null
                 ? $this->entityManager->find(\App\Entity\Address::class, $order->getShippingAddressId())
                 : null;
