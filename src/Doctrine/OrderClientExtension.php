@@ -19,8 +19,8 @@ use Symfony\Bundle\SecurityBundle\Security;
  * Scopes the Order family of resources (Order, OrderItem, OrderLog, TrackingEvent)
  * to the orders the caller may see (OrderVisibility): the orders of the caller's
  * company, plus, for an agent company, the orders it placed for customers it still
- * manages. Item operations are scoped too, so GET/PUT/PATCH/DELETE on any other row
- * yields a 404. Admins bypass.
+ * manages; a draft only to the user who created it. Item operations are scoped too,
+ * so GET/PUT/PATCH/DELETE on any other row yields a 404. Admins bypass.
  *
  * This guards reads and item lookups, IRI resolution in a request body included:
  * a line of another company's order does not resolve. Inside the own company,

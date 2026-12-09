@@ -118,8 +118,9 @@ use Symfony\Component\Validator\Constraints as Assert;
             denormalizationContext: ['groups' => ['order:write']],
             processor: 'App\State\Processor\OrderPriceProcessor'
         ),
-        // Only drafts can be deleted by non-admins: a submitted order is a business
-        // record Starlinger is processing (and it is debited on the purchase limit).
+        // Only drafts can be deleted by non-admins, and only by the user who created
+        // the draft (OrderVisibility: drafts are personal): a submitted order is a
+        // business record Starlinger is processing (and debited on the purchase limit).
         new Delete(
             security: "is_granted('ROLE_ADMIN') or ((is_granted('ROLE_CLIENT') or is_granted('ROLE_CLIENT_ADMIN')) and is_granted('OWN_ORDER', object) and object.isDraft())"
         ),

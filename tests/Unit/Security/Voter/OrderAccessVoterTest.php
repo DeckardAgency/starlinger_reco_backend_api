@@ -87,6 +87,20 @@ final class OrderAccessVoterTest extends TestCase
     }
 
     #[DataProvider('subjects')]
+    public function testADraftIsOnlyItsCreatorsAndAnAdministrators(string $kind): void
+    {
+        $owner = $this->user(2, ['ROLE_CLIENT'], $this->companyA);
+        $draft = $this->subject($kind, $owner);
+        ($kind === 'order' ? $draft : $draft->getOrderRef())->setIsDraft(true);
+
+        self::assertSame(self::GRANTED, $this->vote($owner, $draft), 'the creator');
+        foreach (['ROLE_CLIENT', 'ROLE_CLIENT_ADMIN', 'ROLE_USER_CLIENT_AGENT'] as $role) {
+            self::assertSame(self::DENIED, $this->vote($this->user(3, [$role], $this->companyA), $draft), 'a colleague with ' . $role);
+        }
+        self::assertSame(self::GRANTED, $this->vote($this->user(1, ['ROLE_ADMIN'], null), $draft), 'a Starlinger admin');
+    }
+
+    #[DataProvider('subjects')]
     public function testAnOrderStaysWithItsCompanyWhenItsUserMoves(string $kind): void
     {
         $mover = $this->user(2, ['ROLE_CLIENT'], $this->companyA);
@@ -172,10 +186,10 @@ final class OrderAccessVoterTest extends TestCase
         return (new OrderAccessVoter())->vote($token, $subject, [OrderAccessVoter::OWN]);
     }
 
-    /** An order as stored: its companies were set when it was placed. */
+    /** A placed order as stored: its companies were set when it was placed. */
     private function subject(string $kind, ?User $owner, ?Client $onBehalfOf = null): object
     {
-        $order = (new Order())->setUser($owner)->setOnBehalfOfClient($onBehalfOf)->assignCompanies();
+        $order = (new Order())->setUser($owner)->setOnBehalfOfClient($onBehalfOf)->assignCompanies()->setIsDraft(false);
 
         return match ($kind) {
             'order' => $order,

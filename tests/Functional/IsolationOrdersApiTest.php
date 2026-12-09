@@ -102,6 +102,38 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         self::assertSame($this->clientA->getId(), (int) $this->dbValue('SELECT client_id FROM `order` WHERE id = :id', ['id' => $this->orderA->getId()]));
     }
 
+    /**
+     * Drafts are personal: a colleague, the client admin included, neither sees nor
+     * changes, submits or deletes another user's draft. Starlinger admins do.
+     */
+    public function testDraftsArePersonal(): void
+    {
+        $draft = $this->iri('orders', $this->draftA);
+        $line = (int) $this->dbValue('SELECT id FROM order_item WHERE order_ref_id = :o', ['o' => $this->draftA->getId()]);
+
+        $colleague = $this->adminA; // the client admin of the same company
+        self::assertNotContains($this->draftA->getId(), $this->ids($this->get('/api/v1/orders?isDraft=true', $colleague)));
+        self::assertSame(404, $this->get($draft, $colleague)['status']);
+        self::assertSame(404, $this->get('/api/v1/order_items/' . $line, $colleague)['status']);
+        self::assertSame(404, $this->request('PATCH', $draft, $colleague, ['notes' => 'Mine now'])['status']);
+        self::assertSame(404, $this->request('PATCH', $draft, $colleague, ['isDraft' => false])['status']);
+        self::assertSame(404, $this->request('DELETE', $draft, $colleague)['status']);
+        self::assertSame(404, $this->request('POST', $draft . '/submit', $colleague, [])['status']);
+        self::assertStringNotContainsString(
+            (string) $this->draftA->getOrderNumber(),
+            $this->spreadsheetText($this->get('/api/orders/export/excel?isDraft=true', $colleague)['raw'])
+        );
+        self::assertSame('draft', $this->dbValue('SELECT status FROM `order` WHERE id = :id', ['id' => $this->draftA->getId()]));
+        self::assertNull($this->dbValue('SELECT notes FROM `order` WHERE id = :id', ['id' => $this->draftA->getId()]));
+
+        // Its creator does.
+        self::assertContains($this->draftA->getId(), $this->ids($this->get('/api/v1/orders?isDraft=true', $this->userA)));
+        self::assertSame(200, $this->request('PATCH', $draft, $this->userA, ['notes' => 'Still mine'])['status']);
+        // So does a Starlinger admin.
+        self::assertSame(200, $this->request('PATCH', $draft, $this->admin, ['notes' => 'Checked by Starlinger'])['status']);
+        self::assertSame(204, $this->request('DELETE', $draft, $this->admin)['status']);
+    }
+
     public function testACompanyWithOrdersCannotBeDeleted(): void
     {
         $response = $this->request('DELETE', $this->iri('clients', $this->clientA), $this->admin);

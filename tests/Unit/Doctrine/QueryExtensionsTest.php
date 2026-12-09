@@ -113,13 +113,15 @@ final class QueryExtensionsTest extends KernelTestCase
                     ? $extension->applyToCollection($qb, new QueryNameGenerator(), $class)
                     : $extension->applyToItem($qb, new QueryNameGenerator(), $class, ['id' => 1]);
 
-                // The order's own company column, never the placing user's current company.
+                // Drafts are their creator's; placed orders belong to the company stored on the
+                // order, never to the placing user's current company.
                 self::assertSame(
-                    "SELECT o FROM $class o$joins WHERE IDENTITY($order.client) = :oce_client",
+                    "SELECT o FROM $class o$joins WHERE (($order.isDraft = true AND IDENTITY($order.user) = :oce_user)"
+                    . " OR ($order.isDraft = false AND IDENTITY($order.client) = :oce_client))",
                     $qb->getDQL(),
                     "$role $kind"
                 );
-                self::assertSame(['oce_client' => 31], $this->parameters($qb), "$role $kind");
+                self::assertSame(['oce_client' => 31, 'oce_user' => 8], $this->parameters($qb), "$role $kind");
             }
             $this->assertRuns($qb);
         }
@@ -135,11 +137,12 @@ final class QueryExtensionsTest extends KernelTestCase
         $extension->applyToCollection($qb, new QueryNameGenerator(), $class);
 
         self::assertSame(
-            "SELECT o FROM $class o$joins WHERE (IDENTITY($order.client) = :oce_client"
-            . " OR (IDENTITY($order.placedByClient) = :oce_client AND IDENTITY($order.client) IN (:oce_managed)))",
+            "SELECT o FROM $class o$joins WHERE (($order.isDraft = true AND IDENTITY($order.user) = :oce_user)"
+            . " OR ($order.isDraft = false AND (IDENTITY($order.client) = :oce_client"
+            . " OR (IDENTITY($order.placedByClient) = :oce_client AND IDENTITY($order.client) IN (:oce_managed)))))",
             $qb->getDQL()
         );
-        self::assertSame(['oce_managed' => [40, 41], 'oce_client' => 31], $this->parameters($qb));
+        self::assertSame(['oce_client' => 31, 'oce_managed' => [40, 41], 'oce_user' => 8], $this->parameters($qb));
         $this->assertRuns($qb);
     }
 
@@ -152,7 +155,11 @@ final class QueryExtensionsTest extends KernelTestCase
 
         $extension->applyToCollection($qb, new QueryNameGenerator(), $class);
 
-        self::assertSame("SELECT o FROM $class o$joins WHERE IDENTITY($order.user) = :oce_user AND $order.client IS NULL", $qb->getDQL());
+        self::assertSame(
+            "SELECT o FROM $class o$joins WHERE (($order.isDraft = true AND IDENTITY($order.user) = :oce_user)"
+            . " OR ($order.isDraft = false AND IDENTITY($order.user) = :oce_user AND $order.client IS NULL))",
+            $qb->getDQL()
+        );
         self::assertSame(['oce_user' => 8], $this->parameters($qb));
         $this->assertRuns($qb);
     }

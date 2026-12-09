@@ -284,8 +284,9 @@ Which orders a user sees is decided in one place, `src/Security/OrderVisibility.
 belongs to when it is placed (the customer an agent ordered for, otherwise the placing
 user's company) and the company of the user who placed it. A user sees the orders of
 their company; an agent company also sees the orders it placed for a customer while it
-still manages that customer. Moving a user to another company moves none of their
-orders, and a placed order cannot be moved to another company.
+still manages that customer. Drafts are personal: only the user who created a draft
+(and Starlinger admins) sees, changes, submits or deletes it. Moving a user to another
+company moves none of their orders, and a placed order cannot be moved to another company.
 
 ## DHL Express booking
 
