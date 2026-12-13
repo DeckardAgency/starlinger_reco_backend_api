@@ -35,6 +35,7 @@ use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\MailerInterface;
+use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\RawMessage;
 use Twig\Environment;
@@ -243,6 +244,85 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         $confirmation = (string) $this->sentTo($this->customer->getEmail())->getHtmlBody();
         self::assertStringContainsString('Total value:', $confirmation);
         self::assertStringNotContainsString('% VAT', $confirmation);
+    }
+
+    /**
+     * As the old shop: the customer's confirmation goes in CC to the company's CC list and
+     * in BCC to the office (ORDER_CONFIRMATION_BCC) and the company's BCC list. Every
+     * address once across To, CC and BCC (To wins, then CC); an invalid office entry is
+     * skipped and logged. The admin notice and the finance copies get no copies.
+     */
+    public function testTheConfirmationGoesToTheCompanysCopiesAndTheOffice(): void
+    {
+        $finance = $this->makeUser('finance', ['ROLE_FINANCE'], $this->company);
+        $this->company
+            ->setOrderConfirmationCc(['Copy-A@example.test', strtoupper($this->customer->getEmail()), 'copy-b@example.test'])
+            ->setOrderConfirmationBcc(['COPY-A@example.test', 'desk@example.test', 'office@example.test']);
+        $this->em->flush();
+        $order = $this->makeOrder(Order::STATUS_NEW);
+        $logger = new \Symfony\Component\ErrorHandler\BufferingLogger();
+
+        $this->orderCreatedHandler(' office@example.test, , not-an-address,Copy-B@example.test ', $logger)(new OrderCreatedMessage((int) $order->getId()));
+
+        $confirmation = $this->sentTo($this->customer->getEmail());
+        self::assertSame([$this->customer->getEmail()], self::addresses($confirmation->getTo()));
+        self::assertSame(['Copy-A@example.test', 'copy-b@example.test'], self::addresses($confirmation->getCc()), 'the To address is not repeated');
+        self::assertSame(['office@example.test', 'desk@example.test'], self::addresses($confirmation->getBcc()), 'the office first, each address once, none of To or CC');
+
+        foreach ([self::ADMIN_INBOX, $finance->getEmail()] as $other) {
+            self::assertSame([], $this->sentTo($other)->getCc());
+            self::assertSame([], $this->sentTo($other)->getBcc());
+        }
+
+        $skipped = array_values(array_filter($logger->cleanLogs(), static fn (array $log): bool => $log[1] === 'Skipped an invalid order confirmation copy address'));
+        self::assertCount(1, $skipped);
+        self::assertSame(['order_id' => $order->getId(), 'source' => 'ORDER_CONFIRMATION_BCC', 'position' => 3], $skipped[0][2], 'named by its place, not its content');
+
+        $metadata = json_decode((string) $this->em->getConnection()->fetchOne(
+            "SELECT metadata FROM order_log WHERE order_id = :id AND comment = 'Customer confirmation email queued'",
+            ['id' => $order->getId()]
+        ), true);
+        self::assertSame([2, 2], [$metadata['cc_count'], $metadata['bcc_count']], 'counts, not addresses');
+    }
+
+    public function testWithoutCopiesTheConfirmationHasNoCcOrBcc(): void
+    {
+        $order = $this->makeOrder(Order::STATUS_NEW);
+
+        $this->orderCreatedHandler()(new OrderCreatedMessage((int) $order->getId()));
+
+        $confirmation = $this->sentTo($this->customer->getEmail());
+        self::assertSame([], $confirmation->getCc());
+        self::assertSame([], $confirmation->getBcc());
+    }
+
+    /** An agent's order belongs to the customer it was placed for: that company's copies, not the agent's. */
+    public function testAnAgentsOrderCarriesTheCopiesOfTheCompanyItWasPlacedFor(): void
+    {
+        $this->company->setOrderConfirmationCc(['agent-cc@example.test'])->setOrderConfirmationBcc(['agent-bcc@example.test']);
+        $this->otherCompany->setOrderConfirmationCc(['customer-cc@example.test'])->setOrderConfirmationBcc(['customer-bcc@example.test']);
+        $order = $this->makeOrder(Order::STATUS_NEW);
+        $order->setOnBehalfOfClient($this->otherCompany)->assignCompanies();
+        $this->em->flush();
+
+        $this->orderCreatedHandler('office@example.test')(new OrderCreatedMessage((int) $order->getId()));
+
+        $confirmation = $this->sentTo($this->customer->getEmail());
+        self::assertSame(['customer-cc@example.test'], self::addresses($confirmation->getCc()));
+        self::assertSame(['office@example.test', 'customer-bcc@example.test'], self::addresses($confirmation->getBcc()));
+    }
+
+    /** Status e-mails go to the person who ordered only, as in the old shop. */
+    public function testStatusEmailsGetNoCopies(): void
+    {
+        $this->company->setOrderConfirmationCc(['copy@example.test'])->setOrderConfirmationBcc(['desk@example.test']);
+        $order = $this->makeOrder(Order::STATUS_IN_PROCESS);
+
+        $this->statusChangedHandler()(new OrderStatusChangedMessage((int) $order->getId(), 'new', 'in_process'));
+
+        $mail = $this->sentTo($this->customer->getEmail());
+        self::assertSame([], $mail->getCc());
+        self::assertSame([], $mail->getBcc());
     }
 
     public function testOrderCreatedSendsNothingForDraftsOrUnknownOrders(): void
@@ -567,14 +647,14 @@ final class EmailNotificationHandlersTest extends KernelTestCase
 
     // --- helpers --------------------------------------------------------------------
 
-    private function orderCreatedHandler(): OrderCreatedMessageHandler
+    private function orderCreatedHandler(string $officeCopies = '', ?\Psr\Log\LoggerInterface $logger = null): OrderCreatedMessageHandler
     {
         $c = self::getContainer();
 
         return new OrderCreatedMessageHandler(
             $c->get(OrderRepository::class),
             $this->mailer,
-            new NullLogger(),
+            $logger ?? new NullLogger(),
             $c->get(Environment::class),
             $c->get(PriceCalculator::class),
             $c->get(OrderLogService::class),
@@ -582,7 +662,14 @@ final class EmailNotificationHandlersTest extends KernelTestCase
             self::ADMIN_INBOX,
             self::SENDER,
             self::APP_URL,
+            $officeCopies,
         );
+    }
+
+    /** @param Address[] $addresses @return string[] */
+    private static function addresses(array $addresses): array
+    {
+        return array_map(static fn (Address $a): string => $a->getAddress(), $addresses);
     }
 
     private function statusChangedHandler(): OrderStatusChangedMessageHandler

@@ -39,6 +39,7 @@ services:
             $senderEmail: '%env(ORDER_SENDER_EMAIL)%'
             $clientAppUrl: '%app.client_url%'
             $twig: '@twig'
+            $orderConfirmationBcc: '%env(string:default::ORDER_CONFIRMATION_BCC)%'
 
     App\MessageHandler\OrderStatusChangedMessageHandler:
         arguments:

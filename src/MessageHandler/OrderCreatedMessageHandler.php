@@ -3,6 +3,7 @@
 namespace App\MessageHandler;
 
 use App\Message\OrderCreatedMessage;
+use App\Entity\Client;
 use App\Entity\Order;
 use App\Repository\OrderRepository;
 use App\Security\Roles;
@@ -12,6 +13,7 @@ use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\Address;
+use Symfony\Component\Mime\Exception\RfcComplianceException;
 use Psr\Log\LoggerInterface;
 use Twig\Environment;
 use Doctrine\ORM\EntityManagerInterface;
@@ -29,7 +31,9 @@ class OrderCreatedMessageHandler
         private readonly EntityManagerInterface $entityManager,
         private readonly string $adminEmail = 'admin@example.com',
         private readonly string $senderEmail = 'noreply@example.com',
-        private readonly string $clientAppUrl = 'http://localhost:4200'
+        private readonly string $clientAppUrl = 'http://localhost:4200',
+        // ORDER_CONFIRMATION_BCC: the office copy of every customer confirmation, comma-separated
+        private readonly string $orderConfirmationBcc = '',
     ) {
     }
 
@@ -216,16 +220,25 @@ class OrderCreatedMessageHandler
 
             // The old shop's subject: "Order confirmation #<number> - <company>"
             $subject = 'Order confirmation #' . $order->getOrderNumber() . ($company?->getName() ? ' - ' . $company->getName() : '');
+            [$cc, $bcc] = $this->confirmationCopies($company, $customerEmail, (int) $order->getId());
             $email = (new Email())
                 ->from(new Address($this->senderEmail, 'Starlinger Orders'))
                 ->to(new Address($customerEmail, $customerName))
                 ->subject($subject)
                 ->html($htmlContent);
+            if ($cc !== []) {
+                $email->cc(...$cc);
+            }
+            if ($bcc !== []) {
+                $email->bcc(...$bcc);
+            }
 
             $this->logger->info('Sending customer email notification', [
                 'from' => $this->senderEmail,
                 'to' => $customerEmail,
-                'subject' => $subject
+                'subject' => $subject,
+                'cc_count' => count($cc),
+                'bcc_count' => count($bcc),
             ]);
 
             $this->mailer->send($email);
@@ -239,7 +252,9 @@ class OrderCreatedMessageHandler
                 [
                     'email_type' => 'order_confirmation',
                     'recipient' => $customerEmail,
-                    'subject' => $subject
+                    'subject' => $subject,
+                    'cc_count' => count($cc),
+                    'bcc_count' => count($bcc),
                 ]
             );
             $this->entityManager->flush();
@@ -328,6 +343,68 @@ class OrderCreatedMessageHandler
             ]);
             // Don't re-throw: email failures shouldn't break the order process
         }
+    }
+
+    /**
+     * The copies of the customer's confirmation, as in the old shop: CC = the company's
+     * orderConfirmationCc; BCC = the office copy (ORDER_CONFIRMATION_BCC) and the
+     * company's orderConfirmationBcc. Every address once across To, CC and BCC (compared
+     * case-insensitively; To wins, then CC). An invalid entry is skipped and logged
+     * (by its source and position, not its content), never stopping the e-mail.
+     *
+     * @return array{0: list<Address>, 1: list<Address>} CC, BCC
+     */
+    private function confirmationCopies(?Client $company, string $to, int $orderId): array
+    {
+        $taken = [mb_strtolower(trim($to)) => true];
+        $office = array_map('trim', explode(',', $this->orderConfirmationBcc));
+
+        $cc = $this->distinctAddresses(['company CC' => $company?->getOrderConfirmationCc() ?? []], $taken, $orderId);
+        $bcc = $this->distinctAddresses([
+            'ORDER_CONFIRMATION_BCC' => $office,
+            'company BCC' => $company?->getOrderConfirmationBcc() ?? [],
+        ], $taken, $orderId);
+
+        return [$cc, $bcc];
+    }
+
+    /**
+     * @param array<string, array<mixed>> $sources source name => addresses
+     * @param array<string, true> $taken lower-cased addresses already used; extended
+     * @return list<Address>
+     */
+    private function distinctAddresses(array $sources, array &$taken, int $orderId): array
+    {
+        $addresses = [];
+        foreach ($sources as $source => $entries) {
+            foreach (array_values($entries) as $position => $entry) {
+                $entry = is_string($entry) ? trim($entry) : $entry;
+                if ($entry === '') {
+                    continue;
+                }
+                try {
+                    if (!is_string($entry)) {
+                        throw new RfcComplianceException('Not a string.');
+                    }
+                    $address = new Address($entry);
+                } catch (RfcComplianceException) {
+                    $this->logger->warning('Skipped an invalid order confirmation copy address', [
+                        'order_id' => $orderId,
+                        'source' => $source,
+                        'position' => $position + 1,
+                    ]);
+                    continue;
+                }
+                $key = mb_strtolower($address->getAddress());
+                if (isset($taken[$key])) {
+                    continue;
+                }
+                $taken[$key] = true;
+                $addresses[] = $address;
+            }
+        }
+
+        return $addresses;
     }
 
     /**
