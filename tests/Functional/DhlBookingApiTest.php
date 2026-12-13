@@ -335,6 +335,39 @@ final class DhlBookingApiTest extends WebTestCase
         self::assertSame(403, $this->httpStatus());
     }
 
+    public function testCustomsGrossWeightsAddUpToTheParcelWeight(): void
+    {
+        $lines = [['1.1 kg', 1], ['1 kg', 1], ['0.5 kg', 2]];
+        $order = $this->order($this->ch, lines: $lines);
+        $input = $this->customsInput($this->bookingInput($order));
+        // 3.1 kg net in 4 kg of parcels: 1.419 + 1.290 + 1.290 = 3.999, the gram goes on the heaviest line
+        $input['packages'] = [
+            ['weight' => 2.5, 'length' => 30, 'width' => 20, 'height' => 15],
+            ['weight' => 1.5, 'length' => 20, 'width' => 20, 'height' => 10],
+        ];
+        $this->queueShipment(withInvoice: true);
+
+        $body = $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipments", $input);
+
+        self::assertSame(201, $this->httpStatus(), json_encode($body));
+        $weights = array_column($this->lastRequest('POST shipments')['body']['content']['exportDeclaration']['lineItems'], 'weight');
+        self::assertSame([1.1, 1.0, 1.0], array_map('floatval', array_column($weights, 'netValue')));
+        self::assertSame([1.42, 1.29, 1.29], array_map('floatval', array_column($weights, 'grossValue')));
+        self::assertSame(4.0, round(array_sum(array_column($weights, 'grossValue')), 3));
+
+        // Parcels entered lighter than their contents: gross stays net, never below it
+        $order = $this->order($this->ch, lines: $lines);
+        $input = $this->customsInput($this->bookingInput($order));
+        $input['packages'] = [['weight' => 2, 'length' => 30, 'width' => 20, 'height' => 15]];
+        $this->queueShipment(withInvoice: true);
+
+        $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipments", $input);
+
+        self::assertSame(201, $this->httpStatus());
+        $weights = array_column($this->lastRequest('POST shipments')['body']['content']['exportDeclaration']['lineItems'], 'weight');
+        self::assertSame([1.1, 1.0, 1.0], array_map('floatval', array_column($weights, 'grossValue')));
+    }
+
     public function testBookEuShipmentMovesOrderToReadyForShipment(): void
     {
         $order = $this->order($this->de, Order::STATUS_IN_PROCESS);
@@ -627,6 +660,16 @@ final class DhlBookingApiTest extends WebTestCase
         }
 
         return $values;
+    }
+
+    /** Booking input with the customs data the products lack. */
+    private function customsInput(array $input): array
+    {
+        foreach ($input['lineItems'] as $i => $line) {
+            $input['lineItems'][$i] = array_replace($line, ['hsCode' => '82089000', 'countryOfOrigin' => 'AT']);
+        }
+
+        return $input;
     }
 
     private function queueShipment(bool $withInvoice): string

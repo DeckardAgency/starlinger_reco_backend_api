@@ -915,6 +915,10 @@ class DhlShipmentService
         if ($dutiable) {
             $lineItems = [];
             $declared = 0.0;
+            $grossWeights = $this->customsGrossWeights(
+                array_column(array_values($data['lineItems']), 'netWeight'),
+                array_sum(array_map(fn (array $p) => $this->packagePayload($p)['weight'], $data['packages']))
+            );
             foreach (array_values($data['lineItems']) as $i => $l) {
                 $declared += $l['unitPrice'] * $l['quantity'];
                 $lineItems[] = [
@@ -925,7 +929,7 @@ class DhlShipmentService
                     'commodityCodes' => [['typeCode' => 'outbound', 'value' => $l['hsCode']]],
                     'exportReasonType' => 'permanent',
                     'manufacturerCountry' => $l['countryOfOrigin'],
-                    'weight' => ['netValue' => $l['netWeight'], 'grossValue' => $l['netWeight']],
+                    'weight' => ['netValue' => $l['netWeight'], 'grossValue' => $grossWeights[$i]],
                 ];
             }
 
@@ -948,6 +952,30 @@ class DhlShipmentService
         }
 
         return $payload;
+    }
+
+    /**
+     * Gross weight per customs line: the line's share of the parcel weight
+     * (net x total package weight / total net weight), to the gram, with the
+     * rounding remainder on the heaviest line, so the lines add up to the packages.
+     * Packages lighter than their contents (mistyped weight) get gross = net: a
+     * gross weight below the net weight is never declared.
+     *
+     * @param float[] $netWeights per line, in line order
+     * @return float[] per line, in line order
+     */
+    private function customsGrossWeights(array $netWeights, float $packageWeight): array
+    {
+        $totalNet = array_sum($netWeights);
+        if ($totalNet <= 0 || round($packageWeight, 3) <= round($totalNet, 3)) {
+            return $netWeights;
+        }
+
+        $gross = array_map(static fn (float $net) => round($net * $packageWeight / $totalNet, 3), $netWeights);
+        $heaviest = array_keys($netWeights, max($netWeights))[0];
+        $gross[$heaviest] = round($gross[$heaviest] + round($packageWeight, 3) - array_sum($gross), 3);
+
+        return $gross;
     }
 
     private function partyPayload(array $p): array
