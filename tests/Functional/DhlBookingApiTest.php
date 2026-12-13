@@ -17,6 +17,7 @@ use App\Entity\Warehouse;
 use App\Service\Carrier\MyDhl\MyDhlClient;
 use Doctrine\ORM\EntityManagerInterface;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -218,6 +219,54 @@ final class DhlBookingApiTest extends WebTestCase
         self::assertSame(1.0, (float) $body['lineItems'][0]['netWeight']);
         self::assertStringContainsString('HS code', implode(' ', $body['issues']));
         self::assertStringContainsString('country of origin', implode(' ', $body['issues']));
+    }
+
+    /**
+     * @param array<int, array{0: ?string, 1: int}> $lines
+     */
+    #[DataProvider('weightProposals')]
+    public function testPrefillProposesThePackedWeight(?string $grossFactor, array $lines, float $net, float $factor, ?float $proposed, int $withoutWeight): void
+    {
+        $this->deliveryType->setGrossFactor($grossFactor);
+        $this->em->flush();
+        $order = $this->order($this->de, lines: $lines);
+        $this->queue('GET rates', ['products' => []]);
+
+        $body = $this->call('GET', "/api/v1/orders/{$order->getId()}/dhl-shipment/prefill");
+
+        self::assertSame(200, $this->httpStatus(), json_encode($body));
+        self::assertSame(['net' => $net, 'grossFactor' => $factor, 'proposed' => $proposed, 'linesWithoutWeight' => $withoutWeight], self::numbers($body['weight']));
+        self::assertSame($proposed, self::numbers($body['packages'][0])['weight']);
+        if ($proposed === null) {
+            self::assertSame([], $this->dhlRequests, 'No weight, no rate quote');
+        } else {
+            self::assertStringContainsString('weight=' . $proposed . '&', $this->dhlRequests[0]['url'], 'The quote is for the packed weight');
+        }
+    }
+
+    public static function weightProposals(): iterable
+    {
+        yield 'DHL factor 1.2: 4.5 kg net is 5.4 kg, not 5.5' => ['1.20', [['2.25 kg', 2]], 4.5, 1.2, 5.4, 0];
+        yield 'no factor: net, rounded up to 0.1 kg (5.31)' => [null, [['5.31 kg', 1]], 5.31, 1.0, 5.4, 0];
+        yield 'no factor: net, rounded up to 0.1 kg (0.25)' => [null, [['0.25 kg', 1]], 0.25, 1.0, 0.3, 0];
+        yield 'factor 0 counts as 1' => ['0.00', [['0.5 kg', 2]], 1.0, 1.0, 1.0, 0];
+        yield 'lines without weight are counted, the rest proposed' => ['1.20', [['1.5 kg', 1], [null, 3]], 1.5, 1.2, 1.8, 1];
+        yield 'no product weights: no proposal' => ['1.20', [[null, 1]], 0.0, 1.2, null, 1];
+    }
+
+    public function testPrefillWithoutDeliveryTypeProposesTheNetWeight(): void
+    {
+        $this->deliveryType->setGrossFactor('1.20');
+        $this->em->flush();
+        $order = $this->order($this->de);
+        $order->setDeliveryType(null);
+        $this->em->flush();
+        $this->queue('GET rates', ['products' => []]);
+
+        $body = $this->call('GET', "/api/v1/orders/{$order->getId()}/dhl-shipment/prefill");
+
+        self::assertSame(200, $this->httpStatus(), json_encode($body));
+        self::assertSame(['net' => 1.0, 'grossFactor' => 1.0, 'proposed' => 1.0, 'linesWithoutWeight' => 0], self::numbers($body['weight']));
     }
 
     public function testBookEuShipmentMovesOrderToReadyForShipment(): void
@@ -502,6 +551,18 @@ final class DhlBookingApiTest extends WebTestCase
         return $input;
     }
 
+    /** JSON writes 1.0 as 1: weights as floats again (counts stay integers). */
+    private static function numbers(array $values): array
+    {
+        foreach ($values as $key => $value) {
+            if (is_int($value) && $key !== 'linesWithoutWeight') {
+                $values[$key] = (float) $value;
+            }
+        }
+
+        return $values;
+    }
+
     private function queueShipment(bool $withInvoice): string
     {
         $awb = (string) random_int(1000000000, 9999999999);
@@ -570,7 +631,11 @@ final class DhlBookingApiTest extends WebTestCase
         return $this->client->getResponse()->getStatusCode();
     }
 
-    private function order(Country $destination, string $status = Order::STATUS_READY_FOR_SHIPMENT): Order
+    /**
+     * @param array<int, array{0: ?string, 1: int}>|null $lines product weight and quantity per
+     *                                                    line; default: 2 x the 0.5 kg knife
+     */
+    private function order(Country $destination, string $status = Order::STATUS_READY_FOR_SHIPMENT, ?array $lines = null): Order
     {
         // Requests clear the entity manager; re-attach fixtures created in setUp
         $company = $this->em->find(Client::class, $this->company->getId());
@@ -600,8 +665,16 @@ final class DhlBookingApiTest extends WebTestCase
         $order->setIsDraft(false);
         $order->setStatus($status);
 
-        $item = (new OrderItem())->setProduct($this->em->find(Product::class, $this->product->getId()))->setQuantity(2)->setUnitPrice(60.0)->setSubtotal(120.0);
-        $order->addItem($item);
+        if ($lines === null) {
+            $item = (new OrderItem())->setProduct($this->em->find(Product::class, $this->product->getId()))->setQuantity(2)->setUnitPrice(60.0)->setSubtotal(120.0);
+            $order->addItem($item);
+        }
+        foreach ($lines ?? [] as $i => [$weight, $quantity]) {
+            $slug = sprintf('part-%d-%d-%s', $i, random_int(1000, 9999), $this->suffix);
+            $product = (new Product())->setName('Part ' . $slug)->setSlug($slug)->setPartNo('PN-' . $slug)->setPrice(60.0)->setWeight($weight);
+            $this->em->persist($product);
+            $order->addItem((new OrderItem())->setProduct($product)->setQuantity($quantity)->setUnitPrice(60.0)->setSubtotal(60.0 * $quantity));
+        }
         $this->em->persist($order);
         $this->em->flush();
 

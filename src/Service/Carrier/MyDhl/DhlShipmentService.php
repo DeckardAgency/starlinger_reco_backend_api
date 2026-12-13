@@ -50,6 +50,8 @@ class DhlShipmentService
     private const DEFAULT_PICKUP_LOCATION = 'Reception';
     /** Time of day the parcel is ready at the warehouse (origin local time). */
     private const DEFAULT_SHIPPING_TIME = '13:00';
+    /** Carton (cm) the rate quote assumes while no dimensions are entered. */
+    private const QUOTE_DIMENSIONS = ['length' => 30, 'width' => 20, 'height' => 15];
     /** MyDHL limit for one customer reference value. */
     private const REFERENCE_MAX = 35;
 
@@ -97,37 +99,14 @@ class DhlShipmentService
         $productCode = $this->productCodeFor($order->getDeliveryType()?->getDhlProductCode(), $dutiable, $shipper['countryCode'] === $receiver['countryCode']);
         $shippingDate = $this->defaultShippingDate();
         $lineItems = $this->lineItemsFromOrder($order);
-        $totalWeight = round(array_sum(array_map(static fn (array $l) => $l['netWeight'] ?? 0, $lineItems)), 3);
+        $weight = $this->weightProposal($order, $lineItems);
 
         $rates = [];
         $rateError = null;
-        if ($receiver['countryCode'] && $receiver['cityName'] && $totalWeight > 0) {
-            try {
-                foreach ($this->client->getRates([
-                    'originCountryCode' => $shipper['countryCode'],
-                    'originCityName' => $shipper['cityName'],
-                    'originPostalCode' => $shipper['postalCode'],
-                    'destinationCountryCode' => $receiver['countryCode'],
-                    'destinationCityName' => $receiver['cityName'],
-                    'destinationPostalCode' => $receiver['postalCode'],
-                    'weight' => $totalWeight,
-                    'length' => 30, 'width' => 20, 'height' => 15,
-                    'plannedShippingDate' => $shippingDate->format('Y-m-d'),
-                    'isCustomsDeclarable' => $dutiable,
-                ]) as $quote) {
-                    $rates[] = [
-                        'productCode' => $quote->productCode,
-                        'productName' => $quote->productName,
-                        'price' => $quote->price,
-                        'currency' => $quote->currency,
-                        'estimatedDeliveryAt' => $quote->estimatedDeliveryAt?->format(\DateTimeInterface::ATOM),
-                        'pickupCutoffAt' => $quote->pickupCutoffAt?->format(\DateTimeInterface::ATOM),
-                        'requiresAgreement' => $quote->requiresAgreement,
-                    ];
-                }
-            } catch (MyDhlException $e) {
-                $rateError = $e->getMessage();
-            }
+        if ($receiver['countryCode'] && $receiver['cityName'] && $weight['proposed'] !== null) {
+            [$rates, $rateError] = $this->quoteRates($shipper, $receiver, $dutiable, $shippingDate->format('Y-m-d'), [
+                ['weight' => $weight['proposed'], 'length' => null, 'width' => null, 'height' => null],
+            ]);
         }
         $productCode = $this->offeredProductCode($productCode, $rates);
 
@@ -140,7 +119,8 @@ class DhlShipmentService
             'plannedShippingTime' => self::DEFAULT_SHIPPING_TIME,
             'reference' => '',
             'labelFormat' => DhlShipment::LABEL_FORMAT_A4,
-            'packages' => [['weight' => $totalWeight > 0 ? $totalWeight : null, 'length' => null, 'width' => null, 'height' => null]],
+            'packages' => [['weight' => $weight['proposed'], 'length' => null, 'width' => null, 'height' => null]],
+            'weight' => $weight,
             'description' => self::DEFAULT_DESCRIPTION,
             'incoterm' => self::DEFAULT_INCOTERM,
             'currency' => $order->getCurrency(),
@@ -159,6 +139,81 @@ class DhlShipmentService
         $prefill['issues'] = $this->validate($this->normalize($prefill), checkPackages: false);
 
         return $prefill;
+    }
+
+    /**
+     * The proposed parcel weight: the lines' net product weight x the gross factor of
+     * the order's delivery type (the packed weight the delivery charge is calculated
+     * on, DHL: 1.2), rounded up to the next 0.1 kg. Lines whose product has no weight
+     * are left out and counted, so the modal can say the proposal is incomplete.
+     *
+     * @return array{net: float, grossFactor: float, proposed: ?float, linesWithoutWeight: int}
+     */
+    private function weightProposal(Order $order, array $lineItems): array
+    {
+        $net = round(array_sum(array_map(static fn (array $l) => $l['netWeight'] ?? 0, $lineItems)), 3);
+
+        // Deliberately not DeliveryCostCalculator::grossFactor(): there a type without a
+        // factor means size 0 (old shop parity for the charge); a parcel is never
+        // lighter than its contents, so here it means 1.0.
+        $factor = (float) $order->getDeliveryType()?->getGrossFactor();
+        $factor = $factor > 0 ? $factor : 1.0;
+
+        return [
+            'net' => $net,
+            'grossFactor' => $factor,
+            // Rounded to grams before the ceil, so 4.5 x 1.2 = 5.3999999999999995 stays 5.4
+            'proposed' => $net > 0 ? round(ceil(round($net * $factor * 10, 2)) / 10, 1) : null,
+            'linesWithoutWeight' => count(array_filter($lineItems, static fn (array $l) => $l['netWeight'] === null)),
+        ];
+    }
+
+    /**
+     * DHL's products and prices for one shipment. MyDHL GET /rates (the only rates
+     * call the client makes) describes a single piece: several packages are quoted
+     * as one piece of their total weight with the largest length, width and height
+     * entered; dimensions nobody entered yet are a 30 x 20 x 15 cm carton.
+     *
+     * @param array<int, array{weight: ?float, length: ?float, width: ?float, height: ?float}> $packages
+     * @return array{0: array, 1: ?string} the rates and DHL's error message
+     */
+    private function quoteRates(array $shipper, array $receiver, bool $dutiable, string $shippingDate, array $packages): array
+    {
+        $dimensions = [];
+        foreach (self::QUOTE_DIMENSIONS as $key => $default) {
+            $entered = array_filter(array_column($packages, $key));
+            $dimensions[$key] = $entered ? max($entered) : $default;
+        }
+
+        $rates = [];
+        try {
+            foreach ($this->client->getRates([
+                'originCountryCode' => $shipper['countryCode'],
+                'originCityName' => $shipper['cityName'],
+                'originPostalCode' => $shipper['postalCode'],
+                'destinationCountryCode' => $receiver['countryCode'],
+                'destinationCityName' => $receiver['cityName'],
+                'destinationPostalCode' => $receiver['postalCode'],
+                'weight' => round(array_sum(array_column($packages, 'weight')), 3),
+                ...$dimensions,
+                'plannedShippingDate' => $shippingDate,
+                'isCustomsDeclarable' => $dutiable,
+            ]) as $quote) {
+                $rates[] = [
+                    'productCode' => $quote->productCode,
+                    'productName' => $quote->productName,
+                    'price' => $quote->price,
+                    'currency' => $quote->currency,
+                    'estimatedDeliveryAt' => $quote->estimatedDeliveryAt?->format(\DateTimeInterface::ATOM),
+                    'pickupCutoffAt' => $quote->pickupCutoffAt?->format(\DateTimeInterface::ATOM),
+                    'requiresAgreement' => $quote->requiresAgreement,
+                ];
+            }
+        } catch (MyDhlException $e) {
+            return [[], $e->getMessage()];
+        }
+
+        return [$rates, null];
     }
 
     // ------------------------------------------------------------------
