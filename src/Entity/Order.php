@@ -214,6 +214,8 @@ use Symfony\Component\Validator\Constraints as Assert;
     'user.client.code' => 'exact',
     // The company the order belongs to (prefer this over the user's current company).
     'client.code' => 'exact',
+    // The same by id: a company may have no abas customer number.
+    'client.id' => 'exact',
     'orderNumber' => 'partial',
     'checkoutReference' => 'exact'
 ])]

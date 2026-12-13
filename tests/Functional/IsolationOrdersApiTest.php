@@ -148,6 +148,8 @@ final class IsolationOrdersApiTest extends IsolationTestCase
         $filters = [
             'user.email' => [$this->userB->getEmail(), $this->userA->getEmail()],
             'user.client.code' => [$this->clientB->getCode(), $this->clientA->getCode()],
+            'client.code' => [$this->clientB->getCode(), $this->clientA->getCode()],
+            'client.id' => [(string) $this->clientB->getId(), (string) $this->clientA->getId()],
             'orderNumber' => [$this->orderB->getOrderNumber(), $this->orderA->getOrderNumber()],
         ];
 

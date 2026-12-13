@@ -178,6 +178,11 @@ final class IsolationAgentScopeApiTest extends IsolationTestCase
             [$this->orderForM->getId()],
             $this->ids($this->get('/api/v1/orders?client.code=' . urlencode((string) $this->managed->getCode()), $this->agent))
         );
+        // Also by id, for a company without an abas customer number.
+        self::assertSame(
+            [$this->orderForM->getId()],
+            $this->ids($this->get('/api/v1/orders?client.id=' . $this->managed->getId(), $this->agent))
+        );
     }
 
     public function testAgentDoesNotSeeUsersOrPricesOfOtherCompanies(): void
