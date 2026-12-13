@@ -1849,6 +1849,8 @@ class ImportProductionDataCommand extends Command
             $this->io->note('dhl_parcel_entity not found in production, orders imported without tracking');
         }
 
+        $netDiscounts = $this->legacyNetLineDiscounts($legacy);
+
         // When abas's order confirmation (the "cupo" PDF) first reached the old shop.
         $confirmedAt = array_column($legacy->fetchAllAssociative(
             "SELECT order_id, MIN(created) AS confirmed_at FROM order_document_entity
@@ -1920,8 +1922,8 @@ class ImportProductionDataCommand extends Command
                 // delivery, so net + tax = the old gross total.
                 'total_amount' => (float) ($row['base_price_items_without_tax'] ?? 0),
                 'delivery_cost' => isset($row['base_price_delivery_without_tax']) ? (float) $row['base_price_delivery_without_tax'] : null,
-                'subtotal_before_discount' => (float) ($row['base_price_items_without_tax'] ?? 0) + (float) ($row['base_price_discount'] ?? 0),
-                'total_discount' => (float) ($row['base_price_discount'] ?? 0),
+                'subtotal_before_discount' => round((float) ($row['base_price_items_without_tax'] ?? 0) + ($netDiscounts[(int) $row['id']] ?? 0.0), 2),
+                'total_discount' => $netDiscounts[(int) $row['id']] ?? 0.0,
                 'total_tax' => (float) ($row['base_price_tax'] ?? 0),
                 'payment_type_id' => !empty($row['payment_type_id']) ? (int) $row['payment_type_id'] : null,
                 'delivery_type_id' => !empty($row['delivery_type_id']) ? (int) $row['delivery_type_id'] : null,
@@ -1971,6 +1973,47 @@ class ImportProductionDataCommand extends Command
         }
     }
 
+    /**
+     * The net prices of a legacy order line as an order item stores them. The old shop
+     * stores every price with and without VAT. RECO order items are net (subtotal =
+     * quantity x unit price, VAT separate in tax_amount), so take the *_without_tax
+     * columns; the plain ones include VAT.
+     *
+     * @param array<string, mixed> $row an order_item_entity row
+     * @return array{quantity: int, unitPrice: float, originalUnitPrice: ?float}
+     */
+    private function legacyLinePrices(array $row): array
+    {
+        $original = $row['original_base_price_item_without_tax'] ?? $row['original_price_item_without_tax'] ?? null;
+
+        return [
+            'quantity' => max(1, (int) (float) ($row['qty'] ?? 1)),
+            'unitPrice' => (float) ($row['base_price_item_without_tax'] ?? $row['price_item_without_tax'] ?? 0),
+            'originalUnitPrice' => $original !== null ? (float) $original : null,
+        ];
+    }
+
+    /**
+     * Each order's discount, net, from the lines the import keeps: the sum over its lines of
+     * (original net unit price - net unit price) x quantity, as Order::calculateTotalAmount
+     * has it. The old shop's base_price_discount includes VAT for companies that pay VAT.
+     *
+     * @return array<int, float> order id => net discount
+     */
+    private function legacyNetLineDiscounts(Connection $legacy): array
+    {
+        $discounts = [];
+        foreach ($legacy->fetchAllAssociative('SELECT * FROM order_item_entity') as $row) {
+            if (empty($row['order_id']) || !isset($this->importedIds['product'][(int) ($row['product_id'] ?? 0)])) {
+                continue;
+            }
+            ['quantity' => $qty, 'unitPrice' => $unit, 'originalUnitPrice' => $original] = $this->legacyLinePrices($row);
+            $discounts[(int) $row['order_id']] = ($discounts[(int) $row['order_id']] ?? 0.0) + (($original ?? $unit) - $unit) * $qty;
+        }
+
+        return array_map(static fn (float $discount): float => round(max(0.0, $discount), 2), $discounts);
+    }
+
     private function importOrderItems(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
         $this->io->section('Importing OrderItems');
@@ -1987,14 +2030,8 @@ class ImportProductionDataCommand extends Command
             if (!isset($this->importedIds['order'][$orderId])) continue;
             if (!isset($this->importedIds['product'][$productId])) continue;
 
-            $qty = (int) (float) ($row['qty'] ?? 1);
-            if ($qty < 1) $qty = 1;
-            // The old shop stores every price with and without VAT. RECO order items are net
-            // (subtotal = quantity x unit price, VAT separate in tax_amount), so take the
-            // *_without_tax columns; the plain ones include VAT.
-            $unitPrice = (float) ($row['base_price_item_without_tax'] ?? $row['price_item_without_tax'] ?? 0);
+            ['quantity' => $qty, 'unitPrice' => $unitPrice, 'originalUnitPrice' => $originalUnitPrice] = $this->legacyLinePrices($row);
             $subtotal = (float) ($row['base_price_without_tax'] ?? ($qty * $unitPrice));
-            $originalUnitPrice = $row['original_base_price_item_without_tax'] ?? $row['original_price_item_without_tax'] ?? null;
 
             $rows[] = [
                 'id' => (int) $row['id'],
@@ -2004,7 +2041,7 @@ class ImportProductionDataCommand extends Command
                 'unit_price' => $unitPrice,
                 'subtotal' => $subtotal,
                 'is_custom_price' => 0,
-                'original_unit_price' => $originalUnitPrice !== null ? (float) $originalUnitPrice : null,
+                'original_unit_price' => $originalUnitPrice,
                 'discount_percent' => (float) ($row['percentage_discount'] ?? 0),
                 'tax_percent' => !empty($row['tax_type_id']) ? ($this->taxTypeMap[(int) $row['tax_type_id']] ?? 0) : 0,
                 'tax_amount' => (float) ($row['base_price_tax'] ?? 0),

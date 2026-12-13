@@ -428,6 +428,40 @@ final class ImportProductionDataCommandTest extends TestCase
     }
 
     /**
+     * The old shop's base_price_discount includes VAT for companies that pay VAT; the
+     * order's discount is net, the sum of its lines' (original - net unit price) x qty.
+     */
+    public function testTheOrderDiscountIsTheNetSumOfItsLines(): void
+    {
+        $line = static fn (int $id, int $product, ?string $original = null, string $unit = '10.0000', string $qty = '1.0000'): array => [
+            'id' => $id, 'order_id' => 234, 'product_id' => $product, 'qty' => $qty,
+            'base_price_item_without_tax' => $unit, 'original_base_price_item_without_tax' => $original,
+            'base_price_without_tax' => null, 'base_price_tax' => '0.0000',
+        ];
+        $this->givenLegacyShop([
+            'FROM order_state_entity' => [['id' => 3, 'state_code' => 'delivered']],
+            'SELECT * FROM order_entity' => [$this->legacyOrder(234, [
+                'order_state_id' => 3, 'base_price_items_without_tax' => '60.0000', 'base_price_discount' => '12.0000',
+            ])],
+            'FROM order_item_entity' => [
+                $line(1, 1, '30.0000', '25.0000', '2.0000'), // 2 x 5.00 off
+                $line(2, 2),                                 // no original price: nothing off
+                $line(3, 2, '10.3333', '10.0000', '3.0000'), // 3 x 0.3333 = 0.9999
+                $line(4, 9, '100.0000', '50.0000'),          // a product the import does not keep
+            ],
+        ]);
+        $this->step('buildLookupMaps', $this->legacy);
+        $this->givenImported(['client' => [318319 => true], 'product' => [1 => true, 2 => true]], ['accountUserMap' => [318319 => 11810]]);
+
+        $this->step('importOrders', $this->legacy, $this->target, 'unused');
+
+        $order = $this->written('order')[234];
+        self::assertSame(11.0, $order['total_discount'], 'net, not 12.00 with VAT');
+        self::assertSame(71.0, $order['subtotal_before_discount']);
+        self::assertSame(60.0, $order['total_amount'], 'the net items total is unchanged');
+    }
+
+    /**
      * An order_entity row as the old shop stores it.
      *
      * @param array<string, mixed> $overrides
