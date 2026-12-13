@@ -1055,6 +1055,7 @@ class ImportProductionDataCommand extends Command
         $withoutAbasNumber = [];
         $notCustomers = [];
         $vatExemptCompanies = [];
+        [$confirmationCc, $confirmationBcc] = $this->legacyOrderConfirmationCopies($legacy);
 
         foreach ($source as $row) {
             $id = (int) $row['id'];
@@ -1098,6 +1099,8 @@ class ImportProductionDataCommand extends Command
                 'is_active' => (int) ($this->toBool($row['is_active'] ?? 1) && $isCustomer),
                 'is_archived' => 0,
                 'vat_exempt' => (int) $vatExempt,
+                'order_confirmation_cc' => json_encode($confirmationCc[$id] ?? [], JSON_THROW_ON_ERROR),
+                'order_confirmation_bcc' => json_encode($confirmationBcc[$id] ?? [], JSON_THROW_ON_ERROR),
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
             ];
@@ -1112,9 +1115,60 @@ class ImportProductionDataCommand extends Command
             implode(', ', $notCustomers) ?: '-'
         ));
         $this->io->writeln(sprintf('  %d pay no VAT (tax type at 0 %%): %s', count($vatExemptCompanies), implode(', ', $vatExemptCompanies) ?: '-'));
+        foreach (['CC' => $confirmationCc, 'BCC' => $confirmationBcc] as $kind => $copies) {
+            $copies = array_intersect_key($copies, $this->importedIds['client'] ?? []);
+            $this->io->writeln(sprintf(
+                '  Order confirmation %s: %d companies, %d addresses',
+                $kind,
+                count($copies),
+                array_sum(array_map('count', $copies))
+            ));
+        }
         $this->importBatch($conn, 'client', $rows);
         $this->resetAutoIncrement($conn, 'client');
         $this->stats['Client'] = count($rows);
+    }
+
+    /**
+     * The old shop's copies of an order confirmation (afterOrderCreated), per company:
+     * CC = its live, active contacts flagged order_confirmation_cc; BCC = the live
+     * employees its live contacts have as support person (once each). The office copy
+     * (ORDER_EMAIL_RECIPIENT there) is ORDER_CONFIRMATION_BCC here, no company data.
+     *
+     * @return array{0: array<int, list<string>>, 1: array<int, list<string>>} account id => addresses
+     */
+    private function legacyOrderConfirmationCopies(Connection $legacy): array
+    {
+        $cc = $legacy->fetchAllAssociative(
+            "SELECT c.account_id, c.email FROM contact_entity c
+             WHERE c.order_confirmation_cc = 1 AND c.entity_state_id = 1 AND c.is_active = 1
+               AND c.account_id IS NOT NULL AND c.email IS NOT NULL AND TRIM(c.email) <> ''
+             ORDER BY c.account_id, c.id"
+        );
+        $bcc = $legacy->fetchAllAssociative(
+            "SELECT c.account_id, e.email FROM contact_entity c
+             JOIN employee_entity e ON e.id = c.support_person_id
+             WHERE c.entity_state_id = 1 AND e.entity_state_id = 1
+               AND c.account_id IS NOT NULL AND e.email IS NOT NULL AND TRIM(e.email) <> ''
+             ORDER BY c.account_id, e.id"
+        );
+
+        $byCompany = static function (array $rows): array {
+            $lists = [];
+            foreach ($rows as $row) {
+                $address = trim((string) $row['email']);
+                $list = &$lists[(int) $row['account_id']];
+                $list ??= [];
+                if (!in_array(mb_strtolower($address), array_map('mb_strtolower', $list), true)) {
+                    $list[] = $address;
+                }
+                unset($list);
+            }
+
+            return $lists;
+        };
+
+        return [$byCompany($cc), $byCompany($bcc)];
     }
 
     /**

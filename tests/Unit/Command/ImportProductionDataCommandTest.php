@@ -521,6 +521,80 @@ final class ImportProductionDataCommandTest extends TestCase
     }
 
     /**
+     * The old shop's copies of an order confirmation: CC = the company's live, active
+     * contacts flagged for it; BCC = their live support persons, once each. Only the
+     * counts are printed, never an address; a dry run counts as well.
+     */
+    #[DataProvider('dryRunOrNot')]
+    public function testCompaniesGetTheOldShopsOrderConfirmationCopies(bool $dryRun): void
+    {
+        $account = static fn (int $id): array => [
+            'id' => $id, 'name' => 'Company', 'code' => 'K' . $id, 'oib' => null, 'is_active' => 1, 'entity_state_id' => 1,
+            'tax_type_id' => null, 'created' => '2024-01-01 00:00:00', 'modified' => '2024-01-01 00:00:00',
+        ];
+        $this->givenLegacyShop([
+            'FROM account_entity' => [$account(1), $account(2), $account(3)],
+            'c.order_confirmation_cc = 1' => [
+                ['account_id' => 1, 'email' => 'buyer@customer.test'],
+                ['account_id' => 1, 'email' => ' Boss@Customer.test '],
+                ['account_id' => 1, 'email' => 'boss@customer.test'],
+                ['account_id' => 9, 'email' => 'gone@customer.test'],
+            ],
+            'c.support_person_id' => [
+                ['account_id' => 1, 'email' => 'desk@supplier.test'],
+                ['account_id' => 1, 'email' => 'desk@supplier.test'],
+                ['account_id' => 2, 'email' => 'desk@supplier.test'],
+            ],
+        ]);
+        $this->givenImported([], ['taxTypeMap' => [], 'dryRun' => $dryRun]);
+
+        $this->step('importClients', $this->legacy, $this->target, 'unused');
+
+        if ($dryRun) {
+            self::assertSame([], $this->written('client'), 'a dry run writes nothing');
+        } else {
+            $clients = $this->written('client');
+            self::assertSame(
+                [1 => ['buyer@customer.test', 'Boss@Customer.test'], 2 => [], 3 => []],
+                array_map(static fn (array $c): array => json_decode($c['order_confirmation_cc'], true), $clients),
+                'trimmed, each address once, the company that is not imported left out'
+            );
+            self::assertSame(
+                [1 => ['desk@supplier.test'], 2 => ['desk@supplier.test'], 3 => []],
+                array_map(static fn (array $c): array => json_decode($c['order_confirmation_bcc'], true), $clients)
+            );
+        }
+        self::assertStringContainsString('Order confirmation CC: 1 companies, 2 addresses', $this->printed());
+        self::assertStringContainsString('Order confirmation BCC: 2 companies, 2 addresses', $this->printed());
+        self::assertStringNotContainsString('@', $this->printed(), 'no address is printed');
+
+        $queries = [];
+        $this->step('legacyOrderConfirmationCopies', $this->recordingLegacy($queries));
+        self::assertStringContainsString('c.entity_state_id = 1 AND c.is_active = 1', $queries[0], 'CC: live, active contacts');
+        self::assertStringContainsString('c.entity_state_id = 1 AND e.entity_state_id = 1', $queries[1], 'BCC: live contacts, live employees');
+    }
+
+    /** @return iterable<string, array{bool}> */
+    public static function dryRunOrNot(): iterable
+    {
+        yield 'import' => [false];
+        yield 'dry run' => [true];
+    }
+
+    /** A legacy connection that records its queries and returns no rows. */
+    private function recordingLegacy(array &$queries): Connection
+    {
+        $legacy = $this->createMock(Connection::class);
+        $legacy->method('fetchAllAssociative')->willReturnCallback(static function (string $sql) use (&$queries): array {
+            $queries[] = $sql;
+
+            return [];
+        });
+
+        return $legacy;
+    }
+
+    /**
      * A login's company is the account of its live contact (contact_entity.core_user_id),
      * as in the old shop; without one it has no company and cannot log in. Only old
      * admins of the admin domains stay admins. A login's contact is never a second user,
