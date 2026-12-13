@@ -623,6 +623,24 @@ final class ValidationApiTest extends WebTestCase
         self::assertSame(2, (int) $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM address WHERE client_id = :c', ['c' => $this->ids['client']]));
     }
 
+    /**
+     * A company imported without an abas customer number keeps it empty (NULL): the admin
+     * can still edit it, and an empty code is stored as NULL, not '' (unique).
+     */
+    public function testACompanyWithoutAnAbasNumberCanStillBeEdited(): void
+    {
+        $this->em->getConnection()->executeStatement('UPDATE client SET code = NULL WHERE id = :id', ['id' => $this->ids['client']]);
+        $url = '/api/v1/clients/' . $this->ids['client'];
+
+        $response = $this->request('PATCH', $url, $this->users['admin'], ['name' => 'VL Renamed ' . $this->suffix]);
+        self::assertSame(200, $response['status'], (string) json_encode($response['body']));
+        self::assertNull($response['body']['code']);
+
+        $response = $this->request('PATCH', $url, $this->users['admin'], ['code' => ' ']);
+        self::assertSame(200, $response['status'], (string) json_encode($response['body']));
+        self::assertNull($this->em->getConnection()->fetchOne('SELECT code FROM client WHERE id = :id', ['id' => $this->ids['client']]));
+    }
+
     // --- helpers ----------------------------------------------------------------
 
     /** Replaces the placeholders of a provider value with the fixtures of this test. */

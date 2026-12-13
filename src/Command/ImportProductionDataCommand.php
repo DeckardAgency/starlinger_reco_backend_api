@@ -1025,17 +1025,35 @@ class ImportProductionDataCommand extends Command
         // account_entity has no show_on_store column, so all accounts are imported
         $source = $legacy->fetchAllAssociative('SELECT * FROM account_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
         $rows = [];
+        $withoutAbasNumber = [];
+        $notCustomers = [];
 
         foreach ($source as $row) {
+            $id = (int) $row['id'];
+            $name = trim((string) ($row['name'] ?? ''));
+            // The abas customer number. None: left empty, so the ERP handoff refuses the
+            // company's orders (ErpOrderPayloadBuilder), never an invented number.
+            $code = trim((string) ($row['code'] ?? '')) ?: null;
+            $vatNumber = trim((string) ($row['oib'] ?? '')) ?: null;
+            // Neither an abas nor a VAT number: no customer, but a record the old software
+            // created per staff or test login (none of them ever ordered). Inactive.
+            $isCustomer = $code !== null || $vatNumber !== null;
+            if ($code === null) {
+                $withoutAbasNumber[] = $id;
+            }
+            if (!$isCustomer) {
+                $notCustomers[] = $id;
+            }
+
             $rows[] = [
-                'id' => (int) $row['id'],
-                'name' => $row['name'] ?? 'Unknown',
-                'code' => $row['code'] ?? 'ACC-' . $row['id'],
+                'id' => $id,
+                'name' => $name !== '' ? $name : sprintf('Unnamed company %d', $id),
+                'code' => $code,
                 'description' => $row['description'] ?? null,
                 'address' => null, // Address stored in address_entity, not inline
                 'phone_number' => $row['phone'] ?? null,
                 'email' => $row['email'] ?? null,
-                'vat_number' => $row['oib'] ?? null,
+                'vat_number' => $vatNumber,
                 'purchase_limit' => $row['purchase_limit'] ?? null,
                 'amount_spent' => $row['amount_spent'] ?? null,
                 'other_phone' => $row['phone_2'] ?? null,
@@ -1043,7 +1061,7 @@ class ImportProductionDataCommand extends Command
                 'fax' => $row['fax'] ?? null,
                 'web' => $row['web'] ?? null,
                 'max_active_users' => null,
-                'is_active' => $this->toBool($row['is_active'] ?? 1),
+                'is_active' => (int) ($this->toBool($row['is_active'] ?? 1) && $isCustomer),
                 'is_archived' => 0,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
@@ -1052,6 +1070,12 @@ class ImportProductionDataCommand extends Command
         }
 
         $this->io->writeln(sprintf('  Found %d clients', count($rows)));
+        $this->io->writeln(sprintf(
+            '  %d without an abas customer number (left empty: their orders cannot go to abas); %d of them have no VAT number either and are imported inactive (no customers): %s',
+            count($withoutAbasNumber),
+            count($notCustomers),
+            implode(', ', $notCustomers) ?: '-'
+        ));
         $this->importBatch($conn, 'client', $rows);
         $this->resetAutoIncrement($conn, 'client');
         $this->stats['Client'] = count($rows);

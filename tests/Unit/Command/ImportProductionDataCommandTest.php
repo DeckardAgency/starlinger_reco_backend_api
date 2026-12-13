@@ -31,6 +31,7 @@ final class ImportProductionDataCommandTest extends TestCase
     private Connection&MockObject $legacy;
     private ImportProductionDataCommand $command;
     private BufferedOutput $buffer;
+    private string $printedSoFar = '';
     /** @var array<string, list<mixed>> */
     private array $written = [];
 
@@ -477,6 +478,35 @@ final class ImportProductionDataCommandTest extends TestCase
     }
 
     /**
+     * No abas number: left empty, never invented, so the ERP handoff keeps refusing the
+     * company. Neither an abas nor a VAT number: a record the old software made per login,
+     * no customer, imported inactive.
+     */
+    public function testCompaniesWithoutAnAbasNumberKeepItEmptyAndThoseWithoutAVatNumberAreInactive(): void
+    {
+        $account = static fn (int $id, ?string $code, ?string $vat, string $name = 'Company'): array => [
+            'id' => $id, 'name' => $name, 'code' => $code, 'oib' => $vat, 'is_active' => 1, 'entity_state_id' => 1,
+            'created' => '2024-01-01 00:00:00', 'modified' => '2024-01-01 00:00:00',
+        ];
+        $this->givenLegacyShop(['FROM account_entity' => [
+            $account(1, 'K10001', 'ATU1'),
+            $account(2, '', 'ES-B1'),
+            $account(3, null, null),
+            $account(4, null, ' ', ' '),
+        ]]);
+
+        $this->step('importClients', $this->legacy, $this->target, 'unused');
+
+        $clients = $this->written('client');
+        self::assertSame([1 => 'K10001', 2 => null, 3 => null, 4 => null], array_column($clients, 'code', 'id'));
+        self::assertSame([1 => 1, 2 => 1, 3 => 0, 4 => 0], array_column($clients, 'is_active', 'id'), 'a VAT number alone keeps the company a customer');
+        self::assertSame([null, null], [$clients[3]['vat_number'], $clients[4]['vat_number']]);
+        self::assertSame('Unnamed company 4', $clients[4]['name'], 'the name may not be blank');
+        self::assertStringContainsString('3 without an abas customer number', $this->printed());
+        self::assertStringContainsString('2 of them have no VAT number either and are imported inactive (no customers): 3, 4', $this->printed());
+    }
+
+    /**
      * An order_entity row as the old shop stores it.
      *
      * @param array<string, mixed> $overrides
@@ -562,9 +592,12 @@ final class ImportProductionDataCommandTest extends TestCase
         return (new \ReflectionProperty($this->command, $name))->getValue($this->command);
     }
 
+    /** What the steps printed so far, on single spaces. */
     private function printed(): string
     {
-        return (string) preg_replace('/\s+/', ' ', $this->buffer->fetch());
+        $this->printedSoFar .= $this->buffer->fetch();
+
+        return (string) preg_replace('/\s+/', ' ', $this->printedSoFar);
     }
 
     /**

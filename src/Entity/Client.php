@@ -36,7 +36,8 @@ use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
         new Post(
             security: "is_granted('ROLE_ADMIN')",
             normalizationContext: ['groups' => ['client:read']],
-            denormalizationContext: ['groups' => ['client:write']]
+            denormalizationContext: ['groups' => ['client:write']],
+            validationContext: ['groups' => ['Default', 'client:create']]
         ),
         new Get(
             security: "is_granted('ROLE_ADMIN') or object == user.getClient()",
@@ -82,8 +83,13 @@ class Client
     #[Groups(['client:read', 'client:write', 'user:read', 'order:read'])]
     private ?string $name = null;
 
-    #[ORM\Column(length: 50, unique: true)]
-    #[Assert\NotBlank]
+    /**
+     * The abas customer number. A new company needs one; companies imported from the old
+     * shop without one keep it empty (NULL, never invented), and the ERP handoff refuses
+     * their orders (ErpOrderPayloadBuilder).
+     */
+    #[ORM\Column(length: 50, unique: true, nullable: true)]
+    #[Assert\NotBlank(groups: ['client:create'])]
     #[Assert\Length(min: 2, max: 50)]
     #[Groups(['client:read', 'client:write', 'user:read', 'order:read'])]
     private ?string $code = null;
@@ -263,9 +269,10 @@ class Client
         return $this->code;
     }
 
-    public function setCode(string $code): static
+    /** Empty means "no abas number": stored as NULL (the unique index allows many NULLs, not many ''). */
+    public function setCode(?string $code): static
     {
-        $this->code = $code;
+        $this->code = $code === null || trim($code) === '' ? null : $code;
         return $this;
     }
 
