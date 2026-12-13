@@ -95,6 +95,8 @@ class ImportProductionDataCommand extends Command
     private array $cityMap = [];
     private array $taxTypeMap = []; // legacy tax_type id to percent
     private array $accountUserMap = []; // account_id to first user_id
+    /** @var array<int, int> legacy contact id => the user it is (its login, or the user made from it) */
+    private array $contactUserMap = [];
     private array $importedIds = [];
     private array $stats = [];
     /** @var array<int, list<array{configurationId: int, options: list<int>}>> legacy rule id => its understood product conditions */
@@ -1180,32 +1182,44 @@ class ImportProductionDataCommand extends Command
     }
 
 
+    /**
+     * Logins (user_entity) and the people of the companies (contact_entity).
+     *
+     * A login belongs to a company the old shop's way (CoreUserEntity::getDefaultContact):
+     * through its live contact, contact_entity.core_user_id = user_entity.id, here in a
+     * live (imported) company; with several, the lowest contact id, the first the old
+     * shop finds. A login without one has no company and cannot shop in the old shop:
+     * imported inactive. Its phone is its contact's.
+     *
+     * A contact without a login of its own becomes a user, as before; one that is a
+     * login's contact never does, nor one whose e-mail a user already has (counted).
+     */
     private function importUsers(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
-        $this->io->section('Importing Users (from production contacts + user_entity)');
+        $this->io->section('Importing Users (logins from user_entity, people from contact_entity)');
 
         $tempUser = new \App\Entity\User();
         $hashedPassword = $this->passwordHasher->hashPassword($tempUser, $defaultPassword);
 
-        // The old shop logs a person out whose contact is deleted, even when the login
-        // itself (user_entity) is still live: 8 such logins in July 2026. Emails that
-        // only belong to deleted contacts are imported inactive.
-        $contactEmails = ['live' => [], 'deleted' => []];
-        foreach ($legacy->fetchAllAssociative("SELECT email, entity_state_id FROM contact_entity WHERE email IS NOT NULL AND email <> ''") as $contact) {
-            $contactEmails[$this->isLive($contact) ? 'live' : 'deleted'][strtolower(trim($contact['email']))] = true;
+        $contacts = $legacy->fetchAllAssociative('SELECT * FROM contact_entity ORDER BY id');
+        $contactOfLogin = []; // login id => its live contact in a live company
+        foreach ($contacts as $contact) {
+            $loginId = (int) ($contact['core_user_id'] ?? 0);
+            if ($loginId > 0 && $this->isLive($contact) && isset($this->importedIds['client'][(int) ($contact['account_id'] ?? 0)])) {
+                $contactOfLogin[$loginId] ??= $contact;
+            }
         }
-        $onlyDeletedContact = static fn (?string $email): bool => $email !== null
-            && isset($contactEmails['deleted'][strtolower(trim($email))])
-            && !isset($contactEmails['live'][strtolower(trim($email))]);
+
         $rows = [];
         $usedEmails = [];
         $nextId = 1;
+        $withoutCompany = [];
 
-        // Step 1: Import existing user_entity records (admin/internal users)
-        $userSource = $legacy->fetchAllAssociative('SELECT * FROM user_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL');
+        // Step 1: the logins
+        $userSource = $legacy->fetchAllAssociative('SELECT * FROM user_entity WHERE entity_state_id = 1 OR entity_state_id IS NULL ORDER BY id');
 
         // Real role assignments live in user_role_entity/role_entity;
-        // user_entity.roles only ever holds ROLE_USER or an empty array in production
+        // user_entity.roles holds ROLE_SUPER_ADMIN, ROLE_USER or an empty array
         $roleRows = $legacy->fetchAllAssociative(
             'SELECT ur.core_user_id, r.role_code
              FROM user_role_entity ur
@@ -1215,17 +1229,6 @@ class ImportProductionDataCommand extends Command
         $userRoleMap = []; // core_user_id to [role_code, ...]
         foreach ($roleRows as $rr) {
             $userRoleMap[(int) $rr['core_user_id']][] = $rr['role_code'];
-        }
-
-        // Build the account-to-user map via account_entity.owner_id (for fallback)
-        $accountOwners = $legacy->fetchAllAssociative('SELECT id, owner_id FROM account_entity WHERE owner_id IS NOT NULL AND owner_id > 0');
-        $ownerToAccountMap = []; // owner_user_id to account_id
-        foreach ($accountOwners as $ao) {
-            $ownerId = (int) $ao['owner_id'];
-            $accountId = (int) $ao['id'];
-            if (!isset($ownerToAccountMap[$ownerId])) {
-                $ownerToAccountMap[$ownerId] = $accountId;
-            }
         }
 
         foreach ($userSource as $row) {
@@ -1247,7 +1250,12 @@ class ImportProductionDataCommand extends Command
             }
             $roles = $this->mapFosRoles(array_merge($roles, $userRoleMap[$userId] ?? []));
 
-            $clientId = $ownerToAccountMap[$userId] ?? null;
+            $contact = $contactOfLogin[$userId] ?? null;
+            $clientId = $contact !== null ? (int) $contact['account_id'] : null;
+            if ($clientId === null) {
+                $withoutCompany[] = $userId;
+            }
+            $isActive = $this->toBool($row['enabled'] ?? 1) && $clientId !== null;
 
             $rows[] = [
                 'id' => $userId,
@@ -1257,9 +1265,9 @@ class ImportProductionDataCommand extends Command
                 'password' => !empty($row['password']) ? $row['password'] : $hashedPassword,
                 'first_name' => $row['first_name'] ?? 'Imported',
                 'last_name' => $row['last_name'] ?? 'User',
-                'phone_number' => null,
+                'phone_number' => $this->legacyPhone($contact['phone'] ?? null),
                 'address' => null,
-                'is_active' => (int) ($this->toBool($row['enabled'] ?? 1) && !$onlyDeletedContact($email)),
+                'is_active' => (int) $isActive,
                 'failed_login_attempts' => 0,
                 'client_id' => $clientId,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
@@ -1269,8 +1277,11 @@ class ImportProductionDataCommand extends Command
             ];
             $usedEmails[strtolower($email)] = true;
             $this->importedIds['user'][$userId] = true;
-            if ($clientId) {
-                $this->accountUserMap[$clientId] = $userId;
+            if ($clientId !== null) {
+                $this->accountUserMap[$clientId] ??= $userId;
+            }
+            if ($contact !== null) {
+                $this->contactUserMap[(int) $contact['id']] = $userId;
             }
             if ($userId >= $nextId) {
                 $nextId = $userId + 1;
@@ -1278,16 +1289,25 @@ class ImportProductionDataCommand extends Command
         }
 
         $this->io->writeln(sprintf('  Imported %d users from user_entity', count($rows)));
+        $this->io->writeln(sprintf(
+            '  %d logins have no live contact in a live company: no company, inactive: %s',
+            count($withoutCompany),
+            implode(', ', $withoutCompany) ?: '-'
+        ));
 
-        // Step 2: Import production contacts as users (ones that don't already have a user_entity match)
-        $contactSource = $legacy->fetchAllAssociative('SELECT * FROM contact_entity');
+        // Step 2: the people without a login of their own
         $contactUsers = 0;
-
-        foreach ($contactSource as $row) {
+        $sameEmail = [];
+        foreach ($contacts as $row) {
             $accountId = isset($row['account_id']) ? (int) $row['account_id'] : null;
 
-            // Only import contacts for imported clients
-            if ($this->storeFilter && $accountId && !isset($this->importedIds['client'][$accountId])) {
+            // A login's own contact is that login, never a second user.
+            $loginId = (int) ($row['core_user_id'] ?? 0);
+            if ($loginId > 0 && isset($this->importedIds['user'][$loginId])) {
+                continue;
+            }
+            // Only contacts of imported companies: a user never points at a missing company
+            if ($accountId && !isset($this->importedIds['client'][$accountId])) {
                 continue;
             }
 
@@ -1298,16 +1318,10 @@ class ImportProductionDataCommand extends Command
                 continue;
             }
 
-            // Skip if this email already exists (from user_entity import)
+            // E-mail is unique: a contact with the e-mail of another user is not a second
+            // account (and does not give that user its company).
             if (isset($usedEmails[strtolower($email)])) {
-                // But ensure the existing user gets this client_id if they don't have one
-                foreach ($rows as &$existingRow) {
-                    if (strtolower($existingRow['email']) === strtolower($email) && !$existingRow['client_id'] && $accountId) {
-                        $existingRow['client_id'] = $accountId;
-                        $this->accountUserMap[$accountId] = $existingRow['id'];
-                    }
-                }
-                unset($existingRow);
+                $sameEmail[] = (int) $row['id'];
                 continue;
             }
 
@@ -1322,7 +1336,7 @@ class ImportProductionDataCommand extends Command
                 'password' => $hashedPassword,
                 'first_name' => $row['first_name'] ?? 'Imported',
                 'last_name' => $row['last_name'] ?? 'Contact',
-                'phone_number' => $row['phone'] ?? null,
+                'phone_number' => $this->legacyPhone($row['phone'] ?? null),
                 'address' => null,
                 // A contact deleted in the old shop cannot log in there.
                 'is_active' => $this->isLive($row) ? $this->toBool($row['is_active'] ?? 1) : 0,
@@ -1335,23 +1349,36 @@ class ImportProductionDataCommand extends Command
             ];
             $usedEmails[strtolower($email)] = true;
             $this->importedIds['user'][$userId] = true;
+            $this->contactUserMap[(int) $row['id']] = $userId;
             $contactUsers++;
 
             // Build the account-to-user map (first user per account wins)
-            if ($clientId && !isset($this->accountUserMap[$clientId])) {
-                $this->accountUserMap[$clientId] = $userId;
+            if ($clientId) {
+                $this->accountUserMap[$clientId] ??= $userId;
             }
         }
 
         $this->io->writeln(sprintf('  Created %d users from contact_entity', $contactUsers));
+        $this->io->writeln(sprintf(
+            '  Skipped %d contacts whose e-mail another user already has: %s',
+            count($sameEmail),
+            implode(', ', $sameEmail) ?: '-'
+        ));
         // No accounts of its own: test and demo logins come from app:create-test-users
         // and app:create-agent-fixtures, in dev and test only.
 
         $this->io->writeln(sprintf('  Total users: %d', count($rows)));
-        $this->io->writeln(sprintf('  Account-User mappings: %d', count($this->accountUserMap)));
         $this->importBatch($conn, '`user`', $rows);
         $this->resetAutoIncrement($conn, '`user`');
         $this->stats['User'] = count($rows);
+    }
+
+    /** A legacy phone number as stored, blank as null. */
+    private function legacyPhone(mixed $phone): ?string
+    {
+        $phone = trim((string) $phone);
+
+        return $phone !== '' ? $phone : null;
     }
 
     private function mapFosRoles(array $fosRoles): array

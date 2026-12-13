@@ -507,6 +507,80 @@ final class ImportProductionDataCommandTest extends TestCase
     }
 
     /**
+     * A login's company is the account of its live contact (contact_entity.core_user_id),
+     * as in the old shop; without one it has no company and cannot log in. A login's
+     * contact is never a second user,
+     * and a contact with the e-mail of another user is skipped.
+     */
+    public function testLoginsBelongToTheCompanyOfTheirOwnLiveContact(): void
+    {
+        $login = static fn (int $id, string $email, string $roles = 'a:0:{}'): array => [
+            'id' => $id, 'email' => $email, 'username' => $email, 'roles' => $roles, 'enabled' => 1, 'entity_state_id' => 1,
+            'password' => 'legacy-hash', 'first_name' => 'First', 'last_name' => 'Last', 'created' => '2024-01-01 00:00:00', 'modified' => '2024-01-01 00:00:00',
+        ];
+        $contact = static fn (int $id, int $account, ?int $login, string $email, int $state = 1, ?string $phone = null): array => [
+            'id' => $id, 'account_id' => $account, 'core_user_id' => $login, 'email' => $email, 'entity_state_id' => $state, 'is_active' => 1,
+            'phone' => $phone, 'first_name' => 'First', 'last_name' => 'Last', 'created' => '2024-01-01 00:00:00', 'modified' => '2024-01-01 00:00:00',
+        ];
+        $superAdmin = 'a:1:{i:0;s:16:"ROLE_SUPER_ADMIN";}';
+        $this->givenLegacyShop([
+            'FROM contact_entity' => [
+                $contact(10, 100, 1, 'staff@starlinger.com', 2),
+                $contact(11, 200, 1, 'staff@starlinger.com', 1, '+43 7672 12345-67'),
+                $contact(12, 100, 2, 'helper@example.test'),
+                $contact(13, 100, 3, 'dev@grafit.net', 2, '01 234'),
+                $contact(14, 100, 4, 'buyer@customer.test', 1, ' '),
+                $contact(15, 100, 5, 'gone@customer.test', 2),
+                $contact(16, 200, null, 'gone@customer.test'),
+                $contact(17, 300, 6, 'moved@customer.test'),
+                $contact(18, 100, 8, 'other-address@grafit.net'),
+                $contact(19, 200, null, 'colleague@customer.test', 1, '0664 1'),
+                $contact(20, 300, null, 'old@customer.test'),
+                $contact(21, 100, 99, 'former@customer.test'),
+            ],
+            'FROM user_entity' => [
+                $login(1, 'staff@starlinger.com', $superAdmin),
+                $login(2, 'helper@example.test', $superAdmin),
+                $login(3, 'dev@grafit.net', $superAdmin),
+                $login(4, 'buyer@customer.test'),
+                $login(5, 'gone@customer.test'),
+                $login(6, 'moved@customer.test'),
+                $login(7, 'nobody@customer.test'),
+                $login(8, 'dev2@grafit.net', $superAdmin),
+            ],
+            'FROM user_role_entity' => [
+                ['core_user_id' => 1, 'role_code' => 'ROLE_COMMERCE_ADMIN'],
+                ['core_user_id' => 2, 'role_code' => 'ROLE_COMMERCE_ADMIN'],
+                ['core_user_id' => 4, 'role_code' => 'ROLE_CUSTOMER'],
+            ],
+        ]);
+        $this->givenImported(['client' => [100 => true, 200 => true]]);
+
+        $this->step('importUsers', $this->legacy, $this->target, 'unused');
+
+        $users = $this->written('user');
+        self::assertSame([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], array_keys($users), 'contact 19 and 21 (whose login is not imported) become users 9 and 10');
+        self::assertSame(
+            [1 => 200, 2 => 100, 3 => null, 4 => 100, 5 => null, 6 => null, 7 => null, 8 => 100, 9 => 200, 10 => 100],
+            array_column($users, 'client_id', 'id')
+        );
+        self::assertSame(
+            [1 => 1, 2 => 1, 3 => 0, 4 => 1, 5 => 0, 6 => 0, 7 => 0, 8 => 1, 9 => 1, 10 => 1],
+            array_column($users, 'is_active', 'id'),
+            'no live contact: no login'
+        );
+        self::assertSame(
+            [1 => '+43 7672 12345-67', 3 => null, 4 => null, 9 => '0664 1'],
+            array_intersect_key(array_column($users, 'phone_number', 'id'), [1 => 0, 3 => 0, 4 => 0, 9 => 0]),
+            'the phone of its live contact'
+        );
+        self::assertSame([11 => 1, 12 => 2, 14 => 4, 18 => 8, 19 => 9, 21 => 10], $this->property('contactUserMap'));
+        self::assertSame([200 => 1, 100 => 2], $this->property('accountUserMap'), 'the first user of each company');
+        self::assertStringContainsString('4 logins have no live contact in a live company: no company, inactive: 3, 5, 6, 7', $this->printed());
+        self::assertStringContainsString('Skipped 1 contacts whose e-mail another user already has: 16', $this->printed());
+    }
+
+    /**
      * An order_entity row as the old shop stores it.
      *
      * @param array<string, mixed> $overrides

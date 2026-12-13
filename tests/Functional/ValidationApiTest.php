@@ -265,7 +265,7 @@ final class ValidationApiTest extends WebTestCase
         yield 'user: first name missing' => ['admin', 'POST', '/api/v1/users', array_diff_key($userBase, ['firstName' => 1]), $invalid, 'firstName'];
         yield 'user: first name too short' => ['admin', 'POST', '/api/v1/users', ['firstName' => 'N'] + $userBase, $invalid, 'firstName'];
         yield 'user: last name too long' => ['admin', 'POST', '/api/v1/users', ['lastName' => '{x:101}'] + $userBase, $invalid, 'lastName'];
-        yield 'user: phone number too long' => ['admin', 'POST', '/api/v1/users', $userBase + ['phoneNumber' => '{d:30}'], $invalid, 'phoneNumber'];
+        yield 'user: phone number too long' => ['admin', 'POST', '/api/v1/users', $userBase + ['phoneNumber' => '{d:60}'], $invalid, 'phoneNumber'];
         yield 'user: username too long' => ['admin', 'POST', '/api/v1/users', $userBase + ['username' => '{x:200}{sfx}'], $invalid, 'username'];
         yield 'user: roles is a string' => ['admin', 'POST', '/api/v1/users', ['roles' => 'ROLE_CLIENT'] + $userBase, $badInput, 'roles'];
         yield 'user: unknown role' => ['admin', 'POST', '/api/v1/users', ['roles' => ['ROLE_SUPERHERO']] + $userBase, $invalid, 'roles'];

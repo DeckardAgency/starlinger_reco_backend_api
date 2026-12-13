@@ -131,8 +131,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[Groups(['user:read', 'user:create', 'user:update', 'order:read', 'client:read:details'])]
     private ?string $lastName = null;
 
-    #[ORM\Column(length: 15, nullable: true)]
-    #[Assert\Length(max: 15)]
+    /** As written, with spaces and separators (the old shop's go up to 17 characters); 50 like address and warehouse phones. */
+    #[ORM\Column(length: 50, nullable: true)]
+    #[Assert\Length(max: 50)]
     #[Groups(['user:read', 'user:create', 'user:update'])]
     private ?string $phoneNumber = null;
 
