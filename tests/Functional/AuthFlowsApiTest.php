@@ -573,7 +573,7 @@ final class AuthFlowsApiTest extends WebTestCase
         }
 
         self::assertSame(
-            ['id', 'name', 'code', 'isActive', 'isArchived', 'hasActiveDeliveryAddress', 'isClientAgent', 'purchaseLimit', 'amountSpent', 'maxActiveUsers', 'activeUsersCount'],
+            ['id', 'name', 'code', 'isActive', 'isArchived', 'hasActiveDeliveryAddress', 'isClientAgent', 'vatExempt', 'purchaseLimit', 'amountSpent', 'maxActiveUsers', 'activeUsersCount'],
             array_keys($me['body']['client'])
         );
         self::assertSame($company->getId(), $me['body']['client']['id']);
@@ -582,6 +582,7 @@ final class AuthFlowsApiTest extends WebTestCase
         self::assertFalse($me['body']['client']['isArchived']);
         self::assertFalse($me['body']['client']['hasActiveDeliveryAddress']);
         self::assertSame($isAgent, $me['body']['client']['isClientAgent']);
+        self::assertFalse($me['body']['client']['vatExempt']);
         self::assertEquals(1500.0, $me['body']['client']['purchaseLimit']);
         self::assertEquals(250.5, $me['body']['client']['amountSpent']);
         self::assertNull($me['body']['client']['maxActiveUsers'], 'no limit set');

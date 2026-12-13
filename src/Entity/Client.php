@@ -214,6 +214,16 @@ class Client
     private bool $isClientAgent = false;
 
     /**
+     * Pays no VAT (the old shop's tax type "PDV0", 0 %): orders for this company carry
+     * 0 % on every line and on the delivery charge (Vat). Set by administrators only
+     * (Post and Patch are admin operations).
+     */
+    #[ORM\Column(type: 'boolean', options: ['default' => false])]
+    #[Groups(['client:read', 'client:write'])]
+    #[SerializedName('vatExempt')]
+    private bool $vatExempt = false;
+
+    /**
      * Clients managed by this agent company (only relevant when isClientAgent = true)
      * @var Collection<int, Client>
      */
@@ -607,6 +617,18 @@ class Client
     public function getIsClientAgent(): bool
     {
         return $this->isClientAgent;
+    }
+
+    public function getVatExempt(): bool
+    {
+        return $this->vatExempt;
+    }
+
+    public function setVatExempt(bool $vatExempt): static
+    {
+        $this->vatExempt = $vatExempt;
+
+        return $this;
     }
 
     public function setIsClientAgent(bool $isClientAgent): static

@@ -79,6 +79,25 @@ final class ClientDeliveryAddressFlagApiTest extends WebTestCase
         self::assertFalse($this->listedAsMissingAddress($id), 'active delivery address: no longer listed as missing');
     }
 
+    /**
+     * vatExempt (no VAT on the company's orders) is set by administrators only and read
+     * by the webshop from /api/me (client.vatExempt) to word its totals.
+     */
+    public function testVatExemptIsSetByAdminsAndReadByTheShop(): void
+    {
+        $id = $this->company->getId();
+        $me = $this->request('GET', '/api/me', $this->member);
+        self::assertFalse($me['body']['client']['vatExempt'], 'a company pays VAT by default');
+
+        self::assertSame(403, $this->request('PATCH', '/api/v1/clients/' . $id, $this->member, ['vatExempt' => true])['status']);
+        $patched = $this->request('PATCH', '/api/v1/clients/' . $id, $this->admin, ['vatExempt' => true]);
+        self::assertSame(200, $patched['status'], json_encode($patched['body']));
+        self::assertTrue($patched['body']['vatExempt']);
+
+        self::assertTrue($this->request('GET', '/api/me', $this->member)['body']['client']['vatExempt']);
+        self::assertTrue($this->request('GET', '/api/v1/clients/' . $id, $this->member)['body']['vatExempt'], 'its own company');
+    }
+
     // --- helpers ------------------------------------------------------------
 
     private function meFlag(): ?bool
@@ -130,14 +149,21 @@ final class ClientDeliveryAddressFlagApiTest extends WebTestCase
         $this->em->flush();
     }
 
-    /** @return array{status:int, body:array<mixed>} */
-    private function request(string $method, string $url, User $as): array
+    /**
+     * @param array<string, mixed>|null $json a merge-patch body
+     * @return array{status:int, body:array<mixed>}
+     */
+    private function request(string $method, string $url, User $as, ?array $json = null): array
     {
         $token = self::getContainer()->get(JWTTokenManagerInterface::class)->create($as);
-        $this->client->request($method, $url, [], [], [
+        $server = [
             'HTTP_AUTHORIZATION' => 'Bearer ' . $token,
             'HTTP_ACCEPT' => 'application/ld+json',
-        ]);
+        ];
+        if ($json !== null) {
+            $server['CONTENT_TYPE'] = 'application/merge-patch+json';
+        }
+        $this->client->request($method, $url, [], [], $server, $json === null ? null : json_encode($json, JSON_THROW_ON_ERROR));
         $response = $this->client->getResponse();
         $body = json_decode($response->getContent() ?: 'null', true);
 

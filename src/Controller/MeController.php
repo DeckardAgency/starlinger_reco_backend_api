@@ -49,6 +49,8 @@ class MeController extends AbstractController
                 'isArchived' => $client->getIsArchived(),
                 'hasActiveDeliveryAddress' => $client->getHasActiveDeliveryAddress(),
                 'isClientAgent' => $client->getIsClientAgent(),
+                // No VAT on its orders: the shop then shows "Total value", not "without 20 % VAT".
+                'vatExempt' => $client->getVatExempt(),
                 // Budget strip: limit (null/0 = unlimited) and open payments (unpaid orders).
                 'purchaseLimit' => $client->getPurchaseLimit() === null ? null : (float) $client->getPurchaseLimit(),
                 'amountSpent' => (float) ($client->getAmountSpent() ?? 0),
