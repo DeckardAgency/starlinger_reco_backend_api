@@ -1127,6 +1127,8 @@ class ImportProductionDataCommand extends Command
                 'code' => $row['code'] ?? null,
                 'address' => $row['address'] ?? null,
                 'city' => $cityName,
+                // On city_entity, like the city name; DHL sends it as the sender's postcode.
+                'postal_code' => $city['postal_code'] ?? null,
                 'email' => $row['email'] ?? null,
                 'phone' => $row['phone'] ?? null,
                 'office_name' => $this->extractLocalizedName($row['office_name'] ?? null, '') ?: null,

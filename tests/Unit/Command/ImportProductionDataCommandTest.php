@@ -461,6 +461,21 @@ final class ImportProductionDataCommandTest extends TestCase
         self::assertSame(60.0, $order['total_amount'], 'the net items total is unchanged');
     }
 
+    /** DHL sends the warehouse's postcode as the sender's; the old shop keeps it on the city. */
+    public function testTheWarehouseGetsThePostcodeOfItsCity(): void
+    {
+        $this->givenLegacyShop([
+            'warehouse_entity' => [['id' => 5029, 'name' => 'Starlinger', 'city_id' => 9667, 'address' => 'Sonnenuhrgasse 4']],
+            'FROM city_entity' => [['id' => 9667, 'name' => 'WEISSENBACH', 'postal_code' => '2564', 'country_id' => 19]],
+        ]);
+        $this->step('buildLookupMaps', $this->legacy);
+
+        $this->step('importWarehouses', $this->legacy, $this->target, 'unused');
+
+        $warehouse = $this->written('warehouse')[5029];
+        self::assertSame(['2564', 'WEISSENBACH', 19], [$warehouse['postal_code'], $warehouse['city'], $warehouse['country_id']]);
+    }
+
     /**
      * An order_entity row as the old shop stores it.
      *
