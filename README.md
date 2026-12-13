@@ -98,6 +98,11 @@ live in separate repositories: the admin app and the customer webshop.
   php bin/console dbal:run-sql "SELECT username, COUNT(*) FROM user WHERE username IS NOT NULL AND TRIM(username) <> '' GROUP BY username HAVING COUNT(*) > 1"
   ```
 
+- `Version20261213140000` makes the two foreign keys of
+  `client_agent_managed_clients` delete a company's agent links with the
+  company, as mapped. Only a database whose table was built from the mapping
+  before it said so lacks this (the grafit test server); elsewhere nothing is
+  changed.
 - A change to an entity needs a migration in the same commit. The CI step
   "Check that the migrations built the mapped schema" fails otherwise.
 
