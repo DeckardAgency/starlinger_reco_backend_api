@@ -317,6 +317,40 @@ final class OrderMoneyDeliveryCostApiTest extends WebTestCase
         self::assertEquals($vat, $row['total_tax']);
     }
 
+    /**
+     * A company that pays no VAT (the old shop's 0 % tax type) gets 0 % on its lines and
+     * its delivery charge, and its printout says "Total value", not "without 20 % VAT".
+     */
+    public function testAVatExemptCompanyPaysNoVatOnItsLinesOrItsDelivery(): void
+    {
+        $company = $this->attached($this->customer)->getClient()->setVatExempt(true);
+        $address = $this->makeAddress($company, 'Exempt Street 1', $this->attached($this->country));
+        $product = $this->makeProduct('NOVAT', 100.0)->setWeight('7.5');
+        $this->em->flush();
+
+        $placed = $this->request('POST', '/api/v1/orders', $this->customer, [
+            'isDraft' => false,
+            'shippingAddressId' => $address->getId(),
+            'deliveryType' => '/api/v1/delivery_types/' . $this->packed->getId(),
+            'paymentType' => $this->placementTypes($this->em)['paymentType'],
+            'items' => [['product' => $this->iri($product), 'quantity' => 1]],
+        ]);
+
+        self::assertSame(201, $placed['status'], json_encode($placed['body']));
+        self::assertGreaterThanOrEqual(40.0, (float) $placed['body']['deliveryCost'], 'a delivery charge, without VAT');
+        self::assertEquals(0.0, $placed['body']['totalTax']);
+        self::assertEquals([0.0], array_map(static fn (array $item): float => (float) $item['taxPercent'], $placed['body']['items']));
+        self::assertEquals(100.0, $placed['body']['totalAmount'], 'the net amount does not change');
+
+        $this->em->clear();
+        $pdf = self::getContainer()->get('twig')->render('pdf/order.html.twig', [
+            'order' => $this->em->find(Order::class, $placed['body']['id']),
+            'generatedAt' => new \DateTime(),
+        ]);
+        self::assertStringContainsString('Total value:</span>', $pdf);
+        self::assertStringNotContainsString('% VAT', $pdf);
+    }
+
     public function testTheDeliveryChargeCountsAgainstThePurchaseLimit(): void
     {
         // 7.5 kg x 1.2 = 9 kg: 20.00 x 2.00 fuel = 40.00 delivery (no packaging rows in the test database)

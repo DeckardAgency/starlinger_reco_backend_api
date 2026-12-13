@@ -229,6 +229,22 @@ final class EmailNotificationHandlersTest extends KernelTestCase
         self::assertArrayHasKey($finance->getEmail(), $subjects);
     }
 
+    /** "without 20 % VAT" only for a company that pays VAT; a VAT-exempt one reads "Total value" (the old shop's wording abroad). */
+    public function testTheConfirmationMentionsVatOnlyForACompanyThatPaysIt(): void
+    {
+        $order = $this->makeOrder(Order::STATUS_NEW);
+        $this->orderCreatedHandler()(new OrderCreatedMessage((int) $order->getId()));
+        self::assertStringContainsString('Total value without 20 % VAT:', (string) $this->sentTo($this->customer->getEmail())->getHtmlBody());
+
+        $this->sent = [];
+        $this->company->setVatExempt(true);
+        $exempt = $this->makeOrder(Order::STATUS_NEW);
+        $this->orderCreatedHandler()(new OrderCreatedMessage((int) $exempt->getId()));
+        $confirmation = (string) $this->sentTo($this->customer->getEmail())->getHtmlBody();
+        self::assertStringContainsString('Total value:', $confirmation);
+        self::assertStringNotContainsString('% VAT', $confirmation);
+    }
+
     public function testOrderCreatedSendsNothingForDraftsOrUnknownOrders(): void
     {
         $draft = $this->makeOrder(Order::STATUS_DRAFT);
