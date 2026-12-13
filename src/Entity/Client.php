@@ -71,6 +71,8 @@ use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 #[ORM\Index(name: "idx_client_email", columns: ["email"])]
 class Client
 {
+    public const MAX_ORDER_CONFIRMATION_COPIES = 10;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column(type: 'integer')]
@@ -222,6 +224,48 @@ class Client
     #[Groups(['client:read', 'client:write'])]
     #[SerializedName('vatExempt')]
     private bool $vatExempt = false;
+
+    /**
+     * Addresses in CC of every order confirmation of this company (the old shop: its
+     * contacts flagged "order confirmation CC"). Status e-mails go to the person who
+     * ordered only. Other people's addresses, so administrators only: the property
+     * security keeps them out of what the company's own users, client agents
+     * (ManagedClientsController) and the webshop get, and ignores them on their writes.
+     *
+     * @var list<string>
+     */
+    #[ORM\Column(type: 'json')]
+    #[Groups(['client:read', 'client:write'])]
+    #[ApiProperty(security: "is_granted('ROLE_ADMIN')")]
+    #[Assert\Count(max: self::MAX_ORDER_CONFIRMATION_COPIES, maxMessage: 'At most {{ limit }} addresses.')]
+    #[Assert\All([
+        new Assert\Type('string'),
+        new Assert\NotBlank(),
+        new Assert\Length(max: 255),
+        new Assert\Email(message: 'This value is not a valid email address: {{ value }}'),
+    ])]
+    #[SerializedName('orderConfirmationCc')]
+    private array $orderConfirmationCc = [];
+
+    /**
+     * Addresses in BCC of every order confirmation of this company, not visible to the
+     * customer (the old shop: the contacts' support person). Administrators only, as
+     * orderConfirmationCc. The office copy (ORDER_CONFIRMATION_BCC) comes on top.
+     *
+     * @var list<string>
+     */
+    #[ORM\Column(type: 'json')]
+    #[Groups(['client:read', 'client:write'])]
+    #[ApiProperty(security: "is_granted('ROLE_ADMIN')")]
+    #[Assert\Count(max: self::MAX_ORDER_CONFIRMATION_COPIES, maxMessage: 'At most {{ limit }} addresses.')]
+    #[Assert\All([
+        new Assert\Type('string'),
+        new Assert\NotBlank(),
+        new Assert\Length(max: 255),
+        new Assert\Email(message: 'This value is not a valid email address: {{ value }}'),
+    ])]
+    #[SerializedName('orderConfirmationBcc')]
+    private array $orderConfirmationBcc = [];
 
     /**
      * Clients managed by this agent company (only relevant when isClientAgent = true)
@@ -629,6 +673,63 @@ class Client
         $this->vatExempt = $vatExempt;
 
         return $this;
+    }
+
+    /** @return list<string> */
+    public function getOrderConfirmationCc(): array
+    {
+        return $this->orderConfirmationCc;
+    }
+
+    /** @param array<mixed> $addresses trimmed, empty entries and duplicates (case-insensitive) dropped, case kept */
+    public function setOrderConfirmationCc(array $addresses): static
+    {
+        $this->orderConfirmationCc = self::normalizeAddressList($addresses);
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getOrderConfirmationBcc(): array
+    {
+        return $this->orderConfirmationBcc;
+    }
+
+    /** @param array<mixed> $addresses as setOrderConfirmationCc */
+    public function setOrderConfirmationBcc(array $addresses): static
+    {
+        $this->orderConfirmationBcc = self::normalizeAddressList($addresses);
+
+        return $this;
+    }
+
+    /**
+     * Trimmed, without empty entries, each address once (compared case-insensitively,
+     * the first spelling kept). Anything that is no string is kept as it is, so the
+     * validation rejects it instead of it disappearing.
+     *
+     * @param array<mixed> $addresses
+     * @return list<mixed>
+     */
+    private static function normalizeAddressList(array $addresses): array
+    {
+        $list = [];
+        $seen = [];
+        foreach ($addresses as $address) {
+            if (!is_string($address)) {
+                $list[] = $address;
+                continue;
+            }
+            $address = trim($address);
+            $key = mb_strtolower($address);
+            if ($address === '' || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $list[] = $address;
+        }
+
+        return $list;
     }
 
     public function setIsClientAgent(bool $isClientAgent): static
