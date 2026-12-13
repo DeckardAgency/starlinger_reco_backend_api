@@ -45,6 +45,15 @@ class OrderDhlShipmentController extends AbstractController
         return new JsonResponse($this->shipmentService->prefill($this->findOrder($id)));
     }
 
+    /** Re-quote for the packages entered in the booking modal; never books. */
+    #[Route('/api/v1/orders/{id}/dhl-shipment/rates', name: 'order_dhl_shipment_rates', methods: ['POST'], requirements: ['id' => '\d+'])]
+    public function rates(int $id, Request $request): JsonResponse
+    {
+        $this->findOrder($id);
+
+        return $this->handle(fn () => new JsonResponse($this->shipmentService->rates($this->requestData($request))));
+    }
+
     #[Route('/api/v1/orders/{id}/dhl-shipments', name: 'order_dhl_shipment_book', methods: ['POST'], requirements: ['id' => '\d+'])]
     public function book(int $id, Request $request): JsonResponse
     {

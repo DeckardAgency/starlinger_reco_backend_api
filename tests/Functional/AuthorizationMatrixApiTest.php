@@ -307,7 +307,8 @@ final class AuthorizationMatrixApiTest extends WebTestCase
         'order_erp_show' => ['GET', '/api/v1/orders/{order}/erp', null, self::READ_ADMIN],
         // Booking, pickup, cancelling and sending to the ERP call the carrier or the
         // middleware. An id that does not exist shows the access check without a call.
-        'order_dhl_shipment_book' => ['POST', '/api/v1/orders/999999999/dhl-shipments', [], [401, 403, 403, 401, 403, 404]],
+        'order_dhl_shipment_rates' => ['POST', '/api/v1/orders/999999999/dhl-shipment/rates', [], [401, 403, 403, 401, 403, 404]],
+        'order_dhl_shipment_book' =>['POST', '/api/v1/orders/999999999/dhl-shipments', [], [401, 403, 403, 401, 403, 404]],
         'dhl_shipment_pickup_book' => ['POST', '/api/v1/dhl_shipments/999999999/pickup', [], [401, 403, 403, 401, 403, 404]],
         'dhl_shipment_pickup_cancel' => ['DELETE', '/api/v1/dhl_shipments/999999999/pickup', null, [401, 403, 403, 401, 403, 404]],
         'dhl_shipment_cancel' => ['POST', '/api/v1/dhl_shipments/999999999/cancel', [], [401, 403, 403, 401, 403, 404]],

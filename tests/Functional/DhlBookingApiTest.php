@@ -269,6 +269,72 @@ final class DhlBookingApiTest extends WebTestCase
         self::assertSame(['net' => 1.0, 'grossFactor' => 1.0, 'proposed' => 1.0, 'linesWithoutWeight' => 0], self::numbers($body['weight']));
     }
 
+    public function testRatesQuoteTheEnteredPackagesAndNeverBook(): void
+    {
+        $order = $this->order($this->de);
+        $input = $this->bookingInput($order);
+        $input['packages'] = [
+            ['weight' => 3.2, 'length' => 40, 'width' => 30, 'height' => 20],
+            ['weight' => '1,3', 'length' => 50, 'width' => 10, 'height' => null],
+        ];
+        $this->queue('GET rates', ['products' => [
+            ['productCode' => 'W', 'productName' => 'ECONOMY SELECT', 'isCustomerAgreement' => false, 'totalPrice' => [['currencyType' => 'BILLC', 'priceCurrency' => 'EUR', 'price' => 21.5]]],
+            ['productCode' => 'U', 'productName' => 'EXPRESS WORLDWIDE', 'isCustomerAgreement' => false, 'totalPrice' => [['currencyType' => 'BILLC', 'priceCurrency' => 'EUR', 'price' => 58.4]]],
+        ]]);
+
+        $body = $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipment/rates", $input);
+
+        self::assertSame(200, $this->httpStatus(), json_encode($body));
+        self::assertSame(['W', 'U'], array_column($body['rates'], 'productCode'));
+        self::assertSame(58.4, $body['rates'][1]['price']);
+        self::assertNull($body['rateError']);
+        self::assertSame('U', $body['productCode'], 'The entered product is still offered');
+        self::assertCount(1, $this->dhlRequests, 'Only the rate quote, nothing booked');
+        $url = $this->lastRequest('GET rates')['url'];
+        // One piece: total weight, largest dimensions (GET /rates has no package list)
+        foreach (['weight=4.5&', 'length=50&', 'width=30&', 'height=20&', 'destinationPostalCode=10115'] as $part) {
+            self::assertStringContainsString($part, $url);
+        }
+
+        // A product DHL no longer offers falls back like prefill does
+        $this->queue('GET rates', ['products' => [
+            ['productCode' => 'W', 'productName' => 'ECONOMY SELECT', 'isCustomerAgreement' => false, 'totalPrice' => [['currencyType' => 'BILLC', 'priceCurrency' => 'EUR', 'price' => 21.5]]],
+        ]]);
+        $body = $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipment/rates", $input);
+        self::assertSame('W', $body['productCode']);
+    }
+
+    public function testRatesReportDhlErrorsAndRefuseIncompleteInput(): void
+    {
+        $order = $this->order($this->de);
+        $input = $this->bookingInput($order);
+        $this->queue('GET rates', [
+            'title' => 'Unprocessable Entity', 'status' => '422', 'detail' => 'Multiple problems found, see Additional Details',
+            'additionalDetails' => ['420505: The postal code is invalid for the destination.'],
+        ], 422);
+
+        $body = $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipment/rates", $input);
+
+        self::assertSame(200, $this->httpStatus(), json_encode($body));
+        self::assertSame([], $body['rates']);
+        self::assertStringContainsString('420505', (string) $body['rateError']);
+
+        $requestsBefore = count($this->dhlRequests);
+        $body = $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipment/rates", array_replace($input, [
+            'packages' => [['weight' => 2, 'length' => 10, 'width' => 10, 'height' => 10], ['weight' => 0]],
+        ]));
+        self::assertSame(422, $this->httpStatus());
+        self::assertSame('The shipment data is incomplete or invalid.', $body['message']);
+        self::assertSame(['Package 2: weight (kg) is required.'], $body['errors']);
+
+        $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipment/rates", array_replace($input, ['packages' => []]));
+        self::assertSame(422, $this->httpStatus());
+        self::assertCount($requestsBefore, $this->dhlRequests, 'Nothing is sent to DHL for invalid input');
+
+        $this->call('POST', "/api/v1/orders/{$order->getId()}/dhl-shipment/rates", $input, $this->customer);
+        self::assertSame(403, $this->httpStatus());
+    }
+
     public function testBookEuShipmentMovesOrderToReadyForShipment(): void
     {
         $order = $this->order($this->de, Order::STATUS_IN_PROCESS);

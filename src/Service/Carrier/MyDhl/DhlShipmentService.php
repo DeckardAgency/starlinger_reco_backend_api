@@ -23,6 +23,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
  * Books DHL Express shipments for orders (admin flow):
  *
  *  prefill()      everything the booking modal needs, pre-filled from the order
+ *  rates()        a new rate quote for the packages the admin entered
  *  book()         validate, MyDHL POST /shipments, store label/invoice, order "shipped"
  *  bookPickup()   courier pickup for a booked shipment (separate call, so a failed
  *                   pickup window never loses the shipment, unlike the legacy system's 5002/5003 errors)
@@ -139,6 +140,48 @@ class DhlShipmentService
         $prefill['issues'] = $this->validate($this->normalize($prefill), checkPackages: false);
 
         return $prefill;
+    }
+
+    /**
+     * A new rate quote for what the admin entered in the booking modal (packages,
+     * shipping date, addresses). Never books; DHL's failure is reported, not thrown.
+     *
+     * @param array $input the (possibly admin-edited) prefill structure
+     * @return array{rates: array, rateError: ?string, productCode: string} productCode:
+     *         the entered product if DHL still offers it, else the prefill fallback
+     * @throws DhlBookingException invalid input
+     */
+    public function rates(array $input): array
+    {
+        $data = $this->normalize($input);
+
+        $errors = [];
+        if (!$data['packages']) {
+            $errors[] = 'Add at least one package.';
+        }
+        foreach ($data['packages'] as $i => $p) {
+            if ($p['weight'] === null) {
+                $errors[] = sprintf('Package %d: weight (kg) is required.', $i + 1);
+            }
+        }
+        if (!$data['plannedShippingDate']) {
+            $errors[] = 'Shipping date is required.';
+        }
+        if ($data['receiver']['countryCode'] === '' || $data['receiver']['cityName'] === '') {
+            $errors[] = 'Receiver city and country are needed for a rate quote.';
+        }
+        if ($errors) {
+            throw DhlBookingException::invalid($errors);
+        }
+
+        $dutiable = $this->isCustomsDeclarable($data['shipper']['countryCode'], $data['receiver']['countryCode']);
+        [$rates, $rateError] = $this->quoteRates($data['shipper'], $data['receiver'], $dutiable, $data['plannedShippingDate'], $data['packages']);
+
+        return [
+            'rates' => $rates,
+            'rateError' => $rateError,
+            'productCode' => $this->offeredProductCode($data['productCode'], $rates),
+        ];
     }
 
     /**
