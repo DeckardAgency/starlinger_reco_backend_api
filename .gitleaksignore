@@ -1,0 +1,14 @@
+# Findings of the CI job "Secret scan (gitleaks)" that were read and are not secrets.
+# One fingerprint per line, exactly as the scan prints it: commit:file:rule:line.
+# Add a line only after reading the finding. A real secret is never listed here:
+# it is replaced on the server and removed from the code.
+
+# Made-up cart keys (UUIDs sent as "cartKey") in the checkout guard tests.
+d9576b680fa9c3ae1d2be26f536b3d508d19d58c:tests/Functional/CheckoutCartGuardsApiTest.php:generic-api-key:210
+d9576b680fa9c3ae1d2be26f536b3d508d19d58c:tests/Functional/CheckoutCartGuardsApiTest.php:generic-api-key:244
+d9576b680fa9c3ae1d2be26f536b3d508d19d58c:tests/Functional/CheckoutCartGuardsApiTest.php:generic-api-key:263
+d9576b680fa9c3ae1d2be26f536b3d508d19d58c:tests/Functional/CheckoutCartGuardsApiTest.php:generic-api-key:278
+
+# Symfony's development-only APP_SECRET from the framework recipe (.env.dev, first commit).
+# It is read only with APP_ENV=dev; a server sets its own value in .env.prod.local.
+2f85215ff0e3f1442315f4230e195b8b5e5e006b:.env.dev:generic-api-key:3

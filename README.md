@@ -197,6 +197,13 @@ CI (`.github/workflows/ci.yml`) runs the same steps against MySQL 8.4, plus
 `doctrine:schema:validate --skip-sync`, a secret scan and a check that no
 database dump is tracked.
 
+`composer audit` fails on a known vulnerability. An abandoned package is listed
+in its output but does not fail it (`config.audit.abandoned` in `composer.json`):
+`doctrine/common` is required by `api-platform/doctrine-common` and has no
+replacement. A finding of the secret scan that was read and is not a secret
+goes into `.gitleaksignore` with a line saying what it is; a real secret is
+replaced on the server and removed from the code instead.
+
 ## API basics
 
 - Resources are served under `/api/v1`.
