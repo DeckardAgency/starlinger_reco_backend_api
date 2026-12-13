@@ -1223,6 +1223,7 @@ class ImportProductionDataCommand extends Command
 
         $rows = [];
         $usedEmails = [];
+        $logins = []; // imported user_entity ids
         $nextId = 1;
         $adminsKept = [];
         $adminsDemoted = [];
@@ -1301,6 +1302,7 @@ class ImportProductionDataCommand extends Command
             ];
             $usedEmails[strtolower($email)] = true;
             $this->importedIds['user'][$userId] = true;
+            $logins[$userId] = true;
             if ($clientId !== null) {
                 $this->accountUserMap[$clientId] ??= $userId;
             }
@@ -1332,9 +1334,10 @@ class ImportProductionDataCommand extends Command
         foreach ($contacts as $row) {
             $accountId = isset($row['account_id']) ? (int) $row['account_id'] : null;
 
-            // A login's own contact is that login, never a second user.
+            // A login's own contact (live or deleted) is that login, never a second user.
             $loginId = (int) ($row['core_user_id'] ?? 0);
-            if ($loginId > 0 && isset($this->importedIds['user'][$loginId])) {
+            if (isset($logins[$loginId])) {
+                $this->contactUserMap[(int) $row['id']] ??= $loginId;
                 continue;
             }
             // Only contacts of imported companies: a user never points at a missing company
@@ -1958,10 +1961,15 @@ class ImportProductionDataCommand extends Command
             [ArrayParameterType::INTEGER]
         ), 'dispatched_at', 'order_id');
 
+        $placedByCompany = [];
         foreach ($source as $row) {
-            // Orders have account_id, not user_id; map via accountUserMap
             $accountId = isset($row['account_id']) ? (int) $row['account_id'] : null;
-            $userId = $this->accountUserMap[$accountId] ?? null;
+            // Who placed it: the order's own contact, as its login or the user made from it.
+            // A contact that became no user: the company's first user.
+            $userId = $this->contactUserMap[(int) ($row['contact_id'] ?? 0)] ?? null;
+            if ($userId === null && ($userId = $this->accountUserMap[$accountId] ?? null) !== null) {
+                $placedByCompany[] = (int) $row['id'];
+            }
 
             if (!$userId) {
                 // The legacy created_by username is not resolved to a user
@@ -2048,6 +2056,11 @@ class ImportProductionDataCommand extends Command
         if ($skippedNoUser > 0) {
             $this->io->warning(sprintf('Skipped %d orders with no mapped user', $skippedNoUser));
         }
+        $this->io->writeln(sprintf(
+            '  %d orders whose contact is no imported user, placed by their company\'s first user instead: %s',
+            count($placedByCompany),
+            implode(', ', $placedByCompany) ?: '-'
+        ));
 
         $this->io->writeln(sprintf('  Found %d orders', count($rows)));
         $this->io->writeln(sprintf(

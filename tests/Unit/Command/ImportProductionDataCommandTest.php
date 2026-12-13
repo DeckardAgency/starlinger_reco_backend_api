@@ -578,12 +578,44 @@ final class ImportProductionDataCommandTest extends TestCase
             array_intersect_key(array_column($users, 'phone_number', 'id'), [1 => 0, 3 => 0, 4 => 0, 9 => 0]),
             'the phone of its live contact'
         );
-        self::assertSame([11 => 1, 12 => 2, 14 => 4, 18 => 8, 19 => 9, 21 => 10], $this->property('contactUserMap'));
+        $contactUsers = $this->property('contactUserMap');
+        ksort($contactUsers);
+        self::assertSame(
+            [10 => 1, 11 => 1, 12 => 2, 13 => 3, 14 => 4, 15 => 5, 17 => 6, 18 => 8, 19 => 9, 21 => 10],
+            $contactUsers,
+            'every contact of a login (an order names its contact) and every contact made a user'
+        );
         self::assertSame([200 => 1, 100 => 2], $this->property('accountUserMap'), 'the first user of each company');
         self::assertStringContainsString('Admin rights (domains starlinger.com, grafit.net): 3 old admin logins keep them, 1 lose them and are imported inactive: 2', $this->printed());
         self::assertSame('starlinger.com,grafit.net', $this->command->getDefinition()->getOption('admin-domains')->getDefault());
         self::assertStringContainsString('4 logins have no live contact in a live company: no company, inactive unless admin: 3, 5, 6, 7', $this->printed());
         self::assertStringContainsString('Skipped 1 contacts whose e-mail another user already has: 16', $this->printed());
+    }
+
+    /**
+     * The order's own contact placed it (its login, or the user made from it), not the
+     * company's first user; a contact that became no user falls back to that, counted.
+     */
+    public function testAnOrderIsPlacedByItsOwnContact(): void
+    {
+        $this->givenLegacyShop([
+            'FROM order_state_entity' => [['id' => 3, 'state_code' => 'delivered']],
+            'SELECT * FROM order_entity' => [
+                $this->legacyOrder(234, ['order_state_id' => 3, 'contact_id' => 147099]),
+                $this->legacyOrder(265, ['order_state_id' => 3, 'contact_id' => 147137, 'account_id' => 318333]),
+                $this->legacyOrder(270, ['order_state_id' => 3, 'contact_id' => 147146]),
+            ],
+        ]);
+        $this->step('buildLookupMaps', $this->legacy);
+        $this->givenImported(['client' => [318319 => true, 318333 => true]], [
+            'contactUserMap' => [147099 => 11810, 147137 => 11837],
+            'accountUserMap' => [318319 => 11798, 318333 => 11836],
+        ]);
+
+        $this->step('importOrders', $this->legacy, $this->target, 'unused');
+
+        self::assertSame([234 => 11810, 265 => 11837, 270 => 11798], array_column($this->written('order'), 'user_id', 'id'));
+        self::assertStringContainsString("1 orders whose contact is no imported user, placed by their company's first user instead: 270", $this->printed());
     }
 
     /**
