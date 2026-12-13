@@ -363,6 +363,40 @@ final class ImportProductionDataCommandTest extends TestCase
         self::assertStringContainsString('Nothing was changed', $this->display($tester));
     }
 
+    /** The old shop's state history becomes the order's history, with who and when. */
+    public function testTheOrderHistoryComesFromTheStateHistoryWithWhoAndWhen(): void
+    {
+        $history = static fn (int $id, int $order, int $state, string $by): array => [
+            'id' => $id, 'order_id' => $order, 'order_state_id' => $state, 'created' => sprintf('2025-01-0%d 10:00:00', $id), 'created_by' => $by,
+        ];
+        $this->givenLegacyShop([
+            'FROM user_entity' => [['id' => 7, 'username' => 'Buyer@Example.test', 'email' => 'buyer@example.test'], ['id' => 8, 'username' => 'gone', 'email' => 'gone@example.test']],
+            'FROM order_state_entity' => [['id' => 1, 'state_code' => 'new'], ['id' => 8, 'state_code' => 'shipped'], ['id' => 9, 'state_code' => 'completed']],
+            'FROM order_state_history_entity' => [
+                $history(1, 50, 1, 'buyer@example.test'),
+                $history(2, 50, 1, 'BUYER@example.test'),
+                $history(3, 50, 8, 'system'),
+                $history(4, 50, 9, 'gone'),
+                $history(5, 51, 1, 'buyer@example.test'),
+            ],
+        ]);
+        $this->step('buildLookupMaps', $this->legacy);
+        (new \ReflectionProperty($this->command, 'importedIds'))->setValue($this->command, ['order' => [50 => true], 'user' => [7 => true]]);
+
+        $this->step('importOrderLogs', $this->legacy, $this->target, 'unused');
+
+        $logs = $this->written('order_log');
+        self::assertSame([1, 2, 3, 4], array_keys($logs), 'only the history of imported orders');
+        self::assertSame(
+            [['draft', 'new', 7], ['new', 'new', 7], ['new', 'shipped', null], ['shipped', 'delivered', null]],
+            array_map(static fn (array $log): array => [$log['previous_status'], $log['new_status'], $log['changed_by_id']], array_values($logs))
+        );
+        self::assertSame('2025-01-03 10:00:00', $logs[3]['created_at']);
+        self::assertSame(['source' => 'old shop', 'legacy_id' => 3, 'legacy_state' => 'shipped', 'changed_by' => 'system'], json_decode($logs[3]['metadata'], true));
+        self::assertSame('completed', json_decode($logs[4]['metadata'], true)['legacy_state']);
+        self::assertSame('gone', json_decode($logs[4]['metadata'], true)['changed_by'], 'a login that is not imported stays named');
+    }
+
     /**
      * The legacy shop as SQL fragment => rows (fetchAllAssociative) and SQL fragment =>
      * column (fetchFirstColumn); the first fragment the query contains wins, others

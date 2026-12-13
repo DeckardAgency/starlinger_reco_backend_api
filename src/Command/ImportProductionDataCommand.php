@@ -1840,6 +1840,15 @@ class ImportProductionDataCommand extends Command
             $this->io->note('dhl_parcel_entity not found in production, orders imported without tracking');
         }
 
+        // Dispatched = the first time the order entered the old shop's "shipped" state.
+        $shippedStates = array_keys($this->orderStateMap, Order::STATUS_SHIPPED, true);
+        $dispatchedAt = $shippedStates === [] ? [] : array_column($legacy->fetchAllAssociative(
+            'SELECT order_id, MIN(created) AS dispatched_at FROM order_state_history_entity
+             WHERE order_state_id IN (?) AND (entity_state_id = 1 OR entity_state_id IS NULL) GROUP BY order_id',
+            [$shippedStates],
+            [ArrayParameterType::INTEGER]
+        ), 'dispatched_at', 'order_id');
+
         foreach ($source as $row) {
             // Orders have account_id, not user_id; map via accountUserMap
             $accountId = isset($row['account_id']) ? (int) $row['account_id'] : null;
@@ -1912,6 +1921,7 @@ class ImportProductionDataCommand extends Command
                 'shipping_address' => $shippingAddr,
                 'billing_address' => $billingAddr,
                 'is_draft' => 0, // the old shop has no draft orders (its carts are quotes)
+                'dispatched_at' => $this->legacyDateTime($dispatchedAt[$row['id']] ?? null),
                 'tracking_number' => $trackingMap[(int) $row['id']] ?? null,
                 'tracking_carrier' => isset($trackingMap[(int) $row['id']]) ? 'dhl' : null,
                 'tracking_url' => isset($trackingMap[(int) $row['id']])
@@ -1986,41 +1996,64 @@ class ImportProductionDataCommand extends Command
         $this->stats['OrderItem'] = count($rows);
     }
 
+    /**
+     * The order history: order_state_history_entity, one row per state an order entered,
+     * imported as order_log (what the admin and the webshop show as the order's history).
+     * The first entry reads "draft -> new", as the webshop logs a placed order. The person
+     * is the imported login whose username wrote the row; "system" and other names that
+     * are no imported login stay in metadata.changed_by.
+     */
     private function importOrderLogs(Connection $legacy, Connection $conn, string $defaultPassword): void
     {
-        $this->io->section('Importing OrderLogs');
+        $this->io->section('Importing order history (order_state_history_entity)');
 
-        // Order logs might not exist in legacy, so check first
-        try {
-            $source = $legacy->fetchAllAssociative('SELECT * FROM order_log_entity');
-        } catch (\Exception $e) {
-            $this->io->note('order_log_entity not found in production, skipping');
-            $this->stats['OrderLog'] = 0;
-            return;
+        $userOfName = [];
+        foreach ($legacy->fetchAllAssociative('SELECT id, username, email FROM user_entity') as $user) {
+            if (isset($this->importedIds['user'][(int) $user['id']])) {
+                foreach ([$user['email'], $user['username']] as $name) {
+                    if (is_string($name) && trim($name) !== '') {
+                        $userOfName[strtolower(trim($name))] = (int) $user['id'];
+                    }
+                }
+            }
         }
+        $stateCodes = array_column($legacy->fetchAllAssociative('SELECT id, state_code FROM order_state_entity'), 'state_code', 'id');
 
         $rows = [];
+        $lastStatus = [];
+        $source = $legacy->fetchAllAssociative(
+            'SELECT id, order_id, order_state_id, created, created_by FROM order_state_history_entity
+             WHERE (entity_state_id = 1 OR entity_state_id IS NULL) AND order_id IS NOT NULL ORDER BY order_id, id'
+        );
         foreach ($source as $row) {
-            $orderId = isset($row['order_id']) ? (int) $row['order_id'] : null;
-            if (!$orderId) continue;
-
-            if ($this->storeFilter && !isset($this->importedIds['order'][$orderId])) {
+            $orderId = (int) $row['order_id'];
+            if (!isset($this->importedIds['order'][$orderId])) {
                 continue;
             }
+            // Every state an imported order's history uses is mapped (buildLookupMaps).
+            $status = $this->orderStateMap[(int) $row['order_state_id']];
+            $by = trim((string) $row['created_by']);
+            $changedBy = $userOfName[strtolower($by)] ?? null;
 
             $rows[] = [
                 'id' => (int) $row['id'],
                 'order_id' => $orderId,
-                'changed_by_id' => isset($row['changed_by_id']) ? (int) $row['changed_by_id'] : null,
-                'previous_status' => $row['previous_status'] ?? '',
-                'new_status' => $row['new_status'] ?? '',
-                'comment' => $row['comment'] ?? null,
-                'metadata' => !empty($row['metadata']) ? $row['metadata'] : null,
-                'created_at' => $row['created'] ?? $row['created_at'] ?? date('Y-m-d H:i:s'),
+                'changed_by_id' => $changedBy,
+                'previous_status' => $lastStatus[$orderId] ?? Order::STATUS_DRAFT,
+                'new_status' => $status,
+                'comment' => null,
+                'metadata' => json_encode(array_filter([
+                    'source' => 'old shop',
+                    'legacy_id' => (int) $row['id'],
+                    'legacy_state' => $stateCodes[$row['order_state_id']] ?? null,
+                    'changed_by' => $changedBy === null && $by !== '' ? $by : null,
+                ], static fn (mixed $value): bool => $value !== null)),
+                'created_at' => $this->legacyDateTime($row['created']) ?? date('Y-m-d H:i:s'),
             ];
+            $lastStatus[$orderId] = $status;
         }
 
-        $this->io->writeln(sprintf('  Found %d order logs (filtered)', count($rows)));
+        $this->io->writeln(sprintf('  Found %d history entries for %d orders', count($rows), count($lastStatus)));
         $this->importBatch($conn, 'order_log', $rows);
         $this->resetAutoIncrement($conn, 'order_log');
         $this->stats['OrderLog'] = count($rows);
