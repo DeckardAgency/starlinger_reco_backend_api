@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Functional;
 
 use App\Command\ErpCompareLegacyCommand;
+use App\Command\ImportProductionDataCommand;
 use App\Entity\Client;
 use App\Entity\DeliveryType;
 use App\Entity\Order;
@@ -17,6 +18,7 @@ use App\Message\SendOrderToErpMessage;
 use App\MessageHandler\OrderConfirmationMailMessageHandler;
 use App\MessageHandler\OrderStatusChangedMessageHandler;
 use App\MessageHandler\SendOrderToErpMessageHandler;
+use App\Repository\OrderRepository;
 use App\Service\DeliveryCostCalculator;
 use App\Service\Vat;
 use App\Service\Erp\ErpClient;
@@ -526,6 +528,37 @@ final class ErpIntegrationApiTest extends WebTestCase
         self::assertStringContainsString('Webshop-lite-Dev-00066', $output);
         self::assertStringNotContainsString('Webshop-lite-Dev-00062', $output);
         self::assertSame([], $this->requests);
+    }
+
+    /**
+     * The import gives orders the old shop already sent to abas this state (they arrive
+     * with no ERP state, which a click would send a second time). Neither a person, nor
+     * the worker, nor the catch-up sends it again, and the confirmation check does not
+     * ask the middleware about it, even sent today.
+     */
+    public function testAnOrderTheOldShopAlreadySentIsNeitherSentAgainNorPolled(): void
+    {
+        $order = $this->sentOrder('Webshop-lite-Prod-00004');
+        $this->em->getConnection()->executeStatement(
+            'UPDATE `order` SET erp_status = :s WHERE id = :id',
+            ['s' => ImportProductionDataCommand::ERP_STATUS_OF_SENT_ORDERS, 'id' => $order->getId()]
+        );
+
+        $this->client->request('GET', '/api/v1/orders/' . $order->getId() . '/erp', [], [], $this->headers($this->admin));
+        self::assertFalse($this->json()['canSend'], 'no "Send to ERP" button');
+        $this->client->request('POST', '/api/v1/orders/' . $order->getId() . '/erp/send', [], [], $this->headers($this->admin));
+        self::assertSame(409, $this->httpStatus());
+
+        $this->runWorker($order);
+        $this->em->clear();
+        self::assertNotContains($order->getId(), array_map(
+            static fn (Order $waiting): ?int => $waiting->getId(),
+            self::getContainer()->get(OrderRepository::class)->findWaitingForErp(20, 50)
+        ), 'the catch-up (app:erp:send-pending) does not pick it up');
+
+        self::assertStringContainsString('No order is waiting', $this->fetchConfirmations());
+        self::assertSame([], $this->requests, 'the middleware is never called');
+        self::assertSame(Order::ERP_CONFIRMED, $this->reload($order)->getErpStatus());
     }
 
     public function testOnlyStaffChangeOrderStatuses(): void

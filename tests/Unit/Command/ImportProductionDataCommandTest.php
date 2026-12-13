@@ -398,6 +398,67 @@ final class ImportProductionDataCommandTest extends TestCase
     }
 
     /**
+     * An order the old shop sent to abas gets a final ERP state (a NULL state can be sent
+     * again); its state comes from the state code and it was dispatched when it first
+     * entered "shipped".
+     */
+    public function testImportedOrdersKeepTheirAbasHandoffStateAndDispatchDate(): void
+    {
+        $this->givenLegacyShop([
+            'FROM order_state_entity' => [['id' => 3, 'state_code' => 'delivered'], ['id' => 8, 'state_code' => 'shipped'], ['id' => 9, 'state_code' => 'completed']],
+            'SELECT * FROM order_entity' => [
+                $this->legacyOrder(234, ['order_state_id' => 3, 'sent_to_erp' => 1, 'remote_code' => 'Webshop-lite-Prod-00004', 'date_sent_to_erp' => '2024-10-10 14:16:03']),
+                $this->legacyOrder(298, ['order_state_id' => 9, 'sent_to_erp' => 1, 'remote_code' => 'Webshop-lite-Prod-00068', 'date_sent_to_erp' => '2026-10-30 12:01:40']),
+                $this->legacyOrder(301, ['order_state_id' => 3, 'sent_to_erp' => 0]),
+            ],
+            'FROM order_document_entity' => [['order_id' => 234, 'confirmed_at' => '2024-10-10 14:20:00']],
+            'FROM order_state_history_entity' => [['order_id' => 234, 'dispatched_at' => '2024-10-12 09:00:00']],
+        ]);
+        $this->step('buildLookupMaps', $this->legacy);
+        $this->givenImported(['client' => [318319 => true]], ['accountUserMap' => [318319 => 11810]]);
+
+        $this->step('importOrders', $this->legacy, $this->target, 'unused');
+
+        $orders = $this->written('order');
+        self::assertSame(['delivered', 'delivered', 'delivered'], array_column($orders, 'status'), 'completed is final: delivered');
+        self::assertSame([ImportProductionDataCommand::ERP_STATUS_OF_SENT_ORDERS, 'confirmed', null], array_column($orders, 'erp_status'));
+        self::assertSame(['2024-10-10 14:20:00', null, null], array_column($orders, 'erp_confirmed_at'));
+        self::assertSame(['2024-10-12 09:00:00', null, null], array_column($orders, 'dispatched_at'));
+        self::assertStringContainsString('2 of them were sent to abas by the old shop: ERP state "confirmed", never sent again', $this->printed());
+    }
+
+    /**
+     * An order_entity row as the old shop stores it.
+     *
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private function legacyOrder(int $id, array $overrides = []): array
+    {
+        return $overrides + [
+            'id' => $id, 'entity_state_id' => 1, 'increment_id' => (string) (4000000 + $id - 230), 'account_id' => 318319,
+            'contact_id' => null, 'order_state_id' => 1, 'sent_to_erp' => 0, 'remote_code' => null, 'date_sent_to_erp' => null,
+            'base_price_items_without_tax' => '50.0000', 'base_price_delivery_without_tax' => '0.0000', 'base_price_tax' => '10.0000',
+            'base_price_discount' => '0.0000', 'currency_id' => null, 'created' => '2024-10-10 13:32:33', 'modified' => '2024-10-14 12:49:03',
+        ];
+    }
+
+    /**
+     * What earlier import steps left on the command.
+     *
+     * @param array<string, array<int, true>> $importedIds
+     * @param array<string, mixed> $properties
+     */
+    private function givenImported(array $importedIds, array $properties = []): void
+    {
+        $this->step('isLive', []); // creates the command
+        (new \ReflectionProperty($this->command, 'importedIds'))->setValue($this->command, $importedIds);
+        foreach ($properties as $name => $value) {
+            (new \ReflectionProperty($this->command, $name))->setValue($this->command, $value);
+        }
+    }
+
+    /**
      * The legacy shop as SQL fragment => rows (fetchAllAssociative) and SQL fragment =>
      * column (fetchFirstColumn); the first fragment the query contains wins, others
      * return nothing. The target records inserts, updates and statements.

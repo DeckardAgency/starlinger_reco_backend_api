@@ -71,6 +71,15 @@ class ImportProductionDataCommand extends Command
         'shipped' => Order::STATUS_SHIPPED,
     ];
 
+    /**
+     * The ERP state of an order the old shop already sent to abas (sent_to_erp = 1): a
+     * final state. A NULL state can be sent by hand (OrderErpController::state, canSend)
+     * and would be a second abas order; "confirmed" is in no list the manual send
+     * (ErpOrderSender::CLAIMABLE_MANUALLY), the catch-up (OrderRepository::findWaitingForErp)
+     * or the confirmation fetch (ErpFetchConfirmationsCommand::WAITING) acts on.
+     */
+    public const ERP_STATUS_OF_SENT_ORDERS = Order::ERP_CONFIRMED;
+
     /** product_type_id of configurable products in the old shop (CrmConstants::PRODUCT_TYPE_CONFIGURABLE); never discounted. */
     private const LEGACY_PRODUCT_TYPE_CONFIGURABLE = 2;
 
@@ -1840,6 +1849,12 @@ class ImportProductionDataCommand extends Command
             $this->io->note('dhl_parcel_entity not found in production, orders imported without tracking');
         }
 
+        // When abas's order confirmation (the "cupo" PDF) first reached the old shop.
+        $confirmedAt = array_column($legacy->fetchAllAssociative(
+            "SELECT order_id, MIN(created) AS confirmed_at FROM order_document_entity
+             WHERE file_source = 'cupo' AND (entity_state_id = 1 OR entity_state_id IS NULL) GROUP BY order_id"
+        ), 'confirmed_at', 'order_id');
+
         // Dispatched = the first time the order entered the old shop's "shipped" state.
         $shippedStates = array_keys($this->orderStateMap, Order::STATUS_SHIPPED, true);
         $dispatchedAt = $shippedStates === [] ? [] : array_column($legacy->fetchAllAssociative(
@@ -1916,6 +1931,9 @@ class ImportProductionDataCommand extends Command
                 'customer_reference' => null,
                 'erp_reference' => isset($row['remote_code']) && trim((string) $row['remote_code']) !== '' ? trim((string) $row['remote_code']) : null,
                 'erp_sent_at' => !empty($row['date_sent_to_erp']) ? $row['date_sent_to_erp'] : null,
+                // Sent by the old shop: never again (see ERP_STATUS_OF_SENT_ORDERS). Not sent: NULL, as a new order.
+                'erp_status' => $this->toBool($row['sent_to_erp'] ?? 0) ? self::ERP_STATUS_OF_SENT_ORDERS : null,
+                'erp_confirmed_at' => $this->toBool($row['sent_to_erp'] ?? 0) ? $this->legacyDateTime($confirmedAt[$row['id']] ?? null) : null,
                 'currency' => !empty($row['currency_id']) ? ($this->currencyMap[(int) $row['currency_id']] ?? 'EUR') : 'EUR',
                 'currency_rate' => !empty($row['currency_rate']) ? (float) $row['currency_rate'] : 1.0,
                 'shipping_address' => $shippingAddr,
@@ -1938,6 +1956,11 @@ class ImportProductionDataCommand extends Command
         }
 
         $this->io->writeln(sprintf('  Found %d orders', count($rows)));
+        $this->io->writeln(sprintf(
+            '  %d of them were sent to abas by the old shop: ERP state "%s", never sent again',
+            count(array_filter($rows, static fn (array $order): bool => $order['erp_status'] !== null)),
+            self::ERP_STATUS_OF_SENT_ORDERS
+        ));
         $this->importBatch($conn, '`order`', $rows);
         $this->resetAutoIncrement($conn, '`order`');
         $this->stats['Order'] = count($rows);
