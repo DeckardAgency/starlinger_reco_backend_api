@@ -1861,6 +1861,7 @@ class ImportProductionDataCommand extends Command
                 }
                 if ($this->dryRun) {
                     ++$imported;
+                    $featured += (int) ($row === $main);
                     continue;
                 }
                 try {
