@@ -4,6 +4,7 @@ namespace App\Command;
 
 use App\Command\Support\FixturePassword;
 use App\Enum\ProductLinkRelationType;
+use App\Entity\Order;
 use App\Entity\OrderDocument;
 use App\Service\OpenPayments;
 use App\Service\OrderDocumentStorage;
@@ -52,6 +53,23 @@ class ImportProductionDataCommand extends Command
 
     /** Legacy tables that must be readable and hold rows before anything is emptied. */
     private const LEGACY_CORE_TABLES = ['account_entity', 'user_entity', 'country_entity', 'product_entity', 'order_entity'];
+
+    /**
+     * The old shop's order states (order_state_entity.state_code) and their RECO status.
+     * "completed" and "partially_delivered" are final states there: delivered here.
+     */
+    private const LEGACY_ORDER_STATES = [
+        'new' => Order::STATUS_NEW,
+        'in_process' => Order::STATUS_IN_PROCESS,
+        'delivered' => Order::STATUS_DELIVERED,
+        'completed' => Order::STATUS_DELIVERED,
+        'partially_delivered' => Order::STATUS_DELIVERED,
+        'canceled' => Order::STATUS_CANCELED,
+        'reversal' => Order::STATUS_REVERSAL,
+        'waiting_for_payment' => Order::STATUS_WAITING_FOR_PAYMENT,
+        'ready_to_ship' => Order::STATUS_READY_FOR_SHIPMENT,
+        'shipped' => Order::STATUS_SHIPPED,
+    ];
 
     /** product_type_id of configurable products in the old shop (CrmConstants::PRODUCT_TYPE_CONFIGURABLE); never discounted. */
     private const LEGACY_PRODUCT_TYPE_CONFIGURABLE = 2;
@@ -323,15 +341,33 @@ class ImportProductionDataCommand extends Command
             $this->io->warning('Could not build tax type map: ' . $e->getMessage());
         }
 
-        // Order state map: id to status string
-        try {
-            $states = $legacy->fetchAllAssociative('SELECT id, name FROM order_state_entity');
-            foreach ($states as $row) {
-                $this->orderStateMap[(int) $row['id']] = $this->mapOrderState($row['name']);
+        // Order state map: legacy state id => RECO status, by the old shop's state_code.
+        // An order or history entry in a state without a mapping ends the run here,
+        // before anything is emptied: it must never quietly become "new".
+        $unmapped = [];
+        foreach ($legacy->fetchAllAssociative('SELECT id, state_code FROM order_state_entity') as $row) {
+            $status = self::LEGACY_ORDER_STATES[strtolower(trim((string) $row['state_code']))] ?? null;
+            if ($status === null) {
+                $unmapped[(int) $row['id']] = (string) $row['state_code'];
+                continue;
             }
-            $this->io->writeln(sprintf('  Order state map: %d entries', count($this->orderStateMap)));
-        } catch (\Exception $e) {
-            $this->io->warning('Could not build order state map: ' . $e->getMessage());
+            $this->orderStateMap[(int) $row['id']] = $status;
+        }
+        $usedStates = array_map('intval', $legacy->fetchFirstColumn(
+            'SELECT DISTINCT o.order_state_id FROM order_entity o WHERE o.entity_state_id = 1 OR o.entity_state_id IS NULL
+             UNION SELECT DISTINCT h.order_state_id FROM order_state_history_entity h JOIN order_entity o ON o.id = h.order_id
+             WHERE (o.entity_state_id = 1 OR o.entity_state_id IS NULL) AND (h.entity_state_id = 1 OR h.entity_state_id IS NULL)'
+        ));
+        $missing = array_diff($usedStates, array_keys($this->orderStateMap));
+        if ($missing !== []) {
+            throw new \RuntimeException(sprintf(
+                'Orders of the old shop are in states the import cannot map (%s). Add them to LEGACY_ORDER_STATES. Nothing was changed.',
+                implode(', ', array_map(static fn (int $id): string => sprintf('%d "%s"', $id, $unmapped[$id] ?? 'unknown state'), $missing))
+            ));
+        }
+        $this->io->writeln(sprintf('  Order state map: %d entries', count($this->orderStateMap)));
+        if ($unmapped !== []) {
+            $this->io->writeln(sprintf('  Order states without a mapping, used by no imported order: %s', implode(', ', $unmapped)));
         }
 
         // City map: load only the cities referenced by addresses and warehouses (city_entity has 2.8M rows)
@@ -371,24 +407,6 @@ class ImportProductionDataCommand extends Command
         } catch (\Exception $e) {
             $this->io->warning('Could not build city map: ' . $e->getMessage());
         }
-    }
-
-    private function mapOrderState(string $name): string
-    {
-        $name = strtolower(trim($name));
-        return match (true) {
-            str_contains($name, 'draft') => 'draft',
-            str_contains($name, 'new') => 'new',
-            str_contains($name, 'process') => 'in_process',
-            str_contains($name, 'deliver') => 'delivered',
-            str_contains($name, 'cancel') => 'canceled',
-            str_contains($name, 'reversal') => 'reversal',
-            str_contains($name, 'paid') => 'paid',
-            str_contains($name, 'waiting'), str_contains($name, 'payment') => 'waiting_for_payment',
-            str_contains($name, 'ready'), str_contains($name, 'shipment') => 'ready_for_shipment',
-            str_contains($name, 'ship'), str_contains($name, 'dispatch'), str_contains($name, 'sent') => 'shipped',
-            default => 'new',
-        };
     }
 
     private function matchesStoreFilter(?string $showOnStore): bool
@@ -1833,10 +1851,8 @@ class ImportProductionDataCommand extends Command
                 continue; // Can't create order without user (FK constraint)
             }
 
-            $status = 'pending';
-            if (isset($row['order_state_id'])) {
-                $status = $this->orderStateMap[(int) $row['order_state_id']] ?? 'pending';
-            }
+            // Every state a live order uses is mapped (buildLookupMaps).
+            $status = $this->orderStateMap[(int) $row['order_state_id']];
 
             // Compose "street, city", the app's canonical order-address format;
             // the admin UI matches order addresses against client addresses by street AND city
@@ -1895,7 +1911,7 @@ class ImportProductionDataCommand extends Command
                 'currency_rate' => !empty($row['currency_rate']) ? (float) $row['currency_rate'] : 1.0,
                 'shipping_address' => $shippingAddr,
                 'billing_address' => $billingAddr,
-                'is_draft' => (int) ($status === 'draft'),
+                'is_draft' => 0, // the old shop has no draft orders (its carts are quotes)
                 'tracking_number' => $trackingMap[(int) $row['id']] ?? null,
                 'tracking_carrier' => isset($trackingMap[(int) $row['id']]) ? 'dhl' : null,
                 'tracking_url' => isset($trackingMap[(int) $row['id']])

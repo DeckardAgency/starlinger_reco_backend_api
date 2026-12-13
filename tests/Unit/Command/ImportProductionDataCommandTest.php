@@ -29,6 +29,10 @@ final class ImportProductionDataCommandTest extends TestCase
 {
     private Connection&MockObject $target;
     private Connection&MockObject $legacy;
+    private ImportProductionDataCommand $command;
+    private BufferedOutput $buffer;
+    /** @var array<string, list<mixed>> */
+    private array $written = [];
 
     protected function setUp(): void
     {
@@ -220,6 +224,9 @@ final class ImportProductionDataCommandTest extends TestCase
             if (str_contains($sql, 'FROM discount_catalog_entity')) {
                 return [105, 107, 111];
             }
+            if (str_contains($sql, 'order_state_id')) {
+                return []; // no orders
+            }
             $ruleQueries[] = $sql;
 
             return str_contains($sql, 'configuration_option IN (3716)') ? [1, 2] : [];
@@ -316,6 +323,114 @@ final class ImportProductionDataCommandTest extends TestCase
             'created' => '2024-02-29 14:50:26',
             'modified' => '2024-02-29 14:50:26',
         ];
+    }
+
+    public function testOrderStatesAreMappedByTheirCodeNotTheirName(): void
+    {
+        $this->givenLegacyShop([
+            'FROM order_state_entity' => [
+                ['id' => 1, 'name' => 'New', 'state_code' => 'new'],
+                ['id' => 7, 'name' => 'Ready for shipment', 'state_code' => 'ready_to_ship'],
+                ['id' => 9, 'name' => 'Completed', 'state_code' => 'completed'],
+                ['id' => 10, 'name' => 'Djelomicno isporuceno', 'state_code' => 'partially_delivered'],
+                ['id' => 12, 'name' => 'Archived', 'state_code' => 'archived'],
+            ],
+        ], ['order_state_id' => [1, 9]]);
+
+        $this->step('buildLookupMaps', $this->legacy);
+
+        self::assertSame(
+            [1 => 'new', 7 => 'ready_for_shipment', 9 => 'delivered', 10 => 'delivered'],
+            $this->property('orderStateMap'),
+            'completed and partially delivered are final in the old shop: delivered'
+        );
+        self::assertStringContainsString('Order states without a mapping, used by no imported order: archived', $this->printed());
+    }
+
+    public function testAnOrderInAStateWithoutMappingEndsTheRunBeforeAnythingIsEmptied(): void
+    {
+        $this->legacy->method('fetchOne')->willReturn('1');
+        $this->givenLegacyShop(
+            ['FROM order_state_entity' => [['id' => 1, 'state_code' => 'new'], ['id' => 11, 'state_code' => 'on_hold']]],
+            ['order_state_id' => [1, 11]]
+        );
+        $this->target->expects(self::never())->method('executeStatement');
+
+        $tester = $this->tester('dev');
+
+        self::assertSame(Command::FAILURE, $tester->execute(['--force' => true], ['interactive' => false]));
+        self::assertStringContainsString('in states the import cannot map (11 "on_hold")', $this->display($tester));
+        self::assertStringContainsString('Nothing was changed', $this->display($tester));
+    }
+
+    /**
+     * The legacy shop as SQL fragment => rows (fetchAllAssociative) and SQL fragment =>
+     * column (fetchFirstColumn); the first fragment the query contains wins, others
+     * return nothing. The target records inserts, updates and statements.
+     *
+     * @param array<string, list<array<string, mixed>>> $rows
+     * @param array<string, list<mixed>> $columns
+     */
+    private function givenLegacyShop(array $rows, array $columns = []): void
+    {
+        $pick = static function (array $results, string $sql): array {
+            foreach ($results as $fragment => $result) {
+                if (str_contains($sql, $fragment)) {
+                    return $result;
+                }
+            }
+
+            return [];
+        };
+        $this->legacy->method('fetchAllAssociative')->willReturnCallback(static fn (string $sql): array => $pick($rows, $sql));
+        $this->legacy->method('fetchFirstColumn')->willReturnCallback(static fn (string $sql): array => $pick($columns, $sql));
+        $this->target->method('insert')->willReturnCallback(function (string $table, array $row): int {
+            $this->written[trim($table, '`')][] = $row;
+
+            return 1;
+        });
+        $this->target->method('update')->willReturnCallback(function (string $table, array $data, array $criteria): int {
+            $this->written['update ' . trim($table, '`')][] = [$data, $criteria];
+
+            return 1;
+        });
+        $this->target->method('executeStatement')->willReturnCallback(function (string $sql, array $params = []): int {
+            $this->written['statements'][] = [$sql, $params];
+
+            return 0;
+        });
+    }
+
+    /** Runs one private step of the import on the command under test. */
+    private function step(string $method, mixed ...$arguments): mixed
+    {
+        if (!isset($this->command)) {
+            $this->command = $this->command('dev');
+            $this->buffer = new BufferedOutput();
+            (new \ReflectionProperty($this->command, 'io'))->setValue($this->command, new SymfonyStyle(new ArrayInput([]), $this->buffer));
+        }
+
+        return (new \ReflectionMethod($this->command, $method))->invoke($this->command, ...$arguments);
+    }
+
+    private function property(string $name): mixed
+    {
+        return (new \ReflectionProperty($this->command, $name))->getValue($this->command);
+    }
+
+    private function printed(): string
+    {
+        return (string) preg_replace('/\s+/', ' ', $this->buffer->fetch());
+    }
+
+    /**
+     * Rows written to a table, keyed by id.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function written(string $table): array
+    {
+        return array_column($this->written[$table] ?? [], null, 'id');
     }
 
     /** The console wraps long messages; compare on single spaces. */
