@@ -1054,6 +1054,7 @@ class ImportProductionDataCommand extends Command
         $rows = [];
         $withoutAbasNumber = [];
         $notCustomers = [];
+        $vatExemptCompanies = [];
 
         foreach ($source as $row) {
             $id = (int) $row['id'];
@@ -1070,6 +1071,12 @@ class ImportProductionDataCommand extends Command
             }
             if (!$isCustomer) {
                 $notCustomers[] = $id;
+            }
+            // The old shop taxes a company with a tax type at that type's rate, items and
+            // delivery alike (resolveQuoteItemTaxPercent, getDeliveryTaxPercent): 0 % = no VAT.
+            $vatExempt = !empty($row['tax_type_id']) && ($this->taxTypeMap[(int) $row['tax_type_id']] ?? null) === 0.0;
+            if ($vatExempt) {
+                $vatExemptCompanies[] = $id;
             }
 
             $rows[] = [
@@ -1090,6 +1097,7 @@ class ImportProductionDataCommand extends Command
                 'max_active_users' => null,
                 'is_active' => (int) ($this->toBool($row['is_active'] ?? 1) && $isCustomer),
                 'is_archived' => 0,
+                'vat_exempt' => (int) $vatExempt,
                 'created_at' => $row['created'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $row['modified'] ?? date('Y-m-d H:i:s'),
             ];
@@ -1103,6 +1111,7 @@ class ImportProductionDataCommand extends Command
             count($notCustomers),
             implode(', ', $notCustomers) ?: '-'
         ));
+        $this->io->writeln(sprintf('  %d pay no VAT (tax type at 0 %%): %s', count($vatExemptCompanies), implode(', ', $vatExemptCompanies) ?: '-'));
         $this->importBatch($conn, 'client', $rows);
         $this->resetAutoIncrement($conn, 'client');
         $this->stats['Client'] = count($rows);
