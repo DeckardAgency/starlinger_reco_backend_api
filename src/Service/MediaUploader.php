@@ -7,6 +7,7 @@ namespace App\Service;
 use App\Entity\MediaItem;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\String\Slugger\SluggerInterface;
@@ -70,6 +71,55 @@ final class MediaUploader
             throw new BadRequestHttpException($file->getErrorMessage());
         }
 
+        [$directory, $filename, $mimeType, $size] = $this->target($file, $file->getClientOriginalName(), $maxBytes, $allowedMimeTypes, $subdirectory, $private);
+
+        try {
+            $file->move($directory, $filename);
+        } catch (\Exception $e) {
+            throw new BadRequestHttpException('Failed to upload file: ' . $e->getMessage(), $e);
+        }
+
+        return $this->mediaItem($filename, $mimeType, $size, $subdirectory, $private);
+    }
+
+    /**
+     * Stores a copy of a file on disk (an import), with the same checks and the same kind
+     * of name as an upload; the source file stays where it is.
+     *
+     * @param string[] $allowedMimeTypes
+     *
+     * @return MediaItem not persisted; the caller attaches and stores it
+     *
+     * @throws BadRequestHttpException when the file is refused or cannot be stored
+     */
+    public function storeCopy(string $path, int $maxBytes, array $allowedMimeTypes, string $subdirectory = ''): MediaItem
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            throw new BadRequestHttpException(sprintf('File "%s" cannot be read', basename($path)));
+        }
+
+        $file = new File($path);
+        [$directory, $filename, $mimeType, $size] = $this->target($file, $file->getFilename(), $maxBytes, $allowedMimeTypes, $subdirectory, false);
+
+        try {
+            (new Filesystem())->copy($path, $directory . '/' . $filename);
+        } catch (\Exception $e) {
+            throw new BadRequestHttpException('Failed to store file: ' . $e->getMessage(), $e);
+        }
+
+        return $this->mediaItem($filename, $mimeType, $size, $subdirectory, false);
+    }
+
+    /**
+     * Checks a file and names its stored copy: size limit, type from the content, and an
+     * unguessable name in the (created) target directory.
+     *
+     * @param string[] $allowedMimeTypes
+     *
+     * @return array{string, string, string, int} directory, file name, MIME type, size
+     */
+    private function target(File $file, string $originalName, int $maxBytes, array $allowedMimeTypes, string $subdirectory, bool $private): array
+    {
         $size = (int) $file->getSize();
         if ($size > $maxBytes) {
             throw new BadRequestHttpException(sprintf('File size exceeds maximum allowed size of %d MB', $maxBytes / self::MB));
@@ -94,7 +144,7 @@ final class MediaUploader
         $directory = rtrim(($private ? $this->privateDirectory : $this->uploadDirectory) . '/' . $subdirectory, '/');
         (new Filesystem())->mkdir($directory);
 
-        $name = (string) $this->slugger->slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
+        $name = (string) $this->slugger->slug(pathinfo($originalName, PATHINFO_FILENAME));
         // The random part keeps the public URL from being guessed or enumerated.
         $filename = sprintf(
             '%s-%s.%s',
@@ -103,12 +153,11 @@ final class MediaUploader
             $file->guessExtension() ?? 'bin'
         );
 
-        try {
-            $file->move($directory, $filename);
-        } catch (\Exception $e) {
-            throw new BadRequestHttpException('Failed to upload file: ' . $e->getMessage(), $e);
-        }
+        return [$directory, $filename, $mimeType, $size];
+    }
 
+    private function mediaItem(string $filename, string $mimeType, int $size, string $subdirectory, bool $private): MediaItem
+    {
         return (new MediaItem())
             ->setFilename($filename)
             ->setMimeType($mimeType)
