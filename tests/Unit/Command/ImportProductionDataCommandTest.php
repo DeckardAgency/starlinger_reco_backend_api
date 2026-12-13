@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Command;
 
 use App\Command\ImportProductionDataCommand;
+use App\Service\MediaUploader;
 use App\Service\OpenPayments;
 use App\Service\OrderDocumentStorage;
 use App\Service\OrderNumberSequence;
@@ -18,7 +19,9 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use Symfony\Component\String\Slugger\AsciiSlugger;
 
 /**
  * The import empties the webshop database before it refills it. These cases must
@@ -32,8 +35,16 @@ final class ImportProductionDataCommandTest extends TestCase
     private ImportProductionDataCommand $command;
     private BufferedOutput $buffer;
     private string $printedSoFar = '';
+    private ?string $mediaRoot = null;
     /** @var array<string, list<mixed>> */
     private array $written = [];
+
+    protected function tearDown(): void
+    {
+        if ($this->mediaRoot !== null) {
+            (new Filesystem())->remove($this->mediaRoot);
+        }
+    }
 
     protected function setUp(): void
     {
@@ -619,6 +630,73 @@ final class ImportProductionDataCommandTest extends TestCase
     }
 
     /**
+     * The old shop's pictures, by product id, stored like an admin upload in the old
+     * order; the selected one (else the first) is the featured image. The pictures a
+     * product had are removed first, rows and files, so a re-run doubles nothing.
+     */
+    public function testProductPicturesComeFromTheOldShopAndReplaceTheEarlierOnes(): void
+    {
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+        $old = $this->mediaRoot() . '/old/Products';
+        (new Filesystem())->dumpFile($old . '/112357/azre-01002_2.png', $png);
+        (new Filesystem())->dumpFile($old . '/112357/azre-01002_1.png', $png);
+        (new Filesystem())->dumpFile($old . '/112636/azzk-00476.png', $png);
+        (new Filesystem())->dumpFile($old . '/112370/azzk-00476.png', $png);
+        (new Filesystem())->dumpFile($this->mediaRoot() . '/uploads/products/earlier-run.png', $png);
+        (new Filesystem())->dumpFile($this->mediaRoot() . '/uploads/products/shared.png', $png);
+        $picture = static fn (int $id, int $product, string $file, ?int $selected = null): array => ['id' => $id, 'product_id' => $product, 'file' => $product . '/' . $file, 'selected' => $selected];
+        $this->givenLegacyShop(['FROM product_images_entity' => [
+            $picture(1, 112357, 'azre-01002_2.png'),   // no ord: first, as MySQL sorts NULL
+            $picture(2, 112357, 'azre-01002_1.png'),
+            $picture(3, 112357, 'gone.png'),
+            $picture(4, 112370, 'azzk-00476.png'),     // the deleted product with the same part number
+            $picture(5, 112636, 'old.png'),
+            $picture(6, 112636, 'azzk-00476.png', 1),
+        ]]);
+        $this->target->method('fetchAllAssociative')->willReturn([
+            ['id' => 7, 'file_path' => '/uploads/products/earlier-run.png'],
+            ['id' => 8, 'file_path' => '/uploads/products/shared.png'],
+        ]);
+        $this->target->method('fetchFirstColumn')->willReturn(['/uploads/products/shared.png']);
+        $this->target->method('lastInsertId')->willReturnCallback(fn (): int => 100 + count($this->written['media_item']));
+        $this->givenImported(['product' => [112357 => true, 112636 => true]], ['imagesDir' => $old]);
+
+        $this->step('importProductImages', $this->legacy, $this->target, 'unused');
+
+        $media = $this->written['media_item'];
+        self::assertSame([112357, 112357, 112636], array_column($media, 'product_id'), 'by product id: not the deleted product with the same part number');
+        self::assertMatchesRegularExpression('#^/uploads/products/azre-01002-2-[0-9a-f]{32}\.png$#', $media[0]['file_path']);
+        self::assertFileExists($this->mediaRoot() . '/uploads' . substr($media[2]['file_path'], strlen('/uploads')));
+        self::assertSame(
+            [[['featured_image_id' => 101], ['id' => 112357]], [['featured_image_id' => 103], ['id' => 112636]]],
+            $this->written['update product'],
+            'the first picture, or the selected one'
+        );
+        self::assertContains(['DELETE FROM media_item WHERE product_id IS NOT NULL', []], $this->written['statements']);
+        self::assertFileDoesNotExist($this->mediaRoot() . '/uploads/products/earlier-run.png', 'no orphan file from an earlier run');
+        self::assertFileExists($this->mediaRoot() . '/uploads/products/shared.png', 'another media row still uses it');
+        self::assertFileExists($old . '/112357/azre-01002_1.png', 'the old shop keeps its files');
+        self::assertStringContainsString('2 picture file(s) not found', $this->printed());
+        self::assertStringContainsString('2 earlier product pictures removed; 3 pictures imported for 2 products (2 main pictures), 2 files missing, 0 refused', $this->printed());
+    }
+
+    public function testWithoutAnImagesDirectoryTheProductPicturesAreLeftAlone(): void
+    {
+        $this->legacy->expects(self::never())->method('fetchAllAssociative');
+        $this->target->expects(self::never())->method('executeStatement');
+
+        $this->step('importProductImages', $this->legacy, $this->target, 'unused');
+
+        self::assertStringContainsString('Skipped: pass --images-dir=<old shop>/web/Documents/Products to import them', $this->printed());
+    }
+
+    /** A temporary directory for files the import reads and writes. */
+    private function mediaRoot(): string
+    {
+        return $this->mediaRoot ??= sys_get_temp_dir() . '/import-production-test-' . bin2hex(random_bytes(4));
+    }
+
+    /**
      * An order_entity row as the old shop stores it.
      *
      * @param array<string, mixed> $overrides
@@ -746,6 +824,7 @@ final class ImportProductionDataCommandTest extends TestCase
             $environment,
             $this->createMock(OrderDocumentStorage::class),
             new OpenPayments(),
+            new MediaUploader(new AsciiSlugger(), $this->mediaRoot() . '/uploads', $this->mediaRoot() . '/storage'),
         );
     }
 }

@@ -4,9 +4,11 @@ namespace App\Command;
 
 use App\Command\Support\FixturePassword;
 use App\Enum\ProductLinkRelationType;
+use App\Entity\MediaItem;
 use App\Entity\Order;
 use App\Entity\OrderDocument;
 use App\Security\Roles;
+use App\Service\MediaUploader;
 use App\Service\OpenPayments;
 use App\Service\OrderDocumentStorage;
 use App\Service\OrderNumberSequence;
@@ -20,6 +22,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 #[AsCommand(
@@ -93,6 +96,8 @@ class ImportProductionDataCommand extends Command
     private ?string $storeFilter = null;
     /** The old shop's web/Documents/order_document directory (abas PDFs); null: not imported. */
     private ?string $documentsDir = null;
+    /** The old shop's web/Documents/Products directory (product pictures); null: not imported. */
+    private ?string $imagesDir = null;
     private string $preferredStore = '3'; // English store
     private array $currencyMap = [];
     private array $orderStateMap = [];
@@ -119,6 +124,7 @@ class ImportProductionDataCommand extends Command
         private readonly string $environment,
         private readonly OrderDocumentStorage $documentStorage,
         private readonly OpenPayments $openPayments,
+        private readonly MediaUploader $mediaUploader,
     ) {
         parent::__construct();
     }
@@ -131,6 +137,7 @@ class ImportProductionDataCommand extends Command
             ->addOption('batch-size', null, InputOption::VALUE_OPTIONAL, 'Batch size for large tables', 100)
             ->addOption('store-id', null, InputOption::VALUE_OPTIONAL, 'Filter by store ID (from show_on_store)', null)
             ->addOption('documents-dir', null, InputOption::VALUE_REQUIRED, "The old shop's web/Documents/order_document directory: imports the abas order confirmation PDFs")
+            ->addOption('images-dir', null, InputOption::VALUE_REQUIRED, "The old shop's web/Documents/Products directory: imports the product pictures (replacing the products' pictures)")
             ->addOption('admin-domains', null, InputOption::VALUE_REQUIRED, 'Comma-separated e-mail domains whose old admin logins keep admin rights; other old admins are imported without them and inactive', self::DEFAULT_ADMIN_DOMAINS)
             ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (dev and test: the development default; elsewhere: random, users reset it)')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Allow a writing run outside dev and test, or a full run without a terminal outside prod');
@@ -149,6 +156,12 @@ class ImportProductionDataCommand extends Command
         )));
         if ($this->documentsDir !== null && !is_dir($this->documentsDir)) {
             $this->io->error(sprintf('--documents-dir: "%s" is not a directory', $this->documentsDir));
+
+            return Command::FAILURE;
+        }
+        $this->imagesDir = $input->getOption('images-dir');
+        if ($this->imagesDir !== null && !is_dir($this->imagesDir)) {
+            $this->io->error(sprintf('--images-dir: "%s" is not a directory', $this->imagesDir));
 
             return Command::FAILURE;
         }
@@ -209,6 +222,7 @@ class ImportProductionDataCommand extends Command
                 'delivery_price' => 'importDeliveryPrices',
                 'fuel_surcharge' => 'importFuelSurcharges',
                 'product' => 'importProducts',
+                'product_image' => 'importProductImages',
                 // Level 6
                 'product_product_link' => 'importProductProductLinks',
                 'client_product_price' => 'importClientProductPrices',
@@ -1789,6 +1803,127 @@ class ImportProductionDataCommand extends Command
         $this->resetAutoIncrement($conn, 'product');
         $this->io->writeln(sprintf('  Imported %d products', $total));
         $this->stats['Product'] = $total;
+    }
+
+    /**
+     * The old shop's product pictures (product_images_entity, files in
+     * <old shop>/web/Documents/Products/<product id>/), stored like an admin upload
+     * (MediaUploader) into the products' galleries in the old shop's order (ord, then id;
+     * no ord first, as MySQL sorts it there). The main picture, the featured image, is the
+     * selected one, else the first: CRM ProductEntity::getSelectedImage.
+     *
+     * The import owns the product pictures: every picture a product had is removed first,
+     * row and file (unless another media row still uses the file), so a second run leaves
+     * the same pictures and no orphan files.
+     */
+    private function importProductImages(Connection $legacy, Connection $conn, string $defaultPassword): void
+    {
+        $this->io->section('Importing product pictures (product_images_entity)');
+        if ($this->imagesDir === null) {
+            $this->io->writeln('  Skipped: pass --images-dir=<old shop>/web/Documents/Products to import them');
+
+            return;
+        }
+
+        $source = $legacy->fetchAllAssociative(
+            'SELECT id, product_id, file, selected FROM product_images_entity
+             WHERE (entity_state_id = 1 OR entity_state_id IS NULL) AND product_id IS NOT NULL ORDER BY product_id, ord, id'
+        );
+        $pictures = [];
+        foreach ($source as $row) {
+            if (isset($this->importedIds['product'][(int) $row['product_id']])) {
+                $pictures[(int) $row['product_id']][] = $row;
+            }
+        }
+
+        $removed = $this->dryRun ? 0 : $this->removeProductPictures($conn);
+        $imported = 0;
+        $featured = 0;
+        $missing = [];
+        $refused = [];
+        foreach ($pictures as $productId => $rows) {
+            $main = array_values(array_filter($rows, fn (array $row): bool => $this->toBool($row['selected'] ?? 0) === 1))[0] ?? $rows[0];
+            foreach ($rows as $row) {
+                // basename(): the file name comes from the database, never a path
+                $path = rtrim($this->imagesDir, '/') . '/' . $productId . '/' . basename((string) $row['file']);
+                if (!is_file($path)) {
+                    $missing[] = $productId . '/' . basename((string) $row['file']);
+                    continue;
+                }
+                if ($this->dryRun) {
+                    ++$imported;
+                    continue;
+                }
+                try {
+                    $media = $this->mediaUploader->storeCopy($path, 5 * MediaUploader::MB, MediaUploader::IMAGE_TYPES, 'products');
+                } catch (BadRequestHttpException $e) {
+                    $refused[] = sprintf('%d/%s (%s)', $productId, basename((string) $row['file']), $e->getMessage());
+                    continue;
+                }
+                $now = date('Y-m-d H:i:s');
+                $conn->insert('media_item', [
+                    'product_id' => $productId,
+                    'filename' => $media->getFilename(),
+                    'mime_type' => $media->getMimeType(),
+                    'file_path' => $media->getFilePath(),
+                    'file_size' => $media->getFileSize(),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                ++$imported;
+                if ($row === $main) {
+                    $conn->update('product', ['featured_image_id' => (int) $conn->lastInsertId()], ['id' => $productId]);
+                    ++$featured;
+                }
+            }
+        }
+
+        if ($missing !== []) {
+            $this->io->warning(sprintf('%d picture file(s) not found in %s: %s', count($missing), $this->imagesDir, implode(', ', array_slice($missing, 0, 10))));
+        }
+        if ($refused !== []) {
+            $this->io->warning(array_merge([sprintf('%d picture file(s) refused:', count($refused))], array_slice($refused, 0, 10)));
+        }
+        $this->io->writeln(sprintf(
+            '  %d earlier product pictures removed; %d pictures imported for %d products (%d main pictures), %d files missing, %d refused',
+            $removed,
+            $imported,
+            count($pictures),
+            $featured,
+            count($missing),
+            count($refused)
+        ));
+        $this->stats['ProductImage'] = $imported;
+    }
+
+    /**
+     * Removes every product picture: rows (a product's or a group's featured image that
+     * points at one first) and their files, unless another media row still uses the file
+     * (the rule of DeleteStoredMediaFileListener, which plain SQL does not trigger).
+     */
+    private function removeProductPictures(Connection $conn): int
+    {
+        $old = $conn->fetchAllAssociative('SELECT id, file_path FROM media_item WHERE product_id IS NOT NULL');
+        if ($old === []) {
+            return 0;
+        }
+
+        $conn->executeStatement('UPDATE product SET featured_image_id = NULL WHERE featured_image_id IN (SELECT id FROM media_item WHERE product_id IS NOT NULL)');
+        $conn->executeStatement('UPDATE product_group SET featured_image_id = NULL WHERE featured_image_id IN (SELECT id FROM media_item WHERE product_id IS NOT NULL)');
+        $conn->executeStatement('DELETE FROM media_item WHERE product_id IS NOT NULL');
+
+        $stillUsed = array_flip($conn->fetchFirstColumn('SELECT DISTINCT file_path FROM media_item'));
+        foreach (array_unique(array_column($old, 'file_path')) as $filePath) {
+            if (isset($stillUsed[$filePath])) {
+                continue;
+            }
+            $file = $this->mediaUploader->storedFileOf((new MediaItem())->setFilePath((string) $filePath));
+            if ($file !== null) {
+                @unlink($file);
+            }
+        }
+
+        return count($old);
     }
 
     // Level 6: depends on level 5
