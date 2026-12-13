@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Security;
 
+use App\Entity\Client;
 use App\Entity\User;
 use App\Security\LoginUserChecker;
 use App\Security\UserChecker;
@@ -101,6 +102,25 @@ final class UserCheckerTest extends TestCase
         (new LoginUserChecker())->checkPreAuth($user);
 
         $this->expectNotToPerformAssertions();
+    }
+
+    /**
+     * The import leaves Starlinger admins without a company or in a company it makes
+     * inactive (no abas or VAT number): they still log in to the admin app. A customer
+     * of an inactive company does not.
+     */
+    public function testAnAdminLogsInWhateverHappensToItsCompany(): void
+    {
+        $inactive = (new Client())->setName('Inactive')->setIsActive(false);
+        $archived = (new Client())->setName('Archived')->setIsArchived(true);
+        foreach ([null, $inactive, $archived] as $company) {
+            $admin = $this->user()->setRoles(['ROLE_ADMIN', 'ROLE_CLIENT_ADMIN'])->setClient($company);
+            (new UserChecker())->checkPreAuth($admin);
+            (new LoginUserChecker())->checkPreAuth($admin);
+        }
+
+        $this->expectException(CustomUserMessageAccountStatusException::class);
+        (new LoginUserChecker())->checkPreAuth($this->user()->setClient($inactive));
     }
 
     public function testOtherUserClassesAreIgnored(): void

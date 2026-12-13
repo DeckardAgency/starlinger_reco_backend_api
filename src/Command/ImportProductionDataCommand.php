@@ -6,6 +6,7 @@ use App\Command\Support\FixturePassword;
 use App\Enum\ProductLinkRelationType;
 use App\Entity\Order;
 use App\Entity\OrderDocument;
+use App\Security\Roles;
 use App\Service\OpenPayments;
 use App\Service\OrderDocumentStorage;
 use App\Service\OrderNumberSequence;
@@ -80,6 +81,9 @@ class ImportProductionDataCommand extends Command
      */
     public const ERP_STATUS_OF_SENT_ORDERS = Order::ERP_CONFIRMED;
 
+    /** E-mail domains of Starlinger staff: only their old admin logins stay admins (--admin-domains). */
+    public const DEFAULT_ADMIN_DOMAINS = 'starlinger.com,grafit.net';
+
     /** product_type_id of configurable products in the old shop (CrmConstants::PRODUCT_TYPE_CONFIGURABLE); never discounted. */
     private const LEGACY_PRODUCT_TYPE_CONFIGURABLE = 2;
 
@@ -97,6 +101,8 @@ class ImportProductionDataCommand extends Command
     private array $accountUserMap = []; // account_id to first user_id
     /** @var array<int, int> legacy contact id => the user it is (its login, or the user made from it) */
     private array $contactUserMap = [];
+    /** @var list<string> e-mail domains whose old admins keep admin rights (--admin-domains) */
+    private array $adminDomains = [];
     private array $importedIds = [];
     private array $stats = [];
     /** @var array<int, list<array{configurationId: int, options: list<int>}>> legacy rule id => its understood product conditions */
@@ -125,6 +131,7 @@ class ImportProductionDataCommand extends Command
             ->addOption('batch-size', null, InputOption::VALUE_OPTIONAL, 'Batch size for large tables', 100)
             ->addOption('store-id', null, InputOption::VALUE_OPTIONAL, 'Filter by store ID (from show_on_store)', null)
             ->addOption('documents-dir', null, InputOption::VALUE_REQUIRED, "The old shop's web/Documents/order_document directory: imports the abas order confirmation PDFs")
+            ->addOption('admin-domains', null, InputOption::VALUE_REQUIRED, 'Comma-separated e-mail domains whose old admin logins keep admin rights; other old admins are imported without them and inactive', self::DEFAULT_ADMIN_DOMAINS)
             ->addOption('default-password', null, InputOption::VALUE_OPTIONAL, 'Password for imported users without a legacy hash (dev and test: the development default; elsewhere: random, users reset it)')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Allow a writing run outside dev and test, or a full run without a terminal outside prod');
     }
@@ -136,6 +143,10 @@ class ImportProductionDataCommand extends Command
         $this->batchSize = (int) $input->getOption('batch-size');
         $this->storeFilter = $input->getOption('store-id');
         $this->documentsDir = $input->getOption('documents-dir');
+        $this->adminDomains = array_values(array_filter(array_map(
+            static fn (string $domain): string => strtolower(trim($domain)),
+            explode(',', (string) $input->getOption('admin-domains'))
+        )));
         if ($this->documentsDir !== null && !is_dir($this->documentsDir)) {
             $this->io->error(sprintf('--documents-dir: "%s" is not a directory', $this->documentsDir));
 
@@ -1189,7 +1200,7 @@ class ImportProductionDataCommand extends Command
      * through its live contact, contact_entity.core_user_id = user_entity.id, here in a
      * live (imported) company; with several, the lowest contact id, the first the old
      * shop finds. A login without one has no company and cannot shop in the old shop:
-     * imported inactive. Its phone is its contact's.
+     * imported inactive, unless it keeps its admin rights. Its phone is its contact's.
      *
      * A contact without a login of its own becomes a user, as before; one that is a
      * login's contact never does, nor one whose e-mail a user already has (counted).
@@ -1213,6 +1224,8 @@ class ImportProductionDataCommand extends Command
         $rows = [];
         $usedEmails = [];
         $nextId = 1;
+        $adminsKept = [];
+        $adminsDemoted = [];
         $withoutCompany = [];
 
         // Step 1: the logins
@@ -1255,7 +1268,18 @@ class ImportProductionDataCommand extends Command
             if ($clientId === null) {
                 $withoutCompany[] = $userId;
             }
+
+            $isAdmin = in_array(Roles::ADMIN, $roles, true);
             $isActive = $this->toBool($row['enabled'] ?? 1) && $clientId !== null;
+            if ($isAdmin && $this->hasAdminDomain($email)) {
+                $adminsKept[] = $userId;
+                $isActive = $this->toBool($row['enabled'] ?? 1) === 1;
+            } elseif ($isAdmin) {
+                // Not Starlinger staff: no admin rights of any kind, and no login.
+                $adminsDemoted[] = $userId;
+                $roles = Roles::withFunctionalDefault(array_values(array_diff($roles, [Roles::ADMIN, Roles::CLIENT_ADMIN])));
+                $isActive = false;
+            }
 
             $rows[] = [
                 'id' => $userId,
@@ -1290,7 +1314,14 @@ class ImportProductionDataCommand extends Command
 
         $this->io->writeln(sprintf('  Imported %d users from user_entity', count($rows)));
         $this->io->writeln(sprintf(
-            '  %d logins have no live contact in a live company: no company, inactive: %s',
+            '  Admin rights (domains %s): %d old admin logins keep them, %d lose them and are imported inactive: %s',
+            implode(', ', $this->adminDomains),
+            count($adminsKept),
+            count($adminsDemoted),
+            implode(', ', $adminsDemoted) ?: '-'
+        ));
+        $this->io->writeln(sprintf(
+            '  %d logins have no live contact in a live company: no company, inactive unless admin: %s',
             count($withoutCompany),
             implode(', ', $withoutCompany) ?: '-'
         ));
@@ -1371,6 +1402,14 @@ class ImportProductionDataCommand extends Command
         $this->importBatch($conn, '`user`', $rows);
         $this->resetAutoIncrement($conn, '`user`');
         $this->stats['User'] = count($rows);
+    }
+
+    /** Whether an e-mail address is of a domain whose old admins keep their admin rights (--admin-domains). */
+    private function hasAdminDomain(string $email): bool
+    {
+        $at = strrpos($email, '@');
+
+        return $at !== false && in_array(strtolower(trim(substr($email, $at + 1))), $this->adminDomains, true);
     }
 
     /** A legacy phone number as stored, blank as null. */

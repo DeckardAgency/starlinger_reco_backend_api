@@ -508,8 +508,8 @@ final class ImportProductionDataCommandTest extends TestCase
 
     /**
      * A login's company is the account of its live contact (contact_entity.core_user_id),
-     * as in the old shop; without one it has no company and cannot log in. A login's
-     * contact is never a second user,
+     * as in the old shop; without one it has no company and cannot log in. Only old
+     * admins of the admin domains stay admins. A login's contact is never a second user,
      * and a contact with the e-mail of another user is skipped.
      */
     public function testLoginsBelongToTheCompanyOfTheirOwnLiveContact(): void
@@ -554,7 +554,7 @@ final class ImportProductionDataCommandTest extends TestCase
                 ['core_user_id' => 4, 'role_code' => 'ROLE_CUSTOMER'],
             ],
         ]);
-        $this->givenImported(['client' => [100 => true, 200 => true]]);
+        $this->givenImported(['client' => [100 => true, 200 => true]], ['adminDomains' => ['starlinger.com', 'grafit.net']]);
 
         $this->step('importUsers', $this->legacy, $this->target, 'unused');
 
@@ -565,10 +565,14 @@ final class ImportProductionDataCommandTest extends TestCase
             array_column($users, 'client_id', 'id')
         );
         self::assertSame(
-            [1 => 1, 2 => 1, 3 => 0, 4 => 1, 5 => 0, 6 => 0, 7 => 0, 8 => 1, 9 => 1, 10 => 1],
+            [1 => 1, 2 => 0, 3 => 1, 4 => 1, 5 => 0, 6 => 0, 7 => 0, 8 => 1, 9 => 1, 10 => 1],
             array_column($users, 'is_active', 'id'),
-            'no live contact: no login'
+            'no live contact: no login, unless an admin; an admin of another domain: no login'
         );
+        self::assertSame(['ROLE_ADMIN', 'ROLE_CLIENT_ADMIN'], json_decode($users[1]['roles'], true));
+        self::assertSame(['ROLE_CLIENT'], json_decode($users[2]['roles'], true), 'no admin role of any kind');
+        self::assertSame(['ROLE_ADMIN'], json_decode($users[3]['roles'], true));
+        self::assertSame(['ROLE_CLIENT'], json_decode($users[4]['roles'], true));
         self::assertSame(
             [1 => '+43 7672 12345-67', 3 => null, 4 => null, 9 => '0664 1'],
             array_intersect_key(array_column($users, 'phone_number', 'id'), [1 => 0, 3 => 0, 4 => 0, 9 => 0]),
@@ -576,7 +580,9 @@ final class ImportProductionDataCommandTest extends TestCase
         );
         self::assertSame([11 => 1, 12 => 2, 14 => 4, 18 => 8, 19 => 9, 21 => 10], $this->property('contactUserMap'));
         self::assertSame([200 => 1, 100 => 2], $this->property('accountUserMap'), 'the first user of each company');
-        self::assertStringContainsString('4 logins have no live contact in a live company: no company, inactive: 3, 5, 6, 7', $this->printed());
+        self::assertStringContainsString('Admin rights (domains starlinger.com, grafit.net): 3 old admin logins keep them, 1 lose them and are imported inactive: 2', $this->printed());
+        self::assertSame('starlinger.com,grafit.net', $this->command->getDefinition()->getOption('admin-domains')->getDefault());
+        self::assertStringContainsString('4 logins have no live contact in a live company: no company, inactive unless admin: 3, 5, 6, 7', $this->printed());
         self::assertStringContainsString('Skipped 1 contacts whose e-mail another user already has: 16', $this->printed());
     }
 
